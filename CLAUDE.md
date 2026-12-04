@@ -57,6 +57,12 @@ scope; they only show where an idea came from.
   `draft_version`; step ids are never reused; an email an automation sends
   can't be deleted (`email_in_use`), and a deleted tag, field, email or form
   is a `*_deleted` problem on the step.
+  MG-137 (Dec 4): every `contact_tags` write goes through
+  `contacts.writeTags` (a test fails on any other), which records
+  `automation_events` in the same statement; events are written only for
+  subscribed contacts and only when an active automation's live trigger
+  matches (type and tag, or form); confirming fires `signed_up` and the
+  held tags.
 - Import from Mailchimp (Nov 20): customers can bring their audiences, tags and
   email HTML over from Mailchimp, by uploading Mailchimp's export or (later)
   connecting with OAuth, in the web app, API and CLI. Tickets MG-69 to MG-78

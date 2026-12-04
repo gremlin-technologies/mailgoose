@@ -18,7 +18,10 @@ type SignUpInput struct {
 	TagIDs []string
 	// DoubleOptIn makes a new contact unconfirmed until it confirms.
 	DoubleOptIn bool
-	Now         time.Time
+	// FormID is the form signed up through, for the automation events the
+	// signup records.
+	FormID string
+	Now    time.Time
 }
 
 // SignUpResult is what a signup did.
@@ -90,11 +93,20 @@ func SignUp(ctx context.Context, tx pgx.Tx, accountID string, in SignUpInput) (*
 			return nil, err
 		}
 	}
+	// A new contact the signup subscribes signed up (single opt-in); one
+	// that has to confirm signs up when it does, and one that was already
+	// subscribed didn't sign up at all. Tags the form adds fire either way,
+	// for a subscribed contact.
+	origin := Origin{Source: FromForm, FormID: in.FormID}
+	if res.Created && res.Status == StatusSubscribed {
+		if err := recordSignedUp(ctx, tx, accountID, res.ContactID, origin, in.Now); err != nil {
+			return nil, err
+		}
+	}
 	if len(in.TagIDs) > 0 {
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO contact_tags (contact_id, tag_id, created_at)
-			SELECT $1, t.id, $3 FROM tags t WHERE t.account_id = $4 AND t.id::text = ANY($2)
-			ON CONFLICT DO NOTHING`, res.ContactID, in.TagIDs, in.Now, accountID); err != nil {
+		if _, _, err := writeTags(ctx, tx, accountID, true, `
+			SELECT $1::uuid, t.id FROM tags t WHERE t.account_id = $3 AND t.id::text = ANY($2)`,
+			[]any{res.ContactID, in.TagIDs, accountID}, origin, in.Now); err != nil {
 			return nil, err
 		}
 	}
@@ -133,11 +145,13 @@ func insertSignup(ctx context.Context, tx pgx.Tx, accountID string, in SignUpInp
 	return true, nil
 }
 
-// Confirm subscribes a contact that confirmed a form signup, in tx, and
-// returns its status afterwards. Only an unconfirmed or unsubscribed
-// contact changes; a bounced or complained one doesn't. Becoming counted
-// must fit the free contact limit (*LimitError).
-func Confirm(ctx context.Context, tx pgx.Tx, accountID, contactID string, now time.Time) (string, error) {
+// Confirm subscribes a contact that confirmed a form signup (formID, or
+// empty when the form is gone), in tx, and returns its status afterwards.
+// Only an unconfirmed or unsubscribed contact changes; a bounced or
+// complained one doesn't. Becoming counted must fit the free contact limit
+// (*LimitError). A contact that becomes subscribed signs up then, and each
+// tag it has counts as added then, for automations.
+func Confirm(ctx context.Context, tx pgx.Tx, accountID, contactID, formID string, now time.Time) (string, error) {
 	// The account first, then the contact: SignUp's order.
 	if _, err := tx.Exec(ctx, `SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE`, accountID); err != nil {
 		return "", err
@@ -161,6 +175,13 @@ func Confirm(ctx context.Context, tx pgx.Tx, accountID, contactID string, now ti
 	}
 	if _, err = tx.Exec(ctx, `UPDATE contacts SET status = 'subscribed', status_changed_at = $2, updated_at = $2 WHERE id = $1`,
 		contactID, now); err != nil {
+		return "", err
+	}
+	origin := Origin{Source: FromConfirm, FormID: formID}
+	if err := recordSignedUp(ctx, tx, accountID, contactID, origin, now); err != nil {
+		return "", err
+	}
+	if err := recordHeldTags(ctx, tx, accountID, contactID, origin, now); err != nil {
 		return "", err
 	}
 	return StatusSubscribed, nil

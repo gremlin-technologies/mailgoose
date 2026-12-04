@@ -183,9 +183,9 @@ func (s *Server) changeTags(w http.ResponseWriter, r *http.Request, id string, a
 	var ch *contacts.TagChange
 	var err error
 	if add {
-		ch, err = s.Contacts.TagContacts(r.Context(), c.AccountID, id, sel)
+		ch, err = s.Contacts.TagContacts(r.Context(), c.AccountID, id, sel, eventSource(c))
 	} else {
-		ch, err = s.Contacts.UntagContacts(r.Context(), c.AccountID, id, sel)
+		ch, err = s.Contacts.UntagContacts(r.Context(), c.AccountID, id, sel, eventSource(c))
 	}
 	if s.tagError(w, r, err) {
 		return
@@ -201,4 +201,14 @@ func (s *Server) TagContacts(w http.ResponseWriter, r *http.Request, id string) 
 // UntagContacts is POST /v1/tags/{tag_id}/contacts/remove.
 func (s *Server) UntagContacts(w http.ResponseWriter, r *http.Request, id string) {
 	s.changeTags(w, r, id, false)
+}
+
+// eventSource is who a caller's tag or contact change comes from, for the
+// automation events it records: the web app for a session, the API for a
+// key or a CLI token.
+func eventSource(c *Caller) contacts.EventSource {
+	if c.Kind == KindSession {
+		return contacts.FromApp
+	}
+	return contacts.FromAPI
 }

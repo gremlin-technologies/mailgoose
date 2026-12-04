@@ -218,7 +218,7 @@ func (s *Server) UpdateContact(w http.ResponseWriter, r *http.Request, id string
 		return
 	}
 	u := contacts.UpdateInput{Email: req.Email.field(), FirstName: req.FirstName.field(), LastName: req.LastName.field(), Status: req.Status.field(),
-		Fields: req.Fields}
+		Fields: req.Fields, Source: eventSource(c)}
 	if !u.Email.Set && !u.FirstName.Set && !u.LastName.Set && !u.Status.Set && len(u.Fields) == 0 {
 		WriteError(w, BadRequest("empty_update", "The request changes nothing.").
 			WithHint("Send at least one of email, first_name, last_name, status or fields."))

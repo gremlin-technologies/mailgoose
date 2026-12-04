@@ -209,6 +209,7 @@ func (s *Service) Submit(ctx context.Context, formID string, sub Submission, bas
 
 	now := s.now()
 	in.Now = now
+	in.FormID = f.ID
 	var token string
 	var su *contacts.SignUpResult
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
@@ -493,7 +494,11 @@ func (s *Service) Confirm(ctx context.Context, token string) (*Pending, error) {
 			return err
 		}
 		now := s.now()
-		status, err := contacts.Confirm(ctx, tx, c.accountID, c.contactID, now)
+		formID := ""
+		if c.formID != nil {
+			formID = *c.formID
+		}
+		status, err := contacts.Confirm(ctx, tx, c.accountID, c.contactID, formID, now)
 		if err != nil {
 			return err
 		}

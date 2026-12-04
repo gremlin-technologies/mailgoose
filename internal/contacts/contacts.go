@@ -281,6 +281,9 @@ type UpdateInput struct {
 	// Fields changes custom field values by key: a nil or empty value takes
 	// it off, and keys left out stay. Unknown keys are refused.
 	Fields map[string]*string
+	// Source is who makes the change, for the automation events it
+	// records; FromAPI when empty.
+	Source EventSource
 }
 
 // Update changes the fields set in u. A contact that unsubscribed, bounced or
@@ -299,6 +302,7 @@ func (s *Service) Update(ctx context.Context, accountID, id string, u UpdateInpu
 	}
 
 	status := c.Status
+	wasUnconfirmed := c.Status == StatusUnconfirmed
 	if u.Status.Set {
 		if u.Status.Value == nil {
 			return nil, &auth.ValidationError{Code: "invalid_status", Field: "status", Message: "status can't be removed."}
@@ -378,6 +382,16 @@ func (s *Service) Update(ctx context.Context, accountID, id string, u UpdateInpu
 	}
 	if err != nil {
 		return nil, err
+	}
+	if wasUnconfirmed && status == StatusSubscribed {
+		// Tags it gained while unconfirmed count now, as at a confirmation.
+		src := u.Source
+		if src == "" {
+			src = FromAPI
+		}
+		if err := recordHeldTags(ctx, tx, accountID, id, Origin{Source: src}, now); err != nil {
+			return nil, err
+		}
 	}
 	return c, tx.Commit(ctx)
 }
