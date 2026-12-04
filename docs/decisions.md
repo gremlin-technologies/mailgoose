@@ -4,6 +4,21 @@ Newest first. Each entry says who decided and whether it's confirmed. Anything
 marked **recommended** is a proposal the owner hasn't confirmed yet; treat it as
 the default until the owner does, but don't build anything hard to undo on it.
 
+## 2026-12-04: CI test limit raised to 40 minutes (MG-156, part 1; owner approved)
+
+The Build and test job's `go test` ran into its 20-minute limit on main
+(fa2474a, 19d55fa) and on PR #336: the `internal/api` package alone takes
+about 9.5 to 14 minutes under `-race` on a hosted runner, and more than 20 on
+slow ones. Nothing hung. The limit is now `-timeout 40m`, with
+`timeout-minutes: 45` on the job, shipped inside the MG-138 PR on the owner's
+word ("Add it to MG-138"; the reviewer merges it, owner approved). Speeding up
+`internal/api`'s tests is MG-156's second part, still queued.
+
+Also fixed in the same PR: `TestTagEventsOnlyForAMatchingActiveAutomation`
+(MG-137) compared a bulk change's events in a fixed order, but they're
+recorded in contact uuid order, so it failed at random; the test now compares
+them by email.
+
 ## 2026-12-04: Backing campaigns, as built (MG-138; reversible defaults)
 
 MG-138 sends automation copies through the campaign send pipeline: each send
