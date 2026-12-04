@@ -4,6 +4,31 @@ Newest first. Each entry says who decided and whether it's confirmed. Anything
 marked **recommended** is a proposal the owner hasn't confirmed yet; treat it as
 the default until the owner does, but don't build anything hard to undo on it.
 
+## 2026-12-04: A drag-and-drop form builder sharing the email designer's parts (owner ask; spec proposed, defaults open)
+
+The owner asked for the signup form editor to reuse the drag-and-drop email
+builder, with field types dragged onto the form instead of today's switches.
+The spec is `docs/form-builder.md`; tickets MG-149 to MG-154, queued after
+the automation tickets.
+
+- **Reuse:** the designer's palette, drop zones, block frame, inline text
+  editing, properties inputs and full-window shell move to
+  `web/src/builder/` and both editors use them. On the server, form content
+  blocks reuse the email block checks and the Markdown subset renderer.
+- **Blocks:** email (always), first and last name, a contact field as text
+  or a dropdown, tag choices, consent, hidden values, then heading, text,
+  image, divider and spacer, and one button, always last. Up to 30.
+- **Existing forms** become blocks in a migration and render exactly as
+  before, so code on sites keeps working.
+- **API and CLI:** `blocks`, `width` and `version` on forms, saved whole
+  (no per-block endpoints); `fields` and `button_text` keep working.
+- **Defaults** (reversible, listed at the end of `docs/form-builder.md`):
+  dropdown values, tag choices only adding, server-side hidden values, no
+  columns, the button last, width only, saving with a button, the warning
+  about code on sites, existing contacts' values kept, fields in use kept,
+  and how required fields are marked. **Open:** a hosted form page, and
+  columns on forms.
+
 ## 2026-12-04: Automations' model, definition and CRUD, as built (MG-135; reversible defaults)
 
 MG-135 adds the `automations` and `automation_versions` tables, the
@@ -4575,6 +4600,15 @@ Decided by the owner in the PRD scoping call and follow-ups.
 
 ## Open questions
 
+- Form builder: a hosted form page, a link to share instead of embed code?
+  (Default: not built; embed code only. See `docs/form-builder.md`.)
+- Form builder: columns on forms, such as first and last name side by
+  side? (Default: one column.)
+- Form builder: an existing contact signing up again. (Default: posted and
+  hidden values fill only blank fields; tag choices only add tags.)
+- Form builder: adding a required field or consent to a form already on
+  sites. (Default: the builder warns that old code stops taking signups
+  until replaced; the server enforces the saved form.)
 - Automations: which sources fire triggers? (Default: `signed_up` only
   from forms, and only when the contact becomes subscribed; imports never
   fire triggers; tags gained while unconfirmed fire at confirmation. See
