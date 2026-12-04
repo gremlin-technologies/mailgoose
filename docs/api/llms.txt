@@ -80,7 +80,7 @@ Authenticate with an API key as `Authorization: Bearer mg_…`, or set `MAILGOOS
 
 ## Tags
 
-- [List tags](reference.md#op-listtags): `GET /v1/tags`, CLI `mailgoose automation create`, `mailgoose automation trigger`, `mailgoose contacts count`, `mailgoose contacts list`, `mailgoose export`, `mailgoose segment create`, `mailgoose segment update`, `mailgoose tags add`, `mailgoose tags delete`, `mailgoose tags list`, `mailgoose tags remove`, `mailgoose tags rename`. The account's tags by name, each with how many contacts have it.
+- [List tags](reference.md#op-listtags): `GET /v1/tags`, CLI `mailgoose automation create`, `mailgoose automation step add`, `mailgoose automation step update`, `mailgoose automation trigger`, `mailgoose contacts count`, `mailgoose contacts list`, `mailgoose export`, `mailgoose segment create`, `mailgoose segment update`, `mailgoose tags add`, `mailgoose tags delete`, `mailgoose tags list`, `mailgoose tags remove`, `mailgoose tags rename`. The account's tags by name, each with how many contacts have it.
 - [Create a tag](reference.md#op-createtag): `POST /v1/tags`, CLI `mailgoose tags create`
 - [Rename a tag](reference.md#op-renametag): `PATCH /v1/tags/{tag_id}`, CLI `mailgoose tags rename`. Contacts keep the tag under its new name.
 - [Delete a tag](reference.md#op-deletetag): `DELETE /v1/tags/{tag_id}`, CLI `mailgoose tags delete`. Takes the tag off every contact and off the recipients of draft and scheduled campaigns, then deletes it.
@@ -89,7 +89,7 @@ Authenticate with an API key as `Authorization: Bearer mg_…`, or set `MAILGOOS
 
 ## Contact fields
 
-- [List contact fields](reference.md#op-listcontactfields): `GET /v1/contact-fields`, CLI `mailgoose fields delete`, `mailgoose fields list`, `mailgoose fields rename`. The account's own contact fields (MG-130), in the order they were made, which is the order the contacts table and the contacts export show them in.
+- [List contact fields](reference.md#op-listcontactfields): `GET /v1/contact-fields`, CLI `mailgoose automation step add`, `mailgoose automation step update`, `mailgoose fields delete`, `mailgoose fields list`, `mailgoose fields rename`. The account's own contact fields (MG-130), in the order they were made, which is the order the contacts table and the contacts export show them in.
 - [Create a contact field](reference.md#op-createcontactfield): `POST /v1/contact-fields`, CLI `mailgoose fields create`. Adds a text field to every contact.
 - [Rename a contact field](reference.md#op-renamecontactfield): `PATCH /v1/contact-fields/{field_id}`, CLI `mailgoose fields rename`. Changes the field's name, its label and export header.
 - [Delete a contact field](reference.md#op-deletecontactfield): `DELETE /v1/contact-fields/{field_id}`, CLI `mailgoose fields delete`. Deletes the field and every contact's value for it, which can't be undone.
@@ -123,9 +123,9 @@ Authenticate with an API key as `Authorization: Bearer mg_…`, or set `MAILGOOS
 
 - [List emails](reference.md#op-listemails): `GET /v1/emails`, CLI `mailgoose email list`. The account's emails, newest first, without their content.
 - [Create an email](reference.md#op-createemail): `POST /v1/emails`, CLI `mailgoose email create`. Makes an email of kind `blocks` (the default) or `html`.
-- [Get an email](reference.md#op-getemail): `GET /v1/emails/{email_id}`, CLI `mailgoose email blocks add`, `mailgoose email blocks move`, `mailgoose email blocks remove`, `mailgoose email blocks update`, `mailgoose email get`, `mailgoose email import-html`, `mailgoose email replace`, `mailgoose email update`. The email with its whole document.
+- [Get an email](reference.md#op-getemail): `GET /v1/emails/{email_id}`, CLI `mailgoose email blocks add`, `mailgoose email blocks move`, `mailgoose email blocks remove`, `mailgoose email blocks update`, `mailgoose email get`, `mailgoose email import-html`, `mailgoose email replace`, `mailgoose email update`. The email with its whole document, and the automations that send it.
 - [Rename an email or change its settings](reference.md#op-updateemail): `PATCH /v1/emails/{email_id}`, CLI `mailgoose email update`. Changes the name, some settings, or both.
-- [Delete an email](reference.md#op-deleteemail): `DELETE /v1/emails/{email_id}`, CLI `mailgoose email delete`
+- [Delete an email](reference.md#op-deleteemail): `DELETE /v1/emails/{email_id}`, CLI `mailgoose email delete`. Deletes the email, which can't be undone.
 - [Replace an email's whole document](reference.md#op-replaceemaildocument): `PUT /v1/emails/{email_id}/document`, CLI `mailgoose email replace`. Swaps the settings and content for the `document` given, checked whole.
 - [Replace an html email's markup](reference.md#op-importemailhtml): `PUT /v1/emails/{email_id}/html`, CLI `mailgoose email import-html`. Swaps an html email's markup for `html`, whole, after checking it.
 - [Preview an email as it will look](reference.md#op-previewemail): `GET /v1/emails/{email_id}/preview`, CLI `mailgoose email preview`. Renders the email as it will be sent, filled in with sample data: first name Alex, last name Rivera, email alex@example.com, no value for any contact field (so each field's tag shows its fallback, or nothing), and an unsubscribe link that goes nowhere.
@@ -155,11 +155,17 @@ Authenticate with an API key as `Authorization: Bearer mg_…`, or set `MAILGOOS
 
 ## Automations
 
-- [List automations](reference.md#op-listautomations): `GET /v1/automations`, CLI `mailgoose automation delete`, `mailgoose automation get`, `mailgoose automation list`, `mailgoose automation rename`, `mailgoose automation trigger`, `mailgoose automation update`. The account's automations by name, each with its draft, its live version (null until it's first turned on) and the draft's `problems`.
+- [List automations](reference.md#op-listautomations): `GET /v1/automations`, CLI `mailgoose automation delete`, `mailgoose automation export`, `mailgoose automation get`, `mailgoose automation import`, `mailgoose automation list`, `mailgoose automation rename`, `mailgoose automation step add`, `mailgoose automation step move`, `mailgoose automation step remove`, `mailgoose automation step update`, `mailgoose automation trigger`, `mailgoose automation update`. The account's automations by name, each with its draft, its live version (null until it's first turned on) and the draft's `problems`.
 - [Create an automation](reference.md#op-createautomation): `POST /v1/automations`, CLI `mailgoose automation create`. Makes a draft automation with a name, optionally its trigger and reentry setting, and no steps yet.
-- [Get an automation](reference.md#op-getautomation): `GET /v1/automations/{automation_id}`, CLI `mailgoose automation get`. The automation's draft, its live version (null until it's first turned on) and the draft's `problems`: each gap to fill before it can be turned on, on its step (`step_id`, null for the trigger).
+- [Get an automation](reference.md#op-getautomation): `GET /v1/automations/{automation_id}`, CLI `mailgoose automation get`, `mailgoose automation import`, `mailgoose automation step add`, `mailgoose automation step move`, `mailgoose automation step remove`, `mailgoose automation step update`. The automation's draft, its live version (null until it's first turned on) and the draft's `problems`: each gap to fill before it can be turned on, on its step (`step_id`, null for the trigger).
 - [Update an automation](reference.md#op-updateautomation): `PATCH /v1/automations/{automation_id}`, CLI `mailgoose automation rename`, `mailgoose automation trigger`, `mailgoose automation update`. Renames the automation, or sets its draft's trigger (null clears it) or `reentry`.
 - [Delete an automation](reference.md#op-deleteautomation): `DELETE /v1/automations/{automation_id}`, CLI `mailgoose automation delete`. Deletes a draft or paused automation and its published versions, which can't be undone.
+- [Export an automation's draft](reference.md#op-getautomationdefinition): `GET /v1/automations/{automation_id}/definition`, CLI `mailgoose automation export`. The draft's whole definition document and its `draft_version`.
+- [Replace an automation's whole draft](reference.md#op-replaceautomationdefinition): `PUT /v1/automations/{automation_id}/definition`, CLI `mailgoose automation import`. Replaces the draft with the `definition` given, checked whole, if `draft_version` is still the draft's (409 `version_conflict` otherwise).
+- [Add a step](reference.md#op-addautomationstep): `POST /v1/automations/{automation_id}/steps`, CLI `mailgoose automation step add`. Adds one step to the draft.
+- [Change a step's settings](reference.md#op-updateautomationstep): `PATCH /v1/automations/{automation_id}/steps/{step_id}`, CLI `mailgoose automation step update`. Sets the step's settings given in `fields` (as the step shows them, such as `email_id`, `amount` and `unit`, `tag_id`, or an if/else's whole `condition`; null clears one) and leaves the rest.
+- [Remove a step](reference.md#op-removeautomationstep): `DELETE /v1/automations/{automation_id}/steps/{step_id}`, CLI `mailgoose automation step remove`. Removes the step from the draft; an if/else takes the steps on its paths with it.
+- [Move a step along its path](reference.md#op-moveautomationstep): `POST /v1/automations/{automation_id}/steps/{step_id}/move`, CLI `mailgoose automation step move`. Moves the step, and an if/else's paths with it, `after` another step on the same path, or first on it (`path`, which must be the step's own).
 
 ## Signup forms
 

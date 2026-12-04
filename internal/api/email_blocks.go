@@ -71,7 +71,11 @@ func (s *Server) blockChanged(w http.ResponseWriter, r *http.Request, status int
 	if s.emailError(w, r, err) {
 		return
 	}
-	writeJSON(w, status, emailBlockChangeJSON{Block: toEmailBlockJSON(info), Email: toEmailJSON(e)})
+	out, err := s.toEmailJSON(r, e)
+	if s.emailError(w, r, err) {
+		return
+	}
+	writeJSON(w, status, emailBlockChangeJSON{Block: toEmailBlockJSON(info), Email: out})
 }
 
 // ListEmailBlocks is GET /v1/emails/{email_id}/blocks.
@@ -204,5 +208,5 @@ func (s *Server) RemoveEmailBlock(w http.ResponseWriter, r *http.Request, id, bl
 	if s.emailError(w, r, err) {
 		return
 	}
-	writeJSON(w, http.StatusOK, toEmailJSON(e))
+	s.writeEmail(w, r, http.StatusOK, e)
 }

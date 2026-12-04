@@ -170,6 +170,7 @@ func (a *App) printAutomation(au automation) {
 	}
 	fmt.Fprintf(a.Stdout, "Contacts go through it %s.\n", repeat)
 	fmt.Fprintf(a.Stdout, "Steps: %d (draft version %d)\n", stepCount(au.Draft.Steps), au.DraftVersion)
+	printSteps(a.Stdout, "  ", au.Draft.Steps)
 	if au.LiveVersion != nil {
 		fmt.Fprintf(a.Stdout, "Live: version %d\n", *au.LiveVersion)
 	}
@@ -421,7 +422,7 @@ An active automation can't be deleted: pause it first.`,
 	})
 	del.Flags().BoolVar(&yes, "yes", false, "confirm the delete")
 
-	cmd.AddCommand(list, get, create, rename, update, trigger, del)
+	cmd.AddCommand(list, get, create, rename, update, trigger, a.automationStepCmd(), a.automationExportCmd(), a.automationImportCmd(), del)
 	return cmd
 }
 

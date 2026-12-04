@@ -344,3 +344,66 @@ func sameJSON(t *testing.T, a, b []byte) bool {
 	jb, _ := json.Marshal(y)
 	return string(ja) == string(jb)
 }
+
+// MG-136: an email the draft or live version of an automation sends can't
+// be deleted, and the automations using it are listed.
+func TestDeleteEmailInUse(t *testing.T) {
+	ctx := context.Background()
+	db := dbtest.New(t)
+	s := &Service{DB: db}
+	var acct string
+	if err := db.QueryRow(ctx, `INSERT INTO accounts (name) VALUES ('A') RETURNING id`).Scan(&acct); err != nil {
+		t.Fatal(err)
+	}
+	e, err := s.Create(ctx, acct, "Welcome", KindBlocks, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := s.Create(ctx, acct, "Other", KindBlocks, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// One automation sends it on an if/else's path in its draft; another
+	// only in its live version.
+	inDraft := `{"trigger":null,"reentry":false,"steps":[{"id":"st_aaaaaa","type":"branch","condition":null,"no":[],
+		"yes":[{"id":"st_bbbbbb","type":"send_email","email_id":"` + e.ID + `","tracking":true}]}]}`
+	var draftID, liveID string
+	if err := db.QueryRow(ctx, `INSERT INTO automations (account_id, name, draft, created_at, updated_at) VALUES ($1, 'Welcome series', $2, now(), now()) RETURNING id`,
+		acct, inDraft).Scan(&draftID); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(ctx, `INSERT INTO automations (account_id, name, draft, created_at, updated_at) VALUES ($1, 'Another', '{"trigger":null,"reentry":false,"steps":[]}', now(), now()) RETURNING id`,
+		acct).Scan(&liveID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, `
+		WITH v AS (INSERT INTO automation_versions (automation_id, version, definition, published_at) VALUES ($1, 1, $2, now()))
+		UPDATE automations SET status = 'paused', paused_reason = 'owner', live_version = 1 WHERE id = $1`,
+		liveID, `{"trigger":null,"reentry":false,"steps":[{"id":"st_cccccc","type":"send_email","email_id":"`+e.ID+`","tracking":true}]}`); err != nil {
+		t.Fatal(err)
+	}
+	used, err := s.Automations(ctx, acct, e.ID)
+	if err != nil || len(used) != 2 || used[0].ID != liveID || used[0].Name != "Another" || used[1].ID != draftID {
+		t.Errorf("automations: %+v %v", used, err)
+	}
+	var ue *InUseError
+	if err := s.Delete(ctx, acct, e.ID); !errors.As(err, &ue) || len(ue.Automations) != 2 {
+		t.Errorf("delete in use: %v", err)
+	}
+	if _, err := s.Get(ctx, acct, e.ID); err != nil {
+		t.Errorf("deleted anyway: %v", err)
+	}
+	if used, err := s.Automations(ctx, acct, other.ID); err != nil || len(used) != 0 {
+		t.Errorf("unused email: %v %v", used, err)
+	}
+	if err := s.Delete(ctx, acct, other.ID); err != nil {
+		t.Errorf("delete unused: %v", err)
+	}
+	// Once no automation sends it, it can go.
+	if _, err := db.Exec(ctx, `DELETE FROM automations WHERE account_id = $1`, acct); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Delete(ctx, acct, e.ID); err != nil {
+		t.Errorf("delete after: %v", err)
+	}
+}

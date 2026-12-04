@@ -70,6 +70,33 @@ func (e AccountSettingsPlan) Valid() bool {
 	}
 }
 
+// Defines values for AddAutomationStepRequestStepType.
+const (
+	AddAutomationStepRequestStepTypeAddTag    AddAutomationStepRequestStepType = "add_tag"
+	AddAutomationStepRequestStepTypeBranch    AddAutomationStepRequestStepType = "branch"
+	AddAutomationStepRequestStepTypeRemoveTag AddAutomationStepRequestStepType = "remove_tag"
+	AddAutomationStepRequestStepTypeSendEmail AddAutomationStepRequestStepType = "send_email"
+	AddAutomationStepRequestStepTypeWait      AddAutomationStepRequestStepType = "wait"
+)
+
+// Valid indicates whether the value is a known member of the AddAutomationStepRequestStepType enum.
+func (e AddAutomationStepRequestStepType) Valid() bool {
+	switch e {
+	case AddAutomationStepRequestStepTypeAddTag:
+		return true
+	case AddAutomationStepRequestStepTypeBranch:
+		return true
+	case AddAutomationStepRequestStepTypeRemoveTag:
+		return true
+	case AddAutomationStepRequestStepTypeSendEmail:
+		return true
+	case AddAutomationStepRequestStepTypeWait:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AdminAccountReview.
 const (
 	AdminAccountReviewApproved    AdminAccountReview = "approved"
@@ -291,6 +318,9 @@ func (e ApiKeyScope) Valid() bool {
 
 // Defines values for AutomationProblemCode.
 const (
+	AutomationProblemCodeEmailDeleted     AutomationProblemCode = "email_deleted"
+	AutomationProblemCodeFieldDeleted     AutomationProblemCode = "field_deleted"
+	AutomationProblemCodeFormDeleted      AutomationProblemCode = "form_deleted"
 	AutomationProblemCodeMissingCondition AutomationProblemCode = "missing_condition"
 	AutomationProblemCodeMissingEmail     AutomationProblemCode = "missing_email"
 	AutomationProblemCodeMissingField     AutomationProblemCode = "missing_field"
@@ -300,12 +330,19 @@ const (
 	AutomationProblemCodeMissingWait      AutomationProblemCode = "missing_wait"
 	AutomationProblemCodeNoTrigger        AutomationProblemCode = "no_trigger"
 	AutomationProblemCodeStepNotBefore    AutomationProblemCode = "step_not_before"
+	AutomationProblemCodeTagDeleted       AutomationProblemCode = "tag_deleted"
 	AutomationProblemCodeTrackingOff      AutomationProblemCode = "tracking_off"
 )
 
 // Valid indicates whether the value is a known member of the AutomationProblemCode enum.
 func (e AutomationProblemCode) Valid() bool {
 	switch e {
+	case AutomationProblemCodeEmailDeleted:
+		return true
+	case AutomationProblemCodeFieldDeleted:
+		return true
+	case AutomationProblemCodeFormDeleted:
+		return true
 	case AutomationProblemCodeMissingCondition:
 		return true
 	case AutomationProblemCodeMissingEmail:
@@ -323,6 +360,8 @@ func (e AutomationProblemCode) Valid() bool {
 	case AutomationProblemCodeNoTrigger:
 		return true
 	case AutomationProblemCodeStepNotBefore:
+		return true
+	case AutomationProblemCodeTagDeleted:
 		return true
 	case AutomationProblemCodeTrackingOff:
 		return true
@@ -2273,6 +2312,34 @@ type AccountSuspension struct {
 	SuspendedAt time.Time `json:"suspended_at"`
 }
 
+// AddAutomationStepRequest defines model for AddAutomationStepRequest.
+type AddAutomationStepRequest struct {
+	// After A step's id, made by the server and never reused within the automation.
+	//
+	// Examples: st_8k2m4q
+	After *AutomationStepId `json:"after,omitempty"`
+
+	// DraftVersion The draft's version when you read it.
+	DraftVersion int `json:"draft_version"`
+
+	// Path A path of the automation: `trigger` for the trigger's (top-level)
+	// path, or an if/else's id and `:yes` or `:no` for one of its paths.
+	//
+	//
+	// Examples: trigger, st_c7n1ba:yes
+	Path *AutomationPath `json:"path,omitempty"`
+
+	// Step An AutomationStep with at least its `type`, and no `id`.
+	// Settings not chosen yet may be left out or null. A new if/else
+	// may bring the steps of its `yes` and `no` paths.
+	Step struct {
+		Type AddAutomationStepRequestStepType `json:"type"`
+	} `json:"step"`
+}
+
+// AddAutomationStepRequestStepType defines model for AddAutomationStepRequest.Step.Type.
+type AddAutomationStepRequestStepType string
+
 // AddEmailBlockRequest defines model for AddEmailBlockRequest.
 type AddEmailBlockRequest struct {
 	// After Stable for the block's life: edits and moves keep it. Leave it out
@@ -2834,11 +2901,31 @@ type AutomationDefinition struct {
 	Trigger *AutomationTrigger `json:"trigger"`
 }
 
+// AutomationDefinitionExport defines model for AutomationDefinitionExport.
+type AutomationDefinitionExport struct {
+	AutomationId string `json:"automation_id"`
+
+	// Definition An automation's definition document: its trigger, whether a contact
+	// may go through it more than once, and its steps, at most 50
+	// counting those on if/else paths. Every setting is shown, with null
+	// for one not chosen yet; the draft's `problems` list those gaps.
+	Definition AutomationDefinition `json:"definition"`
+
+	// DraftVersion The draft's version, to name when sending the definition back.
+	DraftVersion int `json:"draft_version"`
+}
+
 // AutomationList defines model for AutomationList.
 type AutomationList struct {
 	Data       []Automation `json:"data"`
 	NextCursor *string      `json:"next_cursor"`
 }
+
+// AutomationPath A path of the automation: `trigger` for the trigger's (top-level)
+// path, or an if/else's id and `:yes` or `:no` for one of its paths.
+//
+// Examples: trigger, st_c7n1ba:yes
+type AutomationPath = string
 
 // AutomationProblem A gap in the draft to fill before it can be turned on.
 type AutomationProblem struct {
@@ -2848,6 +2935,10 @@ type AutomationProblem struct {
 	// `step_not_before`: an `opened` or `clicked` condition names a
 	// step that isn't a send step earlier on the same path.
 	// `tracking_off`: it names a send step with tracking off.
+	// `tag_deleted`, `field_deleted`, `email_deleted`, `form_deleted`:
+	// the trigger or step names a tag, contact field, email or form
+	// that isn't one of the account's, usually because it was deleted
+	// (as a segment shows a deleted tag); choose another.
 	Code AutomationProblemCode `json:"code"`
 
 	// Message What to fix, for a person.
@@ -2863,7 +2954,17 @@ type AutomationProblem struct {
 // `step_not_before`: an `opened` or `clicked` condition names a
 // step that isn't a send step earlier on the same path.
 // `tracking_off`: it names a send step with tracking off.
+// `tag_deleted`, `field_deleted`, `email_deleted`, `form_deleted`:
+// the trigger or step names a tag, contact field, email or form
+// that isn't one of the account's, usually because it was deleted
+// (as a segment shows a deleted tag); choose another.
 type AutomationProblemCode string
+
+// AutomationRef An automation, by id and name.
+type AutomationRef struct {
+	Id   string `json:"id"`
+	Name string `json:"name"`
+}
 
 // AutomationStatus `draft`: edited freely, nothing runs. `active`: runs start when the
 // trigger fires. `paused`: no new runs, and runs in progress hold
@@ -2875,10 +2976,36 @@ type AutomationStep struct {
 	union json.RawMessage
 }
 
+// AutomationStepChange defines model for AutomationStepChange.
+type AutomationStepChange struct {
+	Automation Automation `json:"automation"`
+
+	// Index The step's place on its path, 0 for first.
+	Index int `json:"index"`
+
+	// Path A path of the automation: `trigger` for the trigger's (top-level)
+	// path, or an if/else's id and `:yes` or `:no` for one of its paths.
+	//
+	//
+	// Examples: trigger, st_c7n1ba:yes
+	Path AutomationPath `json:"path"`
+
+	// Step One step, by `type`.
+	Step AutomationStep `json:"step"`
+}
+
 // AutomationStepId A step's id, made by the server and never reused within the automation.
 //
 // Examples: st_8k2m4q
 type AutomationStepId = string
+
+// AutomationStepRemoval defines model for AutomationStepRemoval.
+type AutomationStepRemoval struct {
+	Automation Automation `json:"automation"`
+
+	// RemovedStepIds The step removed, then the steps that were on its paths if it was an if/else.
+	RemovedStepIds []AutomationStepId `json:"removed_step_ids"`
+}
 
 // AutomationTrigger What starts a run, by `type`.
 type AutomationTrigger struct {
@@ -3994,7 +4121,10 @@ type DuplicateEmailRequest struct {
 
 // Email defines model for Email.
 type Email struct {
-	CreatedAt time.Time `json:"created_at"`
+	// Automations The automations whose draft or live version sends this email, by
+	// name. While any does, the email can't be deleted.
+	Automations []AutomationRef `json:"automations"`
+	CreatedAt   time.Time       `json:"created_at"`
 
 	// Document A BlockDocument for a blocks email, an HtmlDocument for an html one.
 	Document EmailDocument `json:"document"`
@@ -5184,6 +5314,24 @@ type MailchimpTagField struct {
 	Name string `json:"name"`
 }
 
+// MoveAutomationStepRequest Give `after` or `path`.
+type MoveAutomationStepRequest struct {
+	// After A step's id, made by the server and never reused within the automation.
+	//
+	// Examples: st_8k2m4q
+	After *AutomationStepId `json:"after,omitempty"`
+
+	// DraftVersion The draft's version when you read it.
+	DraftVersion int `json:"draft_version"`
+
+	// Path A path of the automation: `trigger` for the trigger's (top-level)
+	// path, or an if/else's id and `:yes` or `:no` for one of its paths.
+	//
+	//
+	// Examples: trigger, st_c7n1ba:yes
+	Path *AutomationPath `json:"path,omitempty"`
+}
+
 // MoveEmailBlockRequest The new place, as in BlockPlace.
 type MoveEmailBlockRequest struct {
 	// After Stable for the block's life: edits and moves keep it. Leave it out
@@ -5410,6 +5558,16 @@ type RenameContactFieldRequest struct {
 // RenameTagRequest defines model for RenameTagRequest.
 type RenameTagRequest struct {
 	Name string `json:"name"`
+}
+
+// ReplaceAutomationDefinitionRequest defines model for ReplaceAutomationDefinitionRequest.
+type ReplaceAutomationDefinitionRequest struct {
+	// Definition An AutomationDefinition. Steps may leave out `id` to get a new
+	// one, and settings not chosen yet may be left out or null.
+	Definition map[string]interface{} `json:"definition"`
+
+	// DraftVersion The draft's version when you read it.
+	DraftVersion int `json:"draft_version"`
 }
 
 // ReplaceEmailDocumentRequest defines model for ReplaceEmailDocumentRequest.
@@ -6064,6 +6222,17 @@ type UpdateAutomationRequest struct {
 	Trigger *AutomationTrigger `json:"trigger,omitempty"`
 }
 
+// UpdateAutomationStepRequest defines model for UpdateAutomationStepRequest.
+type UpdateAutomationStepRequest struct {
+	// DraftVersion The draft's version when you read it.
+	DraftVersion int `json:"draft_version"`
+
+	// Fields The step's settings to set, by name, as the step shows them; null clears one.
+	//
+	// Examples: {"amount":3,"unit":"days"}
+	Fields map[string]interface{} `json:"fields"`
+}
+
 // UpdateCampaignRequest defines model for UpdateCampaignRequest.
 type UpdateCampaignRequest struct {
 	EmailId *string `json:"email_id,omitempty"`
@@ -6202,6 +6371,11 @@ type AccountId = string
 // AutomationId defines model for AutomationId.
 type AutomationId = string
 
+// AutomationStepIdParam A step's id, made by the server and never reused within the automation.
+//
+// Examples: st_8k2m4q
+type AutomationStepIdParam = AutomationStepId
+
 // BundleId defines model for BundleId.
 type BundleId = string
 
@@ -6298,6 +6472,12 @@ type AutomationConflict = Error
 // AutomationRefused defines model for AutomationRefused.
 type AutomationRefused = Error
 
+// AutomationStepNotFound defines model for AutomationStepNotFound.
+type AutomationStepNotFound = Error
+
+// AutomationVersionConflict defines model for AutomationVersionConflict.
+type AutomationVersionConflict = Error
+
 // BadRequest defines model for BadRequest.
 type BadRequest = Error
 
@@ -6328,6 +6508,9 @@ type CrossOrigin = Error
 // DomainConflict defines model for DomainConflict.
 type DomainConflict = Error
 
+// EmailInUse defines model for EmailInUse.
+type EmailInUse = Error
+
 // EmailVersionConflict defines model for EmailVersionConflict.
 type EmailVersionConflict = Error
 
@@ -6345,6 +6528,9 @@ type ImportRefused = Error
 
 // InvalidAdminRequest defines model for InvalidAdminRequest.
 type InvalidAdminRequest = Error
+
+// InvalidAutomationStep defines model for InvalidAutomationStep.
+type InvalidAutomationStep = Error
 
 // InvalidBlockChange defines model for InvalidBlockChange.
 type InvalidBlockChange = Error
@@ -6553,6 +6739,12 @@ type ListAutomationsParams struct {
 
 	// Name Only the automation with this name, ignoring case.
 	Name *string `form:"name,omitempty" json:"name,omitempty"`
+}
+
+// RemoveAutomationStepParams defines parameters for RemoveAutomationStep.
+type RemoveAutomationStepParams struct {
+	// DraftVersion The draft's version when you read it.
+	DraftVersion int `form:"draft_version" json:"draft_version"`
 }
 
 // ListCampaignsParams defines parameters for ListCampaigns.
@@ -6932,6 +7124,18 @@ type CreateAutomationJSONRequestBody = CreateAutomationRequest
 
 // UpdateAutomationJSONRequestBody defines body for UpdateAutomation for application/json ContentType.
 type UpdateAutomationJSONRequestBody = UpdateAutomationRequest
+
+// ReplaceAutomationDefinitionJSONRequestBody defines body for ReplaceAutomationDefinition for application/json ContentType.
+type ReplaceAutomationDefinitionJSONRequestBody = ReplaceAutomationDefinitionRequest
+
+// AddAutomationStepJSONRequestBody defines body for AddAutomationStep for application/json ContentType.
+type AddAutomationStepJSONRequestBody = AddAutomationStepRequest
+
+// UpdateAutomationStepJSONRequestBody defines body for UpdateAutomationStep for application/json ContentType.
+type UpdateAutomationStepJSONRequestBody = UpdateAutomationStepRequest
+
+// MoveAutomationStepJSONRequestBody defines body for MoveAutomationStep for application/json ContentType.
+type MoveAutomationStepJSONRequestBody = MoveAutomationStepRequest
 
 // CreateCampaignJSONRequestBody defines body for CreateCampaign for application/json ContentType.
 type CreateCampaignJSONRequestBody = CreateCampaignRequest
@@ -8243,6 +8447,24 @@ type ServerInterface interface {
 	// UpdateAutomation Update an automation
 	// (PATCH /v1/automations/{automation_id})
 	UpdateAutomation(w http.ResponseWriter, r *http.Request, automationId AutomationId)
+	// GetAutomationDefinition Export an automation's draft
+	// (GET /v1/automations/{automation_id}/definition)
+	GetAutomationDefinition(w http.ResponseWriter, r *http.Request, automationId AutomationId)
+	// ReplaceAutomationDefinition Replace an automation's whole draft
+	// (PUT /v1/automations/{automation_id}/definition)
+	ReplaceAutomationDefinition(w http.ResponseWriter, r *http.Request, automationId AutomationId)
+	// AddAutomationStep Add a step
+	// (POST /v1/automations/{automation_id}/steps)
+	AddAutomationStep(w http.ResponseWriter, r *http.Request, automationId AutomationId)
+	// RemoveAutomationStep Remove a step
+	// (DELETE /v1/automations/{automation_id}/steps/{step_id})
+	RemoveAutomationStep(w http.ResponseWriter, r *http.Request, automationId AutomationId, stepId AutomationStepIdParam, params RemoveAutomationStepParams)
+	// UpdateAutomationStep Change a step's settings
+	// (PATCH /v1/automations/{automation_id}/steps/{step_id})
+	UpdateAutomationStep(w http.ResponseWriter, r *http.Request, automationId AutomationId, stepId AutomationStepIdParam)
+	// MoveAutomationStep Move a step along its path
+	// (POST /v1/automations/{automation_id}/steps/{step_id}/move)
+	MoveAutomationStep(w http.ResponseWriter, r *http.Request, automationId AutomationId, stepId AutomationStepIdParam)
 	// ListCampaigns List campaigns
 	// (GET /v1/campaigns)
 	ListCampaigns(w http.ResponseWriter, r *http.Request, params ListCampaignsParams)
@@ -9522,6 +9744,205 @@ func (siw *ServerInterfaceWrapper) UpdateAutomation(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateAutomation(w, r, automationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetAutomationDefinition operation middleware
+func (siw *ServerInterfaceWrapper) GetAutomationDefinition(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "automation_id" -------------
+	var automationId AutomationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "automation_id", r.PathValue("automation_id"), &automationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "automation_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAutomationDefinition(w, r, automationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReplaceAutomationDefinition operation middleware
+func (siw *ServerInterfaceWrapper) ReplaceAutomationDefinition(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "automation_id" -------------
+	var automationId AutomationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "automation_id", r.PathValue("automation_id"), &automationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "automation_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReplaceAutomationDefinition(w, r, automationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AddAutomationStep operation middleware
+func (siw *ServerInterfaceWrapper) AddAutomationStep(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "automation_id" -------------
+	var automationId AutomationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "automation_id", r.PathValue("automation_id"), &automationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "automation_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AddAutomationStep(w, r, automationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RemoveAutomationStep operation middleware
+func (siw *ServerInterfaceWrapper) RemoveAutomationStep(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "automation_id" -------------
+	var automationId AutomationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "automation_id", r.PathValue("automation_id"), &automationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "automation_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "step_id" -------------
+	var stepId AutomationStepIdParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "step_id", r.PathValue("step_id"), &stepId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "step_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RemoveAutomationStepParams
+
+	// ------------- Required query parameter "draft_version" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "draft_version", r.URL.Query(), &params.DraftVersion, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "draft_version"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "draft_version", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RemoveAutomationStep(w, r, automationId, stepId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateAutomationStep operation middleware
+func (siw *ServerInterfaceWrapper) UpdateAutomationStep(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "automation_id" -------------
+	var automationId AutomationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "automation_id", r.PathValue("automation_id"), &automationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "automation_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "step_id" -------------
+	var stepId AutomationStepIdParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "step_id", r.PathValue("step_id"), &stepId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "step_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateAutomationStep(w, r, automationId, stepId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// MoveAutomationStep operation middleware
+func (siw *ServerInterfaceWrapper) MoveAutomationStep(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "automation_id" -------------
+	var automationId AutomationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "automation_id", r.PathValue("automation_id"), &automationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "automation_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "step_id" -------------
+	var stepId AutomationStepIdParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "step_id", r.PathValue("step_id"), &stepId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "step_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.MoveAutomationStep(w, r, automationId, stepId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -13150,6 +13571,12 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/v1/automations/{automation_id}", wrapper.DeleteAutomation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/automations/{automation_id}", wrapper.GetAutomation)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/v1/automations/{automation_id}", wrapper.UpdateAutomation)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/automations/{automation_id}/definition", wrapper.GetAutomationDefinition)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/v1/automations/{automation_id}/definition", wrapper.ReplaceAutomationDefinition)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/automations/{automation_id}/steps", wrapper.AddAutomationStep)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/v1/automations/{automation_id}/steps/{step_id}", wrapper.RemoveAutomationStep)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/v1/automations/{automation_id}/steps/{step_id}", wrapper.UpdateAutomationStep)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/automations/{automation_id}/steps/{step_id}/move", wrapper.MoveAutomationStep)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/emails", wrapper.ListEmails)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/emails", wrapper.CreateEmail)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/v1/emails/{email_id}", wrapper.DeleteEmail)

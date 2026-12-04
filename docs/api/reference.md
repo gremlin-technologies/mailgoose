@@ -1240,7 +1240,7 @@ Responses:
 `GET /v1/tags`
 
 - Operation: `listTags`
-- CLI: `mailgoose automation create`, `mailgoose automation trigger`, `mailgoose contacts count`, `mailgoose contacts list`, `mailgoose export`, `mailgoose segment create`, `mailgoose segment update`, `mailgoose tags add`, `mailgoose tags delete`, `mailgoose tags list`, `mailgoose tags remove`, `mailgoose tags rename`
+- CLI: `mailgoose automation create`, `mailgoose automation step add`, `mailgoose automation step update`, `mailgoose automation trigger`, `mailgoose contacts count`, `mailgoose contacts list`, `mailgoose export`, `mailgoose segment create`, `mailgoose segment update`, `mailgoose tags add`, `mailgoose tags delete`, `mailgoose tags list`, `mailgoose tags remove`, `mailgoose tags rename`
 
 The account's tags by name, each with how many contacts have it.
 
@@ -1404,7 +1404,7 @@ Responses:
 `GET /v1/contact-fields`
 
 - Operation: `listContactFields`
-- CLI: `mailgoose fields delete`, `mailgoose fields list`, `mailgoose fields rename`
+- CLI: `mailgoose automation step add`, `mailgoose automation step update`, `mailgoose fields delete`, `mailgoose fields list`, `mailgoose fields rename`
 
 The account's own contact fields (MG-130), in the order they were
 made, which is the order the contacts table and the contacts export
@@ -2222,7 +2222,7 @@ Responses:
 - Operation: `getEmail`
 - CLI: `mailgoose email blocks add`, `mailgoose email blocks move`, `mailgoose email blocks remove`, `mailgoose email blocks update`, `mailgoose email get`, `mailgoose email import-html`, `mailgoose email replace`, `mailgoose email update`
 
-The email with its whole document.
+The email with its whole document, and the automations that send it.
 
 | Parameter | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
@@ -2278,6 +2278,10 @@ Responses:
 - Operation: `deleteEmail`
 - CLI: `mailgoose email delete`
 
+Deletes the email, which can't be undone. An email that the draft or
+live version of an automation sends is a 409 `email_in_use`, naming
+those automations; getEmail lists them under `automations`.
+
 | Parameter | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
 | `email_id` | path | string (uuid) | yes | The email's `id`. |
@@ -2289,6 +2293,7 @@ Responses:
 - `401`: `unauthenticated`: no API key or session cookie, or the session has ended. `invalid_api_key`: the key is wrong or revoked. [Error](#schema-error)
 - `403`: `cross_origin_request`: a browser sent this from another site. Only the web app's own origin may change things with a session cookie. [Error](#schema-error)
 - `404`: `not_found`: there's no such thing in this account. [Error](#schema-error)
+- `409`: `email_in_use`: the draft or live version of an automation sends the email; `details.automations` lists them (`id` and `name`). [Error](#schema-error)
 - `429`: Rate limited (`rate_limited`), or, for an emailed code, too many wrong codes for the address (`too_many_wrong_codes`). [Error](#schema-error)
 - `503`: `service_unavailable`: a dependency the endpoint needs (the database, or Amazon SES for domains) isn't configured or reachable. Try again later. [Error](#schema-error)
 
@@ -3091,7 +3096,7 @@ Responses:
 `GET /v1/automations`
 
 - Operation: `listAutomations`
-- CLI: `mailgoose automation delete`, `mailgoose automation get`, `mailgoose automation list`, `mailgoose automation rename`, `mailgoose automation trigger`, `mailgoose automation update`
+- CLI: `mailgoose automation delete`, `mailgoose automation export`, `mailgoose automation get`, `mailgoose automation import`, `mailgoose automation list`, `mailgoose automation rename`, `mailgoose automation step add`, `mailgoose automation step move`, `mailgoose automation step remove`, `mailgoose automation step update`, `mailgoose automation trigger`, `mailgoose automation update`
 
 The account's automations by name, each with its draft, its live
 version (null until it's first turned on) and the draft's
@@ -3150,7 +3155,7 @@ Responses:
 `GET /v1/automations/{automation_id}`
 
 - Operation: `getAutomation`
-- CLI: `mailgoose automation get`
+- CLI: `mailgoose automation get`, `mailgoose automation import`, `mailgoose automation step add`, `mailgoose automation step move`, `mailgoose automation step remove`, `mailgoose automation step update`
 
 The automation's draft, its live version (null until it's first
 turned on) and the draft's `problems`: each gap to fill before it
@@ -3226,6 +3231,211 @@ Responses:
 - `403`: `cross_origin_request`: a browser sent this from another site. Only the web app's own origin may change things with a session cookie. [Error](#schema-error)
 - `404`: `not_found`: there's no such thing in this account. [Error](#schema-error)
 - `409`: `automation_active`: the automation is on; pause it before deleting it. [Error](#schema-error)
+- `429`: Rate limited (`rate_limited`), or, for an emailed code, too many wrong codes for the address (`too_many_wrong_codes`). [Error](#schema-error)
+- `503`: `service_unavailable`: a dependency the endpoint needs (the database, or Amazon SES for domains) isn't configured or reachable. Try again later. [Error](#schema-error)
+
+<a id="op-getautomationdefinition"></a>
+
+### Export an automation's draft
+
+`GET /v1/automations/{automation_id}/definition`
+
+- Operation: `getAutomationDefinition`
+- CLI: `mailgoose automation export`
+
+The draft's whole definition document and its `draft_version`.
+Sending the `definition` back with replaceAutomationDefinition
+saves it unchanged.
+
+| Parameter | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `automation_id` | path | string (uuid) | yes | The automation's `id`. |
+
+Responses:
+
+- `200`: The draft's definition. [AutomationDefinitionExport](#schema-automationdefinitionexport)
+- `401`: `unauthenticated`: no API key or session cookie, or the session has ended. `invalid_api_key`: the key is wrong or revoked. [Error](#schema-error)
+- `404`: `not_found`: there's no such thing in this account. [Error](#schema-error)
+- `429`: Rate limited (`rate_limited`), or, for an emailed code, too many wrong codes for the address (`too_many_wrong_codes`). [Error](#schema-error)
+- `503`: `service_unavailable`: a dependency the endpoint needs (the database, or Amazon SES for domains) isn't configured or reachable. Try again later. [Error](#schema-error)
+
+<a id="op-replaceautomationdefinition"></a>
+
+### Replace an automation's whole draft
+
+`PUT /v1/automations/{automation_id}/definition`
+
+- Operation: `replaceAutomationDefinition`
+- CLI: `mailgoose automation import`
+
+Replaces the draft with the `definition` given, checked whole, if
+`draft_version` is still the draft's (409 `version_conflict`
+otherwise). Steps keep the ids they bring; a step without an `id`
+gets a new one. An id this automation once had for a step that's in
+neither its draft nor its live version is refused, since step ids
+are never reused. A malformed document is a 422
+`invalid_definition` naming the place; an unfinished one saves,
+with its gaps in `problems`. A new trigger's tag or form must be
+one of the account's (`unknown_tag`, `unknown_form`). A definition
+that's the same as the draft saves nothing and keeps the
+`draft_version`. On an active or paused automation this is its
+draft, which reaches runs only once it's published.
+
+| Parameter | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `automation_id` | path | string (uuid) | yes | The automation's `id`. |
+
+Request body (`application/json`, required): [ReplaceAutomationDefinitionRequest](#schema-replaceautomationdefinitionrequest)
+
+Responses:
+
+- `200`: The automation with its new draft. [Automation](#schema-automation)
+- `400`: The request is malformed. [Error](#schema-error)
+- `401`: `unauthenticated`: no API key or session cookie, or the session has ended. `invalid_api_key`: the key is wrong or revoked. [Error](#schema-error)
+- `403`: `cross_origin_request`: a browser sent this from another site. Only the web app's own origin may change things with a session cookie. [Error](#schema-error)
+- `404`: `not_found`: there's no such thing in this account. [Error](#schema-error)
+- `409`: `version_conflict`: the automation's draft changed since the `draft_version` given was read, and nothing changed. `details.current_draft_version` is its version now; read it again and redo the change. [Error](#schema-error)
+- `422`: The automation can't be saved: `invalid_automation_name`, `invalid_definition` (the document or trigger is malformed; `message` names the place, such as `trigger.tag_id`, and `details.path` holds it), or a trigger naming a tag or form that isn't one of the account's: `unknown_tag` or `unknown_form`, with `details.field` and `details.id`. [Error](#schema-error)
+- `429`: Rate limited (`rate_limited`), or, for an emailed code, too many wrong codes for the address (`too_many_wrong_codes`). [Error](#schema-error)
+- `503`: `service_unavailable`: a dependency the endpoint needs (the database, or Amazon SES for domains) isn't configured or reachable. Try again later. [Error](#schema-error)
+
+<a id="op-addautomationstep"></a>
+
+### Add a step
+
+`POST /v1/automations/{automation_id}/steps`
+
+- Operation: `addAutomationStep`
+- CLI: `mailgoose automation step add`
+
+Adds one step to the draft. Where it goes: `after` a step (right
+after it, on its path), or first on a `path`: `trigger` for the
+trigger's path, or an if/else's id and `:yes` or `:no`. With
+neither it goes last on the trigger's path. An if/else goes only at
+the end of a path, and nothing goes after one (422
+`invalid_position`). The step is checked as in a whole document
+and may be incomplete; leave out its `id`, and those of any steps
+on a new if/else's paths, to get new ones (ids are never reused).
+`draft_version` is the draft's version when you read it (409
+`version_conflict` if it changed since).
+
+| Parameter | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `automation_id` | path | string (uuid) | yes | The automation's `id`. |
+
+Request body (`application/json`, required): [AddAutomationStepRequest](#schema-addautomationsteprequest)
+
+Responses:
+
+- `201`: The step as saved, where it is, and the automation with its new draft version. [AutomationStepChange](#schema-automationstepchange)
+- `400`: The request is malformed. [Error](#schema-error)
+- `401`: `unauthenticated`: no API key or session cookie, or the session has ended. `invalid_api_key`: the key is wrong or revoked. [Error](#schema-error)
+- `403`: `cross_origin_request`: a browser sent this from another site. Only the web app's own origin may change things with a session cookie. [Error](#schema-error)
+- `404`: `not_found`: there's no such thing in this account. [Error](#schema-error)
+- `409`: `version_conflict`: the automation's draft changed since the `draft_version` given was read, and nothing changed. `details.current_draft_version` is its version now; read it again and redo the change. [Error](#schema-error)
+- `422`: `invalid_definition`: the step or the fields break the schema, or the change would (more than 50 steps, if/else more than 5 deep); `details.path` names the place, such as `step.amount`. `invalid_position`: the place can't be used, such as `after` a step that isn't there, anything after an if/else, an if/else anywhere but the end of a path, or a move onto another path. [Error](#schema-error)
+- `429`: Rate limited (`rate_limited`), or, for an emailed code, too many wrong codes for the address (`too_many_wrong_codes`). [Error](#schema-error)
+- `503`: `service_unavailable`: a dependency the endpoint needs (the database, or Amazon SES for domains) isn't configured or reachable. Try again later. [Error](#schema-error)
+
+<a id="op-updateautomationstep"></a>
+
+### Change a step's settings
+
+`PATCH /v1/automations/{automation_id}/steps/{step_id}`
+
+- Operation: `updateAutomationStep`
+- CLI: `mailgoose automation step update`
+
+Sets the step's settings given in `fields` (as the step shows them,
+such as `email_id`, `amount` and `unit`, `tag_id`, or an if/else's
+whole `condition`; null clears one) and leaves the rest. Its `id`
+and `type` can't change, and an if/else's `yes` and `no` paths
+change a step at a time. `draft_version` works as in
+addAutomationStep.
+
+| Parameter | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `automation_id` | path | string (uuid) | yes | The automation's `id`. |
+| `step_id` | path | [AutomationStepId](#schema-automationstepid) | yes | The step's `id`. |
+
+Request body (`application/json`, required): [UpdateAutomationStepRequest](#schema-updateautomationsteprequest)
+
+Responses:
+
+- `200`: The step as saved, where it is, and the automation. [AutomationStepChange](#schema-automationstepchange)
+- `400`: The request is malformed. [Error](#schema-error)
+- `401`: `unauthenticated`: no API key or session cookie, or the session has ended. `invalid_api_key`: the key is wrong or revoked. [Error](#schema-error)
+- `403`: `cross_origin_request`: a browser sent this from another site. Only the web app's own origin may change things with a session cookie. [Error](#schema-error)
+- `404`: `not_found`: there's no such automation in this account. `step_not_found`: its draft has no step with that id. [Error](#schema-error)
+- `409`: `version_conflict`: the automation's draft changed since the `draft_version` given was read, and nothing changed. `details.current_draft_version` is its version now; read it again and redo the change. [Error](#schema-error)
+- `422`: `invalid_definition`: the step or the fields break the schema, or the change would (more than 50 steps, if/else more than 5 deep); `details.path` names the place, such as `step.amount`. `invalid_position`: the place can't be used, such as `after` a step that isn't there, anything after an if/else, an if/else anywhere but the end of a path, or a move onto another path. [Error](#schema-error)
+- `429`: Rate limited (`rate_limited`), or, for an emailed code, too many wrong codes for the address (`too_many_wrong_codes`). [Error](#schema-error)
+- `503`: `service_unavailable`: a dependency the endpoint needs (the database, or Amazon SES for domains) isn't configured or reachable. Try again later. [Error](#schema-error)
+
+<a id="op-removeautomationstep"></a>
+
+### Remove a step
+
+`DELETE /v1/automations/{automation_id}/steps/{step_id}`
+
+- Operation: `removeAutomationStep`
+- CLI: `mailgoose automation step remove`
+
+Removes the step from the draft; an if/else takes the steps on its
+paths with it. Their ids are never given out again. An `opened` or
+`clicked` condition that named a removed send step shows a
+`step_not_before` problem. `draft_version` works as in
+addAutomationStep.
+
+| Parameter | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `automation_id` | path | string (uuid) | yes | The automation's `id`. |
+| `step_id` | path | [AutomationStepId](#schema-automationstepid) | yes | The step's `id`. |
+| `draft_version` | query | integer | yes | The draft's version when you read it. |
+
+Responses:
+
+- `200`: The ids of the steps removed, and the automation. [AutomationStepRemoval](#schema-automationstepremoval)
+- `400`: The request is malformed. [Error](#schema-error)
+- `401`: `unauthenticated`: no API key or session cookie, or the session has ended. `invalid_api_key`: the key is wrong or revoked. [Error](#schema-error)
+- `403`: `cross_origin_request`: a browser sent this from another site. Only the web app's own origin may change things with a session cookie. [Error](#schema-error)
+- `404`: `not_found`: there's no such automation in this account. `step_not_found`: its draft has no step with that id. [Error](#schema-error)
+- `409`: `version_conflict`: the automation's draft changed since the `draft_version` given was read, and nothing changed. `details.current_draft_version` is its version now; read it again and redo the change. [Error](#schema-error)
+- `429`: Rate limited (`rate_limited`), or, for an emailed code, too many wrong codes for the address (`too_many_wrong_codes`). [Error](#schema-error)
+- `503`: `service_unavailable`: a dependency the endpoint needs (the database, or Amazon SES for domains) isn't configured or reachable. Try again later. [Error](#schema-error)
+
+<a id="op-moveautomationstep"></a>
+
+### Move a step along its path
+
+`POST /v1/automations/{automation_id}/steps/{step_id}/move`
+
+- Operation: `moveAutomationStep`
+- CLI: `mailgoose automation step move`
+
+Moves the step, and an if/else's paths with it, `after` another
+step on the same path, or first on it (`path`, which must be the
+step's own). A step can't move to another path, such as from the
+trigger's path onto an if/else's (422 `invalid_position`): remove
+it and add it there. An if/else stays the last step of its path.
+`draft_version` works as in addAutomationStep.
+
+| Parameter | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `automation_id` | path | string (uuid) | yes | The automation's `id`. |
+| `step_id` | path | [AutomationStepId](#schema-automationstepid) | yes | The step's `id`. |
+
+Request body (`application/json`, required): [MoveAutomationStepRequest](#schema-moveautomationsteprequest)
+
+Responses:
+
+- `200`: The step where it now is, and the automation. [AutomationStepChange](#schema-automationstepchange)
+- `400`: The request is malformed. [Error](#schema-error)
+- `401`: `unauthenticated`: no API key or session cookie, or the session has ended. `invalid_api_key`: the key is wrong or revoked. [Error](#schema-error)
+- `403`: `cross_origin_request`: a browser sent this from another site. Only the web app's own origin may change things with a session cookie. [Error](#schema-error)
+- `404`: `not_found`: there's no such automation in this account. `step_not_found`: its draft has no step with that id. [Error](#schema-error)
+- `409`: `version_conflict`: the automation's draft changed since the `draft_version` given was read, and nothing changed. `details.current_draft_version` is its version now; read it again and redo the change. [Error](#schema-error)
+- `422`: `invalid_definition`: the step or the fields break the schema, or the change would (more than 50 steps, if/else more than 5 deep); `details.path` names the place, such as `step.amount`. `invalid_position`: the place can't be used, such as `after` a step that isn't there, anything after an if/else, an if/else anywhere but the end of a path, or a move onto another path. [Error](#schema-error)
 - `429`: Rate limited (`rate_limited`), or, for an emailed code, too many wrong codes for the address (`too_many_wrong_codes`). [Error](#schema-error)
 - `503`: `service_unavailable`: a dependency the endpoint needs (the database, or Amazon SES for domains) isn't configured or reachable. Try again later. [Error](#schema-error)
 
@@ -5044,7 +5254,7 @@ A gap in the draft to fill before it can be turned on.
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `step_id` | [AutomationStepId](#schema-automationstepid) or null | yes | The step it's on; null for the trigger. |
-| `code` | string: one of `no_trigger`, `missing_tag`, `missing_email`, `missing_wait`, `missing_condition`, `missing_field`, `missing_value`, `missing_step`, `step_not_before`, `tracking_off` | yes | `no_trigger`: no trigger yet. `missing_tag`, `missing_email`, `missing_wait`, `missing_condition`, `missing_field`, `missing_value`, `missing_step`: that setting isn't chosen yet. `step_not_before`: an `opened` or `clicked` condition names a step that isn't a send step earlier on the same path. `tracking_off`: it names a send step with tracking off. |
+| `code` | string: one of `no_trigger`, `missing_tag`, `missing_email`, `missing_wait`, `missing_condition`, `missing_field`, `missing_value`, `missing_step`, `step_not_before`, `tracking_off`, `tag_deleted`, `field_deleted`, `email_deleted`, `form_deleted` | yes | `no_trigger`: no trigger yet. `missing_tag`, `missing_email`, `missing_wait`, `missing_condition`, `missing_field`, `missing_value`, `missing_step`: that setting isn't chosen yet. `step_not_before`: an `opened` or `clicked` condition names a step that isn't a send step earlier on the same path. `tracking_off`: it names a send step with tracking off. `tag_deleted`, `field_deleted`, `email_deleted`, `form_deleted`: the trigger or step names a tag, contact field, email or form that isn't one of the account's, usually because it was deleted (as a segment shows a deleted tag); choose another. |
 | `message` | string | yes | What to fix, for a person. |
 
 <a id="schema-automation"></a>
@@ -5096,6 +5306,97 @@ Give at least one field.
 | `name` | string |  |  |
 | `trigger` | [AutomationTrigger](#schema-automationtrigger) or null |  | The new trigger, or null to clear it. |
 | `reentry` | boolean |  |  |
+
+<a id="schema-automationref"></a>
+
+### AutomationRef
+
+An automation, by id and name.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | string (uuid) | yes |  |
+| `name` | string | yes |  |
+
+<a id="schema-automationpath"></a>
+
+### AutomationPath
+
+A path of the automation: `trigger` for the trigger's (top-level)
+path, or an if/else's id and `:yes` or `:no` for one of its paths.
+
+Type: string
+
+<a id="schema-automationdefinitionexport"></a>
+
+### AutomationDefinitionExport
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `automation_id` | string (uuid) | yes |  |
+| `draft_version` | integer | yes | The draft's version, to name when sending the definition back. |
+| `definition` | [AutomationDefinition](#schema-automationdefinition) | yes |  |
+
+<a id="schema-replaceautomationdefinitionrequest"></a>
+
+### ReplaceAutomationDefinitionRequest
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `draft_version` | integer | yes | The draft's version when you read it. |
+| `definition` | object | yes | An AutomationDefinition. Steps may leave out `id` to get a new one, and settings not chosen yet may be left out or null. |
+
+<a id="schema-addautomationsteprequest"></a>
+
+### AddAutomationStepRequest
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `draft_version` | integer | yes | The draft's version when you read it. |
+| `step` | object | yes | An AutomationStep with at least its `type`, and no `id`. Settings not chosen yet may be left out or null. A new if/else may bring the steps of its `yes` and `no` paths. |
+| `after` | [AutomationStepId](#schema-automationstepid) |  |  |
+| `path` | [AutomationPath](#schema-automationpath) |  |  |
+
+<a id="schema-updateautomationsteprequest"></a>
+
+### UpdateAutomationStepRequest
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `draft_version` | integer | yes | The draft's version when you read it. |
+| `fields` | object | yes | The step's settings to set, by name, as the step shows them; null clears one. |
+
+<a id="schema-moveautomationsteprequest"></a>
+
+### MoveAutomationStepRequest
+
+Give `after` or `path`.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `draft_version` | integer | yes | The draft's version when you read it. |
+| `after` | [AutomationStepId](#schema-automationstepid) |  |  |
+| `path` | [AutomationPath](#schema-automationpath) |  |  |
+
+<a id="schema-automationstepchange"></a>
+
+### AutomationStepChange
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `step` | [AutomationStep](#schema-automationstep) | yes |  |
+| `path` | [AutomationPath](#schema-automationpath) | yes |  |
+| `index` | integer | yes | The step's place on its path, 0 for first. |
+| `automation` | [Automation](#schema-automation) | yes |  |
+
+<a id="schema-automationstepremoval"></a>
+
+### AutomationStepRemoval
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `removed_step_ids` | array of [AutomationStepId](#schema-automationstepid) | yes | The step removed, then the steps that were on its paths if it was an if/else. |
+| `automation` | [Automation](#schema-automation) | yes |  |
 
 <a id="schema-importcolumns"></a>
 
@@ -6512,6 +6813,7 @@ Type: [BlockDocument](#schema-blockdocument) or [HtmlDocument](#schema-htmldocum
 | `kind` | [EmailKind](#schema-emailkind) | yes |  |
 | `version` | integer | yes | Goes up by one with every save. Updates name the version they read. |
 | `document` | [EmailDocument](#schema-emaildocument) | yes |  |
+| `automations` | array of [AutomationRef](#schema-automationref) | yes | The automations whose draft or live version sends this email, by name. While any does, the email can't be deleted. |
 | `created_at` | string (date-time) | yes |  |
 | `updated_at` | string (date-time) | yes |  |
 

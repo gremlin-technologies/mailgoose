@@ -32,6 +32,23 @@ func (e *VersionError) Error() string {
 	return fmt.Sprintf("email version is %d", e.Current)
 }
 
+// AutomationRef names an automation that uses an email.
+type AutomationRef struct {
+	ID   string
+	Name string
+}
+
+// InUseError means an email can't be deleted because the draft or live
+// version of automations sends it (MG-136): their send steps would be left
+// with nothing to send.
+type InUseError struct {
+	Automations []AutomationRef
+}
+
+func (e *InUseError) Error() string {
+	return fmt.Sprintf("email is used by %d automations", len(e.Automations))
+}
+
 // MaxNameChars is the longest email name.
 const MaxNameChars = 200
 
@@ -247,14 +264,60 @@ func (s *Service) Duplicate(ctx context.Context, accountID, id, name string) (*E
 	return s.Create(ctx, accountID, name, e.Kind, e.Document)
 }
 
-// Delete removes an email.
+// Delete removes an email. One that the draft or live version of an
+// automation sends is refused (*InUseError).
 func (s *Service) Delete(ctx context.Context, accountID, id string) error {
-	tag, err := s.DB.Exec(ctx, `DELETE FROM emails WHERE account_id = $1 AND id = $2`, accountID, id)
-	if err != nil {
+	return pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
+		var found bool
+		err := tx.QueryRow(ctx, `SELECT true FROM emails WHERE account_id = $1 AND id = $2 FOR UPDATE`, accountID, id).Scan(&found)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		used, err := automationsUsing(ctx, tx, accountID, id)
+		if err != nil {
+			return err
+		}
+		if len(used) > 0 {
+			return &InUseError{Automations: used}
+		}
+		_, err = tx.Exec(ctx, `DELETE FROM emails WHERE id = $1`, id)
 		return err
+	})
+}
+
+// Automations lists the automations whose draft or live version sends the
+// email, by name.
+func (s *Service) Automations(ctx context.Context, accountID, id string) ([]AutomationRef, error) {
+	return automationsUsing(ctx, s.DB, accountID, id)
+}
+
+// queryer is a pool or a transaction.
+type queryer interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
+
+func automationsUsing(ctx context.Context, db queryer, accountID, id string) ([]AutomationRef, error) {
+	rows, err := db.Query(ctx, `
+		SELECT a.id, a.name FROM automations a
+		LEFT JOIN automation_versions v ON v.automation_id = a.id AND v.version = a.live_version
+		WHERE a.account_id = $1 AND (
+			jsonb_path_exists(a.draft, '$.**.email_id ? (@ == $id)', jsonb_build_object('id', $2::uuid::text))
+			OR jsonb_path_exists(coalesce(v.definition, '{}'), '$.**.email_id ? (@ == $id)', jsonb_build_object('id', $2::uuid::text)))
+		ORDER BY lower(a.name), a.id`, accountID, id)
+	if err != nil {
+		return nil, err
 	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotFound
+	defer rows.Close()
+	out := []AutomationRef{}
+	for rows.Next() {
+		var ref AutomationRef
+		if err := rows.Scan(&ref.ID, &ref.Name); err != nil {
+			return nil, err
+		}
+		out = append(out, ref)
 	}
-	return nil
+	return out, rows.Err()
 }

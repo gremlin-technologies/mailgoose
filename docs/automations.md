@@ -349,7 +349,26 @@ is `mailgoose automation` (alias `automations`).
 | `DELETE /v1/automations/{id}/runs/{run}` | `automation runs remove <automation> <run>` |
 
 - Step operations take the draft's `draft_version` and refuse a stale one
-  (409), as block operations do.
+  (409 `version_conflict`, with `details.current_draft_version`), as block
+  operations do. A change that leaves the draft as it was (importing the
+  same document, moving a step to where it is) saves nothing and keeps the
+  `draft_version`.
+- **As built (MG-136):** a path is named `trigger` (the main path) or an
+  if/else's id with `:yes` or `:no`. Add and move take `after` (a step on
+  the path) or `path` (first on it); an add with neither goes last on the
+  main path. Nothing goes after an if/else, an if/else is added only at the
+  end of a path, and a step moves only along its own path; each of these is
+  a 422 `invalid_position`. An unknown step is a 404 `step_not_found`. A
+  client can't choose a new step's id; an imported document's steps keep
+  theirs, steps without one get new ids, and an id the automation once had
+  for a step it no longer has is refused, since every id given out is kept
+  in `automations.step_ids`.
+- A tag, field, email or form an automation names that has since been
+  deleted shows as a problem (`tag_deleted`, `field_deleted`,
+  `email_deleted`, `form_deleted`) on its step, or on the trigger, worked
+  out whenever problems are. Deleting a tag or field isn't refused for it;
+  deleting an email is (`email_in_use`, naming the automations), and every
+  email answer lists its `automations`.
 - **Test** sends every send step's email, in path order, to the owner's
   address or a confirmed test address, now, with no waits and no tags
   changed, through the test-send path (MG-29), its limits and credits.

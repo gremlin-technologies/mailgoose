@@ -4,6 +4,56 @@ Newest first. Each entry says who decided and whether it's confirmed. Anything
 marked **recommended** is a proposal the owner hasn't confirmed yet; treat it as
 the default until the owner does, but don't build anything hard to undo on it.
 
+## 2026-12-04: Automation steps, as built (MG-136; reversible defaults)
+
+MG-136 adds the step operations (`POST /v1/automations/{id}/steps`,
+`PATCH` and `DELETE …/steps/{step}`, `POST …/steps/{step}/move`), the whole
+definition (`GET`/`PUT /v1/automations/{id}/definition`), `mailgoose
+automation step add|update|move|remove`, `automation export` and
+`automation import --file`, and the in-use rules. Where the ticket left a
+choice, this is what was built:
+
+- **Paths are named `trigger` or `<if/else id>:yes|no`.** Add and move
+  take `after` (a step on the path) or `path` (first on it), not both. An
+  add with neither goes last on the trigger's path, and is refused when
+  that path ends with an if/else. A move also takes `path`, so a step can
+  move to the top of its own path.
+- **Placement errors are 422 `invalid_position`** (after an if/else, an
+  if/else not at the end of a path, a move to another path, a move after
+  itself) and are checked before the step itself. An unknown step, or a
+  step id that isn't one, is 404 `step_not_found`.
+- **A stale `draft_version` is 409 `version_conflict` with
+  `details.current_draft_version`**, as email block operations do with
+  `version`. `DELETE` takes it as a query parameter.
+- **Clients can't give a new step's id on add** (422 `invalid_definition`).
+  On `PUT` and import, steps keep the ids they bring and steps without one
+  get new ids; an id the automation once had for a step that is in neither
+  its draft nor its live version is refused, since ids are never reused.
+  Every id given out by add, `PUT` or import goes into
+  `automations.step_ids`.
+- **A change that leaves the draft as it was saves nothing** (a `PUT` of
+  the same document, a move to the same place) and keeps `draft_version`,
+  so export then import round-trips without a new version.
+- **`PUT` checks the trigger's tag or form only when the trigger
+  changed**, so a draft whose trigger tag was deleted since still
+  round-trips; its problem shows instead.
+- **A step update merges the fields given** into the step and validates
+  the result; `id` and `type`, and an if/else's paths, can't be changed
+  that way (422 `invalid_definition`).
+- **Deleted references are problems, worked out on every read:**
+  `tag_deleted` (a trigger's tag, an add or remove tag step, a has_tag
+  condition), `field_deleted` (a field condition), `email_deleted` (a send
+  step) and `form_deleted` (a signup trigger's form). Deleting a tag or
+  field an automation uses isn't refused; `field_in_use` still covers
+  campaigns' emails only, not automation emails' merge tags.
+- **Deleting an email that a draft or live automation sends is 409
+  `email_in_use`**, naming the automations (`details.automations`), and
+  every Email answer, not only `GET`, lists its `automations`.
+- **`automation import --file` takes a bare definition, `automation
+  export --json`, or `automation get --json`** (its draft). The CLI's step
+  commands use the current `draft_version` unless `--draft-version` is
+  given.
+
 ## 2026-12-04: Automations' model, definition and CRUD, as built (MG-135; reversible defaults)
 
 MG-135 adds the `automations` and `automation_versions` tables, the
@@ -54,7 +104,8 @@ changed in MG-136; nothing runs yet. Where the ticket and
 - **Step ids are never reused.** Each automation keeps every step id it has
   ever had (`automations.step_ids`), so a removed step's id is never given
   to a new one and runs can be moved by id at publish. The column is added
-  here and filled from MG-136, when steps are first made.
+  here and filled from MG-136 (add, `PUT` and import), when steps are
+  first made.
 - **20 automations per account, any status**, as `automations.Limit(plan)`
   (`FreeLimit`, `PaidLimit`), returned as `automation_limit` in
   `GET /v1/plan`; the 21st is a 409 `automation_limit` naming the limit and

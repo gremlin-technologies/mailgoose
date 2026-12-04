@@ -325,6 +325,42 @@ account has up to `automation_limit` automations (`mailgoose plan --json`,
 20 today, drafts included; more is `automation_limit`). Only a draft or
 paused automation can be deleted.
 
+Build the steps one at a time. Each command answers with the step, its
+`path` and `index`, and the automation (with `draft_version` and
+`problems`):
+
+```sh
+mailgoose automation step add "Welcome series" send_email --email <email-id> --json
+mailgoose automation step add "Welcome series" wait --amount 2 --unit days --json
+mailgoose automation step add "Welcome series" branch --condition opened --step <send-step-id> --json
+mailgoose automation step add "Welcome series" add_tag --tag engaged --path <branch-step-id>:yes --json
+mailgoose automation step update "Welcome series" <step-id> --amount 3 --json
+mailgoose automation step move "Welcome series" <step-id> --after <step-id> --json
+mailgoose automation step remove "Welcome series" <step-id> --json
+```
+
+Steps have ids like `st_8k2m4q` that never change and are never reused. A
+place is `--after <step-id>` or `--path`: `trigger` for the main path, or an
+if/else's id with `:yes` or `:no`; with neither, a step goes last on the main
+path. An if/else (`branch`) is always the last step of its path, so it's added
+only at the end of one, and removing it removes its paths. A step moves only
+along its own path. Any setting can also go in `--data` as JSON. Pass
+`--draft-version <n>` (from the last answer) so a change made by someone else
+in between gives `version_conflict` instead of being overwritten.
+
+To write a whole automation at once, export it, edit the JSON and import it:
+
+```sh
+mailgoose automation export "Welcome series" > welcome.json
+mailgoose automation import "Welcome series" --file welcome.json --json
+```
+
+Steps keep their ids; new steps can leave `id` out. A malformed document
+gives `invalid_definition` with the `path` of the problem. An email that an
+automation sends can't be deleted (`email_in_use`); `mailgoose email get
+<email-id> --json` lists the automations that use it. A deleted tag or field
+shows up in `problems` (`tag_deleted`, `field_deleted`) on the steps that use it.
+
 ## Moving from Mailchimp
 
 mailgoose reads Mailchimp's own export, or a connected Mailchimp account, and

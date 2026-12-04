@@ -52,6 +52,11 @@ scope; they only show where an idea came from.
   copies go through the campaign pipeline and its limits. Turning on needs a
   confirm (agents: a one-time code). Tickets MG-135 to MG-148; defaults in
   `docs/automations.md`.
+  MG-135/136 (Dec 4): 20 per account (`automations.Limit`); the draft is
+  edited a step at a time or exported and imported whole, against its
+  `draft_version`; step ids are never reused; an email an automation sends
+  can't be deleted (`email_in_use`), and a deleted tag, field, email or form
+  is a `*_deleted` problem on the step.
 - Import from Mailchimp (Nov 20): customers can bring their audiences, tags and
   email HTML over from Mailchimp, by uploading Mailchimp's export or (later)
   connecting with OAuth, in the web app, API and CLI. Tickets MG-69 to MG-78
