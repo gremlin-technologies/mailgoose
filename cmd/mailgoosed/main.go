@@ -30,6 +30,7 @@ import (
 	"github.com/gremlin-technologies/mailgoose/internal/admin"
 	"github.com/gremlin-technologies/mailgoose/internal/api"
 	"github.com/gremlin-technologies/mailgoose/internal/auth"
+	"github.com/gremlin-technologies/mailgoose/internal/automations"
 	"github.com/gremlin-technologies/mailgoose/internal/billing"
 	"github.com/gremlin-technologies/mailgoose/internal/campaigns"
 	"github.com/gremlin-technologies/mailgoose/internal/config"
@@ -151,6 +152,7 @@ func serve(ctx context.Context, log *slog.Logger) error {
 		srv.Tracking = &tracking.Service{DB: pool, Unsubscribe: srv.Unsubscribe}
 		srv.Reports = &reports.Service{DB: pool}
 		srv.Segments = &segments.Service{DB: pool, Contacts: srv.Contacts}
+		srv.Automations = &automations.Service{DB: pool}
 		if srv.Billing, err = newBilling(cfg, pool, log); err != nil {
 			return err
 		}

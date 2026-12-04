@@ -45,6 +45,8 @@ type plan struct {
 	} `json:"credit_packs"`
 	// ContactFieldLimit is the most contact fields the plan allows (MG-130).
 	ContactFieldLimit int `json:"contact_field_limit"`
+	// AutomationLimit is the most automations the plan allows (MG-135).
+	AutomationLimit int `json:"automation_limit"`
 }
 
 // printFreeTerms says what the free plan allows and what the paid plan adds,

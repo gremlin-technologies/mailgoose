@@ -4,6 +4,62 @@ Newest first. Each entry says who decided and whether it's confirmed. Anything
 marked **recommended** is a proposal the owner hasn't confirmed yet; treat it as
 the default until the owner does, but don't build anything hard to undo on it.
 
+## 2026-12-04: Automations' model, definition and CRUD, as built (MG-135; reversible defaults)
+
+MG-135 adds the `automations` and `automation_versions` tables, the
+definition document and its checks (`internal/automations`), the
+`/v1/automations` endpoints and `mailgoose automation`. Steps are added and
+changed in MG-136; nothing runs yet. Where the ticket and
+`docs/automations.md` left a choice, this is what was built:
+
+- **Names are 1 to 100 characters on one line, unique ignoring case**
+  (`automation_exists`, 409), like tags and fields.
+- **A trigger is optional in the API.** An automation can be made with no
+  trigger, or have it cleared with `"trigger": null`; the draft then has a
+  `no_trigger` problem. The CLI's `create` asks for `--trigger`, since a
+  person nearly always has one in mind.
+- **A problem on the trigger has `step_id: null`.** Every other problem
+  names its step.
+- **Field conditions name the field by `field_id`**, not by key, so a
+  rename touches nothing; the key is still what the runner reads.
+- **What is refused and what is a problem.** A document that can't be
+  right however it's finished is refused as malformed (422
+  `invalid_definition`, with the path): an unknown field or type, a wait
+  outside 1 minute to 365 days, more than 50 steps, if/else more than 5
+  deep, a branch that isn't last in its path, a repeated or ill-formed step
+  id. A document that is only unfinished saves, with each gap in `problems`:
+  no trigger, a step missing its tag, email, wait, condition, field or
+  value, an opened or clicked condition naming a step that isn't an earlier
+  send on its path (`missing_step`, `step_not_before`), or one naming a send
+  with tracking off (`tracking_off`).
+- **Defaults in a step:** a wait's unit is days when left out; a send
+  step's `tracking` is on when left out (and can't be null); a
+  `field_equals` value is trimmed, at most 500 characters on one line, and
+  an empty value counts as missing.
+- **A trigger's tag or form must be the account's when it is set**
+  (`unknown_tag`, `unknown_form`, 422). Tags, emails, fields and steps named
+  inside steps are checked when the automation is turned on (MG-137), so a
+  draft can name something not made yet.
+- **A rename doesn't count as a draft change.** `draft_version` goes up for
+  a new trigger or re-entry setting, not for a new name, since the name
+  isn't part of what's published.
+- **Deleting an automation that's on is 409 `automation_active`**; it has
+  to be paused first, so no run is left part-way. Deleting removes its
+  published versions too. An id that isn't a uuid is a 404, like an unknown
+  one.
+- **The list is ordered by name**, with a `?name=` filter (exact, ignoring
+  case) that the CLI uses to find an automation by name.
+- **`POST /v1/automations` takes only a name, a trigger and the re-entry
+  setting**; steps come in through MG-136's step endpoints.
+- **Step ids are never reused.** Each automation keeps every step id it has
+  ever had (`automations.step_ids`), so a removed step's id is never given
+  to a new one and runs can be moved by id at publish. The column is added
+  here and filled from MG-136, when steps are first made.
+- **20 automations per account, any status**, as `automations.Limit(plan)`
+  (`FreeLimit`, `PaidLimit`), returned as `automation_limit` in
+  `GET /v1/plan`; the 21st is a 409 `automation_limit` naming the limit and
+  the count.
+
 ## 2026-12-04: Simple automations, with a vertical flowchart builder (owner ask; spec proposed, defaults open)
 
 The owner, Dec 4: basic automation is needed to be competitive, with very

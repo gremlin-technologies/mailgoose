@@ -306,6 +306,25 @@ made, so ask the person before adding fields. An existing contact's field
 values are overwritten by the file's non-blank cells; say so before
 importing a file of people who are already contacts.
 
+## Automations
+
+```sh
+mailgoose automation create "Welcome series" --trigger signed_up --json
+mailgoose automation create "VIP onboarding" --trigger tag_added --tag VIP --json
+mailgoose automation get "Welcome series" --json
+mailgoose automation trigger "Welcome series" signed_up --form <form-id> --json
+```
+
+An automation is a trigger (a contact signs up through a form, or gains or
+loses a tag) and a few steps. It starts as a draft, and nothing runs until
+it's turned on. A draft may be incomplete: `problems` lists each gap with
+its `step_id` (null for the trigger), and the draft can't be turned on
+until it's empty. By default a contact goes through an automation once;
+`mailgoose automation update <name> --reentry` lets it go through again. An
+account has up to `automation_limit` automations (`mailgoose plan --json`,
+20 today, drafts included; more is `automation_limit`). Only a draft or
+paused automation can be deleted.
+
 ## Moving from Mailchimp
 
 mailgoose reads Mailchimp's own export, or a connected Mailchimp account, and

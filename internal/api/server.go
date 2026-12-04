@@ -20,6 +20,7 @@ import (
 	"github.com/gremlin-technologies/mailgoose/internal/admin"
 	"github.com/gremlin-technologies/mailgoose/internal/api/apigen"
 	"github.com/gremlin-technologies/mailgoose/internal/auth"
+	"github.com/gremlin-technologies/mailgoose/internal/automations"
 	"github.com/gremlin-technologies/mailgoose/internal/billing"
 	"github.com/gremlin-technologies/mailgoose/internal/brandassets"
 	"github.com/gremlin-technologies/mailgoose/internal/campaigns"
@@ -114,6 +115,8 @@ type Server struct {
 	Reports *reports.Service
 	// Segments keeps saved segments (MG-114); nil without a database.
 	Segments *segments.Service
+	// Automations keeps automations (MG-135); nil without a database.
+	Automations *automations.Service
 	// Admin backs the mailgoose staff tools (OPS-6); nil without a
 	// database, which makes them answer 503.
 	Admin *admin.Service

@@ -15,6 +15,7 @@ import (
 
 	"github.com/gremlin-technologies/mailgoose/internal/api"
 	"github.com/gremlin-technologies/mailgoose/internal/auth"
+	"github.com/gremlin-technologies/mailgoose/internal/automations"
 	"github.com/gremlin-technologies/mailgoose/internal/campaigns"
 	"github.com/gremlin-technologies/mailgoose/internal/contacts"
 	"github.com/gremlin-technologies/mailgoose/internal/dbtest"
@@ -75,6 +76,7 @@ func liveAPIShared(t *testing.T, shared string) *harness {
 	}
 	srv.Reports = &reports.Service{DB: db}
 	srv.Segments = &segments.Service{DB: db, Contacts: srv.Contacts}
+	srv.Automations = &automations.Service{DB: db}
 	var accountID, userID string
 	if err := db.QueryRow(ctx, `INSERT INTO accounts (name, status, terms_version) VALUES ('Test', 'active', $1) RETURNING id`,
 		policy.Current().ID).Scan(&accountID); err != nil {

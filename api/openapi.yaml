@@ -4187,6 +4187,204 @@ paths:
           $ref: "#/components/responses/TooManyRequests"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /v1/automations:
+    get:
+      operationId: listAutomations
+      summary: List automations
+      description: |
+        The account's automations by name, each with its draft, its live
+        version (null until it's first turned on) and the draft's
+        `problems`. An account has at most `automation_limit` of them
+        (`getPlan`), in any state.
+      tags: [automations]
+      security:
+        - apiKey: []
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: name
+          in: query
+          required: false
+          description: Only the automation with this name, ignoring case.
+          schema:
+            type: string
+            maxLength: 100
+      responses:
+        "200":
+          description: A page of automations.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomationList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: createAutomation
+      summary: Create an automation
+      description: |
+        Makes a draft automation with a name, optionally its trigger and
+        reentry setting, and no steps yet. Nothing runs until it's turned
+        on. A draft may be incomplete: a missing trigger, or a tag trigger
+        with no tag yet, shows in `problems`. The trigger's tag or form must
+        be one of the account's (422 `unknown_tag`, `unknown_form`); a
+        malformed trigger is a 422 `invalid_definition` naming the place in
+        `details.path`. An account has at most 20 automations, in any
+        state; one more is a 409 `automation_limit`.
+      tags: [automations]
+      security:
+        - apiKey: []
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAutomationRequest"
+      responses:
+        "201":
+          description: The new automation.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Automation"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "409":
+          $ref: "#/components/responses/AutomationConflict"
+        "422":
+          $ref: "#/components/responses/AutomationRefused"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /v1/automations/{automation_id}:
+    get:
+      operationId: getAutomation
+      summary: Get an automation
+      description: |
+        The automation's draft, its live version (null until it's first
+        turned on) and the draft's `problems`: each gap to fill before it
+        can be turned on, on its step (`step_id`, null for the trigger).
+      tags: [automations]
+      security:
+        - apiKey: []
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/AutomationId"
+      responses:
+        "200":
+          description: The automation.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Automation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    patch:
+      operationId: updateAutomation
+      summary: Update an automation
+      description: |
+        Renames the automation, or sets its draft's trigger (null clears
+        it) or `reentry`. A change to the trigger or `reentry` counts a new
+        `draft_version`; a rename doesn't. On an active or paused automation
+        the change is to its draft, which reaches runs only once it's
+        published. The trigger follows the same rules as on
+        `createAutomation`.
+      tags: [automations]
+      security:
+        - apiKey: []
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/AutomationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateAutomationRequest"
+      responses:
+        "200":
+          description: The automation as it now is.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Automation"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/AutomationConflict"
+        "422":
+          $ref: "#/components/responses/AutomationRefused"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    delete:
+      operationId: deleteAutomation
+      summary: Delete an automation
+      description: |
+        Deletes a draft or paused automation and its published versions,
+        which can't be undone. An active one is a 409 `automation_active`:
+        pause it first.
+      tags: [automations]
+      security:
+        - apiKey: []
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/AutomationId"
+      responses:
+        "204":
+          description: Deleted.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/AutomationActive"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /v1/emails:
     get:
       operationId: listEmails
@@ -6393,6 +6591,373 @@ components:
         count:
           type: integer
           description: How many contacts the segment has now, on every page.
+    AutomationStatus:
+      type: string
+      enum: [draft, active, paused]
+      description: |
+        `draft`: edited freely, nothing runs. `active`: runs start when the
+        trigger fires. `paused`: no new runs, and runs in progress hold
+        where they are.
+    AutomationStepId:
+      type: string
+      pattern: "^st_[a-z0-9]{6}$"
+      description: A step's id, made by the server and never reused within the automation.
+      examples: [st_8k2m4q]
+    SignedUpTrigger:
+      type: object
+      description: A contact becomes subscribed through a signup form.
+      additionalProperties: false
+      required: [type, form_id]
+      properties:
+        type:
+          type: string
+          const: signed_up
+        form_id:
+          type: [string, "null"]
+          format: uuid
+          description: Only signups through this form; null (or left out) for any form.
+    TagTrigger:
+      type: object
+      description: A contact gains (`tag_added`) or loses (`tag_removed`) a tag.
+      additionalProperties: false
+      required: [type, tag_id]
+      properties:
+        type:
+          type: string
+          enum: [tag_added, tag_removed]
+        tag_id:
+          type: [string, "null"]
+          format: uuid
+          description: The tag; null (or left out) until it's chosen, which shows as a `missing_tag` problem.
+    AutomationTrigger:
+      description: What starts a run, by `type`.
+      oneOf:
+        - $ref: "#/components/schemas/SignedUpTrigger"
+        - $ref: "#/components/schemas/TagTrigger"
+      discriminator:
+        propertyName: type
+        mapping:
+          signed_up: "#/components/schemas/SignedUpTrigger"
+          tag_added: "#/components/schemas/TagTrigger"
+          tag_removed: "#/components/schemas/TagTrigger"
+    SendEmailStep:
+      type: object
+      description: Sends one of the account's emails to the contact.
+      additionalProperties: false
+      required: [id, type, email_id, tracking]
+      properties:
+        id:
+          $ref: "#/components/schemas/AutomationStepId"
+        type:
+          type: string
+          const: send_email
+        email_id:
+          type: [string, "null"]
+          format: uuid
+          description: The email; null until it's chosen.
+        tracking:
+          type: boolean
+          default: true
+          description: Open and click tracking, on by default as for campaigns.
+    WaitStep:
+      type: object
+      description: Holds the run for 1 minute to 365 days.
+      additionalProperties: false
+      required: [id, type, amount, unit]
+      properties:
+        id:
+          $ref: "#/components/schemas/AutomationStepId"
+        type:
+          type: string
+          const: wait
+        amount:
+          type: [integer, "null"]
+          minimum: 1
+          maximum: 525600
+          description: How many units; null until it's chosen.
+        unit:
+          type: string
+          enum: [minutes, hours, days]
+          default: days
+    TagStep:
+      type: object
+      description: Puts a tag on the contact (`add_tag`) or takes it off (`remove_tag`).
+      additionalProperties: false
+      required: [id, type, tag_id]
+      properties:
+        id:
+          $ref: "#/components/schemas/AutomationStepId"
+        type:
+          type: string
+          enum: [add_tag, remove_tag]
+        tag_id:
+          type: [string, "null"]
+          format: uuid
+          description: The tag; null until it's chosen.
+    BranchStep:
+      type: object
+      description: |
+        If/else: sends the contact down the `yes` or the `no` path by one
+        condition. It's always the last step of its path; each path goes on
+        with its own steps and ends on its own. If/else steps nest at most
+        5 deep.
+      additionalProperties: false
+      required: [id, type, condition, "yes", "no"]
+      properties:
+        id:
+          $ref: "#/components/schemas/AutomationStepId"
+        type:
+          type: string
+          const: branch
+        condition:
+          description: What it checks; null until it's chosen.
+          oneOf:
+            - $ref: "#/components/schemas/AutomationCondition"
+            - type: "null"
+        "yes":
+          type: array
+          description: The steps for a contact that matches.
+          items:
+            $ref: "#/components/schemas/AutomationStep"
+        "no":
+          type: array
+          description: The steps for a contact that doesn't.
+          items:
+            $ref: "#/components/schemas/AutomationStep"
+    AutomationStep:
+      description: One step, by `type`.
+      oneOf:
+        - $ref: "#/components/schemas/SendEmailStep"
+        - $ref: "#/components/schemas/WaitStep"
+        - $ref: "#/components/schemas/TagStep"
+        - $ref: "#/components/schemas/BranchStep"
+      discriminator:
+        propertyName: type
+        mapping:
+          send_email: "#/components/schemas/SendEmailStep"
+          wait: "#/components/schemas/WaitStep"
+          add_tag: "#/components/schemas/TagStep"
+          remove_tag: "#/components/schemas/TagStep"
+          branch: "#/components/schemas/BranchStep"
+    HasTagCondition:
+      type: object
+      description: The contact has the tag.
+      additionalProperties: false
+      required: [type, tag_id]
+      properties:
+        type:
+          type: string
+          const: has_tag
+        tag_id:
+          type: [string, "null"]
+          format: uuid
+    FieldCondition:
+      type: object
+      description: The contact field is set (`field_set`) or empty (`field_empty`) on the contact.
+      additionalProperties: false
+      required: [type, field_id]
+      properties:
+        type:
+          type: string
+          enum: [field_set, field_empty]
+        field_id:
+          type: [string, "null"]
+          format: uuid
+          description: The contact field's `id`.
+    FieldEqualsCondition:
+      type: object
+      description: The contact field's value equals `value`, ignoring case and surrounding spaces.
+      additionalProperties: false
+      required: [type, field_id, value]
+      properties:
+        type:
+          type: string
+          const: field_equals
+        field_id:
+          type: [string, "null"]
+          format: uuid
+        value:
+          type: [string, "null"]
+          maxLength: 500
+          description: Kept trimmed; empty is no value yet.
+    EngagementCondition:
+      type: object
+      description: |
+        The contact opened (`opened`) or clicked (`clicked`) the email of
+        an earlier send step on the same path. Only tracked opens and
+        clicks count, so that step needs tracking on.
+      additionalProperties: false
+      required: [type, step_id]
+      properties:
+        type:
+          type: string
+          enum: [opened, clicked]
+        step_id:
+          oneOf:
+            - $ref: "#/components/schemas/AutomationStepId"
+            - type: "null"
+    AutomationCondition:
+      description: |
+        What an if/else checks, by `type`. There are no negated conditions:
+        the `no` path is the negation.
+      oneOf:
+        - $ref: "#/components/schemas/HasTagCondition"
+        - $ref: "#/components/schemas/FieldCondition"
+        - $ref: "#/components/schemas/FieldEqualsCondition"
+        - $ref: "#/components/schemas/EngagementCondition"
+      discriminator:
+        propertyName: type
+        mapping:
+          has_tag: "#/components/schemas/HasTagCondition"
+          field_set: "#/components/schemas/FieldCondition"
+          field_empty: "#/components/schemas/FieldCondition"
+          field_equals: "#/components/schemas/FieldEqualsCondition"
+          opened: "#/components/schemas/EngagementCondition"
+          clicked: "#/components/schemas/EngagementCondition"
+    AutomationDefinition:
+      type: object
+      description: |
+        An automation's definition document: its trigger, whether a contact
+        may go through it more than once, and its steps, at most 50
+        counting those on if/else paths. Every setting is shown, with null
+        for one not chosen yet; the draft's `problems` list those gaps.
+      additionalProperties: false
+      required: [trigger, reentry, steps]
+      properties:
+        trigger:
+          description: Null until a trigger is chosen.
+          oneOf:
+            - $ref: "#/components/schemas/AutomationTrigger"
+            - type: "null"
+        reentry:
+          type: boolean
+          description: |
+            Whether a contact can go through it more than once, starting
+            again once its earlier run has ended. Off by default.
+        steps:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/AutomationStep"
+    AutomationProblem:
+      type: object
+      required: [step_id, code, message]
+      description: A gap in the draft to fill before it can be turned on.
+      properties:
+        step_id:
+          description: The step it's on; null for the trigger.
+          oneOf:
+            - $ref: "#/components/schemas/AutomationStepId"
+            - type: "null"
+        code:
+          type: string
+          enum: [no_trigger, missing_tag, missing_email, missing_wait, missing_condition, missing_field, missing_value,
+            missing_step, step_not_before, tracking_off]
+          description: |
+            `no_trigger`: no trigger yet. `missing_tag`, `missing_email`,
+            `missing_wait`, `missing_condition`, `missing_field`,
+            `missing_value`, `missing_step`: that setting isn't chosen yet.
+            `step_not_before`: an `opened` or `clicked` condition names a
+            step that isn't a send step earlier on the same path.
+            `tracking_off`: it names a send step with tracking off.
+        message:
+          type: string
+          description: What to fix, for a person.
+    Automation:
+      type: object
+      required: [id, name, status, paused_reason, draft, draft_version, live, live_version, problems, activated_at,
+        created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          examples: [Welcome series]
+        status:
+          $ref: "#/components/schemas/AutomationStatus"
+        paused_reason:
+          type: [string, "null"]
+          description: Why a paused automation is paused; null otherwise.
+        draft:
+          $ref: "#/components/schemas/AutomationDefinition"
+        draft_version:
+          type: integer
+          minimum: 1
+          description: Counts the draft's changes; a rename doesn't count.
+        live:
+          description: The published definition runs use; null until the automation is first turned on.
+          oneOf:
+            - $ref: "#/components/schemas/AutomationDefinition"
+            - type: "null"
+        live_version:
+          type: [integer, "null"]
+          minimum: 1
+          description: The live version's number; null until the automation is first turned on.
+        problems:
+          type: array
+          description: The draft's gaps, the trigger's first, then each step's in path order. Empty when it's complete.
+          items:
+            $ref: "#/components/schemas/AutomationProblem"
+        activated_at:
+          type: [string, "null"]
+          format: date-time
+          description: When it was first turned on; null until then.
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    AutomationList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Automation"
+        next_cursor:
+          type: [string, "null"]
+    CreateAutomationRequest:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Unique in the account, ignoring case; one line.
+          examples: [Welcome series]
+        trigger:
+          description: |
+            The trigger, or null (or left out) to choose it later. A tag
+            trigger's `tag_id` and a signup trigger's `form_id` may be left
+            out.
+          oneOf:
+            - $ref: "#/components/schemas/AutomationTrigger"
+            - type: "null"
+        reentry:
+          type: boolean
+          default: false
+          description: Whether a contact can go through it more than once.
+    UpdateAutomationRequest:
+      type: object
+      additionalProperties: false
+      description: Give at least one field.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        trigger:
+          description: The new trigger, or null to clear it.
+          oneOf:
+            - $ref: "#/components/schemas/AutomationTrigger"
+            - type: "null"
+        reentry:
+          type: boolean
     ImportColumns:
       type: object
       additionalProperties: false
@@ -8274,7 +8839,7 @@ components:
     Plan:
       type: object
       required: [plan, status, interval, units, current_period_end, cancel_at_period_end, contacts, units_needed, prices,
-        included_contacts, contacts_per_unit, free_plan, paid_sending, credit_packs, contact_field_limit]
+        included_contacts, contacts_per_unit, free_plan, paid_sending, credit_packs, contact_field_limit, automation_limit]
       properties:
         plan:
           type: string
@@ -8380,6 +8945,12 @@ components:
           description: |
             The most contact fields (`listContactFields`) this account's plan
             allows: 20 on every plan today.
+        automation_limit:
+          type: integer
+          minimum: 0
+          description: |
+            The most automations (`listAutomations`), in any state, this
+            account's plan allows: 20 on every plan today.
     CreditCheckoutRequest:
       type: object
       additionalProperties: false
@@ -11012,6 +11583,14 @@ components:
       schema:
         type: string
         format: uuid
+    AutomationId:
+      name: automation_id
+      in: path
+      required: true
+      description: The automation's `id`.
+      schema:
+        type: string
+        format: uuid
     AccountId:
       name: account_id
       in: path
@@ -11305,6 +11884,43 @@ components:
         `segment_invalid`: a condition names a tag or campaign that's gone or
         can't be used now. `details.problems` lists them as the segment's
         `problems` does; update the segment's conditions to use it again.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/X-Request-Id"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    AutomationConflict:
+      description: |
+        `automation_exists`: the account already has an automation with
+        that name, ignoring case. `automation_limit`: the account has as
+        many automations as its plan allows; `details.limit` is the limit
+        and `details.count` the automations now.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/X-Request-Id"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    AutomationActive:
+      description: "`automation_active`: the automation is on; pause it before deleting it."
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/X-Request-Id"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    AutomationRefused:
+      description: |
+        The automation can't be saved: `invalid_automation_name`,
+        `invalid_definition` (the document or trigger is malformed;
+        `message` names the place, such as `trigger.tag_id`, and
+        `details.path` holds it), or a trigger naming a tag or form that
+        isn't one of the account's: `unknown_tag` or `unknown_form`, with
+        `details.field` and `details.id`.
       headers:
         X-Request-Id:
           $ref: "#/components/headers/X-Request-Id"
