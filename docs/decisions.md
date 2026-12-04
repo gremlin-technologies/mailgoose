@@ -4,6 +4,34 @@ Newest first. Each entry says who decided and whether it's confirmed. Anything
 marked **recommended** is a proposal the owner hasn't confirmed yet; treat it as
 the default until the owner does, but don't build anything hard to undo on it.
 
+## 2026-12-04: Simple automations, with a vertical flowchart builder (owner ask; spec proposed, defaults open)
+
+The owner, Dec 4: basic automation is needed to be competitive, with very
+simple triggers to start (sign-up, tag added, tag removed), and a modern
+builder that shows each automation as a vertical flowchart, trigger at the
+top and actions and branches flowing down. Automations were out of the MVP,
+with very simple ones named as the first candidate after it (PRD, MVP
+requirements); this brings them in. The spec is `docs/automations.md`;
+tickets MG-135 to MG-148.
+
+- **Scope:** one trigger per automation (signs up through a form, tag added,
+  tag removed) and five steps (send email, wait, add tag, remove tag,
+  if/else on one condition). Paths never join, so the chart is a tree.
+- **Sending:** each send step has a backing campaign (`campaigns.kind =
+  'automation'`), and each copy is a `campaign_recipients` row on it, so
+  automation copies get every limit, hold, suppression rule, footer,
+  tracking and report campaign copies have, and cost one credit each.
+- **Turning on and publishing** check like a launch and need a confirm;
+  agents confirm with a one-time code, as for `campaign launch`.
+- **Builder tech:** React DOM cards laid out with nested flexbox and SVG
+  connectors, not a canvas and not a node-graph library, for accessibility,
+  the existing axe and Playwright checks, and because a top-down tree needs
+  no layout engine.
+- **Defaults** (reversible, listed at the end of `docs/automations.md` and
+  under Open questions): the naming, which sources fire triggers, re-entry,
+  loops between automations, editing live automations, pausing, copies that
+  wait too long, priority and limits.
+
 ## 2026-11-25: Mailchimp merge tags in imported emails become field tags (MG-134; reversible defaults)
 
 Since MG-132 a Mailchimp import's merge fields come over as contact fields,
@@ -4491,6 +4519,23 @@ Decided by the owner in the PRD scoping call and follow-ups.
 
 ## Open questions
 
+- Automations: which sources fire triggers? (Default: `signed_up` only
+  from forms, and only when the contact becomes subscribed; imports never
+  fire triggers; tags gained while unconfirmed fire at confirmation. See
+  `docs/automations.md`.)
+- Automations: can a contact go through one more than once? (Default: once,
+  unless the automation's repeat setting is on; one run at a time.)
+- Automations: editing a live one. (Default: edits go to a draft; publishing
+  moves runs by step id, ends runs on removed steps, and copies the emails
+  then. Triggers during a pause are dropped.)
+- Automations: copies that can't go out. (Default: skipped after 7 days
+  waiting for credits or held; no priority over campaign copies; no
+  first-send slicing.)
+- Automations: limits. (Default: 20 automations, 50 steps, if/else 5 deep,
+  waits up to 365 days, automations setting each other off up to 3 deep.)
+- Automations: should a bulk tag change that starts runs need its own
+  confirm? (Default: no; turning the automation on is the confirm, and the
+  web app's bulk tag dialog says what it will start.)
 - Test mode: should the owner's own sign-in address be allowed without
   taking one of the 5 test-address slots? (Default: yes, always allowed and
   takes no slot. MG-80.)

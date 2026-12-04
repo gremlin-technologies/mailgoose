@@ -1,0 +1,530 @@
+# Automations
+
+Gremlin Technologies, Dec 4, 2026. Status: **proposed**. The owner asked for
+basic automation (Dec 4): sign-up and tag triggers to start, and a modern
+builder that lays each automation out as a vertical flowchart, trigger at the
+top, steps and branches flowing down. This page is the spec the MG-135 to
+MG-148 tickets are built from.
+
+Lines marked **Default** are product choices made so the tickets can be built;
+each is reversible and listed again at the end for the owner to confirm or
+change. Everything else follows from rules the app already has.
+
+## What it is, and what it isn't
+
+An automation is a trigger and a short list of steps. When the trigger
+happens to a contact, the contact starts a **run** through the steps: send an
+email, wait, add or remove a tag, or go down one of two paths depending on
+the contact. Nothing more.
+
+It stays small on purpose (the PRD's "non-platform" bar). Out of scope for
+now: other triggers (dates and birthdays, campaign opens or clicks, API
+events, contact field changes), goals and exit conditions, A/B or percentage
+splits, paths that join back together, send windows and quiet hours,
+per-contact frequency caps, webhooks, pre-built recipes, and starting
+existing contacts (no backfill). Each can be a later ticket if customers ask.
+
+**Default (naming):** the web app, API and CLI call them **automations**
+(side menu "Automations", `/v1/automations`, `mailgoose automation`). One
+contact's way through an automation is a **run**.
+
+## Triggers
+
+An automation has exactly one trigger.
+
+| Trigger | Fires when | Options |
+| --- | --- | --- |
+| **Signs up through a form** (`signed_up`) | A contact becomes subscribed through a signup form: at the signup with single opt-in, at the confirmation with double opt-in. | Any form, or one form. |
+| **Tag is added** (`tag_added`) | A contact gains the tag (it didn't have it before). | One tag. |
+| **Tag is removed** (`tag_removed`) | A contact loses the tag. | One tag. |
+
+Rules for every trigger:
+
+- **Only subscribed contacts start a run.** An unconfirmed contact never gets
+  an automation email, so a run never starts for one.
+- **Default: tags gained while unconfirmed count at confirmation.** A
+  double-opt-in form puts its tags on the contact before it confirms. When
+  the contact confirms, each tag it still has fires `tag_added` then, so a
+  "tag is added" automation behaves as the person expects. A tag removed
+  while unconfirmed fires nothing.
+- **Default: a form submission from an already subscribed contact doesn't
+  fire `signed_up`** (they didn't sign up; they were already on the list).
+  New tags the form adds still fire `tag_added`. Other option: fire it on
+  every form submission.
+- **Default: only forms fire `signed_up`.** A contact added in the web app,
+  through the API or the CLI, or by an import doesn't. Other option: any new
+  subscribed contact except imports. A customer who adds contacts through
+  the API can use a tag trigger.
+- **Default: imports never fire triggers.** Tags put on contacts by a CSV
+  import, a paste or a Mailchimp import don't start runs, so an import can't
+  turn into a mass send of welcome emails to an old list. Tags added in the
+  web app, through the API or the CLI (one contact or in bulk), by a form, or
+  by another automation do fire.
+- **No backfill.** Turning an automation on doesn't start runs for contacts
+  that already have the tag or signed up before; only changes from then on
+  count.
+- A tag deleted from the account fires nothing for the contacts that had it.
+  A deleted contact fires nothing.
+
+### Who changes a tag
+
+Every place that writes `contact_tags` already goes through the contacts
+package (create and update contact, bulk tag, form signup, confirm, imports,
+Mailchimp import). Each write also records an **automation event** in the
+same transaction, with its source (`app`, `api`, `form`, `confirm`,
+`automation`, `import`), so a trigger is never lost and never fires for a
+change that rolled back. Events from `import` are stored for the record but
+start nothing (above). A test lists every writer of `contact_tags` and fails
+when a new one doesn't record events.
+
+To keep the outbox small, an event is only written when the account has an
+active automation with a matching trigger type; processed events are pruned
+after 7 days.
+
+## Steps
+
+| Step | What it does | Settings |
+| --- | --- | --- |
+| **Send email** (`send_email`) | Sends one of the account's emails to the contact. | The email; open and click tracking (on by default, as for campaigns). |
+| **Wait** (`wait`) | Holds the run for a while. | An amount and a unit: minutes, hours or days. 1 minute to 365 days. |
+| **Add tag** (`add_tag`) | Puts a tag on the contact. | One tag. |
+| **Remove tag** (`remove_tag`) | Takes a tag off the contact. | One tag. |
+| **If/else** (`branch`) | Sends the contact down the **Yes** or **No** path. | One condition (below). |
+
+Branch conditions, one per if/else:
+
+- has the tag / doesn't have the tag;
+- a contact field is set / is empty / equals a value (case and surrounding
+  spaces ignored);
+- opened / clicked the email of an earlier send step on the same path
+  (tracked opens and clicks only, so that step must have tracking on; opens
+  carry the same caveat the reports' tooltip gives, since some mail apps open
+  every email).
+
+"Doesn't" is the No path, so there are no negated conditions to choose from.
+A branch is always the last step of its path: the Yes and No paths each go on
+with their own steps and end on their own. Paths don't join back together,
+which keeps the flowchart a tree that always reads top to bottom.
+
+A send step's email is an ordinary email from the Emails list, picked or
+made from the step. **Default:** an email a draft or live automation uses
+can't be deleted (`email_in_use`), as a field in use can't be (MG-133); the
+email's page says which automations use it.
+
+## Turning it on, and changing it
+
+An automation is `draft`, `active` or `paused`.
+
+- **Draft.** Edited freely; saved as you go (autosave, as the designer does).
+  Nothing runs.
+- **Turning on** (`activate`) checks the automation the way a launch checks a
+  campaign (MG-30): every send step's email passes the email check (MG-26)
+  and the link check (MG-64), the From address is one the account may send
+  from, every tag, field and form it names still exists, and the account
+  isn't suspended, in review or otherwise refused a launch. Problems come
+  back listed, each pointing at its step. It then shows a summary (the
+  trigger, how many emails, the longest path) and needs a confirm. **Agents
+  confirm like a campaign launch:** without `--confirm` the API returns the
+  summary and a one-time code; the agent asks the person in its chat and
+  sends the code back. Turning on makes the draft the live version.
+- **Default: editing an active automation edits a draft of it.** Runs carry
+  on with the live version until the changes are published. **Publish
+  changes** runs the same checks and confirm as turning on, and says how
+  many runs it affects. Runs keep their place by step id: a run waiting on a
+  step that still exists carries on from there in the new version (a wait
+  keeps the due time it already had); a run sitting on a step the new
+  version removed ends (`step_removed`). A changed trigger only affects
+  events from then on.
+- **Default: emails are fixed when published.** Turning on and publishing
+  take a copy of each send step's email, as a launch does. Editing the email
+  afterwards changes nothing that's sent until the automation is published
+  again; the builder shows "Email changed since it was published" on the
+  step.
+- **Pausing** stops new runs and holds the ones in progress where they are.
+  **Default: triggers during a pause are dropped, not saved for later.**
+  Waits keep counting; on resume, overdue steps run straight away. A paused
+  automation can be edited directly (its draft); Resume publishes the changes
+  with the same checks and confirm.
+- **Deleting** is allowed for a draft or paused automation and ends its runs.
+- **Default: suspension pauses every automation** (`paused_reason:
+  suspended`); unsuspending doesn't resume them, the owner does.
+
+## Runs
+
+- **One run at a time per contact per automation.** A unique index on
+  active runs enforces it.
+- **Default: a contact goes through an automation once.** A per-automation
+  setting, "Contacts can go through this more than once" (off), lets a
+  contact start again once its earlier run has ended.
+- **A run ends** when it reaches the end of a path (`completed`), or exits:
+  the contact unsubscribed, bounced, complained or was deleted
+  (`contact_unsubscribed`, `contact_bounced`, `contact_complained`,
+  `contact_deleted`), the owner took it out (`removed`), the automation was
+  deleted (`automation_deleted`), its step was removed (`step_removed`), or
+  a copy waited too long (below). The status is checked before every step.
+- **Default: removing the trigger tag doesn't end the run.** A branch can
+  check for the tag when that matters.
+- A contact can be in several automations at once.
+- **Default: automations can set each other off, three deep.** A tag added or
+  removed by an automation fires other automations' triggers, so one
+  automation can hand a contact to the next. Each event carries a depth
+  (from a person or form: 0; from an automation's step: its run's depth plus
+  one), and an event deeper than 3 starts nothing. The builder then shows
+  "Stopped a loop between automations" on the automations involved, so two
+  automations that keep tagging each other can't loop forever.
+
+## How runs are carried out
+
+The worker gets one more loop, `automations.Run`, every 2 seconds, like the
+import loop (`cmd/mailgoosed`, `runWorker`). Each pass:
+
+1. **Events.** Takes unprocessed events (`FOR UPDATE SKIP LOCKED`, up to 500)
+   and, for each active automation whose trigger matches, starts a run if the
+   rules above allow it, then marks the event processed. Event and run start
+   share a transaction, so a crash repeats the event and the unique index
+   stops a second run.
+2. **Due runs.** Takes runs whose `due_at` has come (same locking, up to 500)
+   and carries out the current step, each run in its own transaction:
+   - Before the step, it records `(run, step)` in `automation_run_steps`
+     (primary key). A conflict means the step already ran (a retry after a
+     crash), so it only moves on. Every step therefore runs at most once per
+     run, and paths never loop, so there's nothing to run twice.
+   - `wait` sets `due_at`; `add_tag`/`remove_tag` change the tag through the
+     contacts package (recording events at the run's depth plus one);
+     `branch` reads the contact and picks the path.
+   - `send_email` queues a copy (below) and sets the run to wait for it. The
+     run moves on when the copy is sent, skipped or failed, so two emails in
+     a row go out in order.
+3. Logs counts at INFO (events, runs started, steps run, copies queued),
+   like the send batches do.
+
+### Copies go through the campaign send pipeline
+
+Each send step of a published automation has a **backing campaign**: a row in
+`campaigns` with `kind = 'automation'`, `status = 'sending'` while the
+automation is active (`paused` while it's paused), and the step's copy of
+the email in `launch`, exactly as a launched campaign has it. A copy for a
+run is a `campaign_recipients` row on that campaign with the run's id. The
+send pipeline then does everything it already does for a campaign copy:
+
+- the account's daily limit and ramp, the free plan's 1,000 a day, the
+  platform's daily cap and the send rate, shared with campaigns;
+- pause, suspension, ended tester and over-the-contact-limit holds
+  (`accountHalted`), and SES backpressure (MG-87);
+- suppression and `CanReceive` at claim time, and test mode (a copy for an
+  address that isn't a test address is skipped and the run moves on);
+- the "Sent by mailgoose" footer on free accounts, unsubscribe links and
+  List-Unsubscribe headers, merge tags with field values, open and click
+  tracking;
+- SES events: bounces, complaints, deliveries, opens and clicks land on the
+  backing campaign, so the existing report code counts them, and they count
+  toward the account's health (MG-88).
+
+What changes in the pipeline:
+
+- Backing campaigns never finish: `finishIfDone` skips `kind =
+  'automation'`, and queuing a copy moves the campaign's `send_queue` row's
+  `run_at` to now so the dispatcher picks it up on its next tick.
+- `campaign_recipients` gains `run_id`; its unique key becomes
+  `(campaign_id, contact_id)` for campaign rows and `(campaign_id, run_id)`
+  for automation rows (two partial unique indexes), so one run gets one copy
+  per step however often the step is retried.
+- Each copy takes one credit when it's queued (`credits.Debit`, type reserve,
+  the campaign's credit reference), and a skipped or failed copy gives it
+  back, as campaign copies do.
+- Campaign lists, counts, the campaigns page, scheduled and launch code paths
+  leave backing campaigns out (`kind = 'campaign'`).
+- **Default:** a new account's first-send slicing (MG-62) doesn't apply to
+  automation copies, which trickle out one contact at a time. The
+  per-campaign throttle and pause checks look at a backing campaign's last
+  30 days of copies, with the same minimums (500 copies), and the account's
+  rolling 30-day check (MG-88) counts automation copies with everything else.
+- **Default: no priority.** Automation copies and campaign copies share the
+  daily room in the order the dispatcher reaches them, so a big campaign can
+  hold a welcome email until the next day's room. Other option: batch
+  automation copies first.
+
+### When a copy can't go out
+
+- **No credits.** **Default:** the run waits at the send step and tries again
+  every hour; the owner gets one notice a day per automation ("Welcome
+  series is waiting for credits"). After 7 days the copy is skipped and the
+  run moves on.
+- **Held** (paused, over a limit, out of daily room). The copy stays queued
+  as a campaign copy does. **Default:** a copy still queued 7 days after it
+  was queued is skipped (`waited_too_long`) and the run moves on, so nobody
+  gets a "welcome" weeks late.
+- **Failed** (the send pipeline's last attempt failed): recorded on the run,
+  and the run moves on.
+
+## Limits
+
+One per-plan config value each, the same on free and paid (every feature is
+free, docs/pricing.md), in `GET /v1/plan`:
+
+- **Default:** 20 automations per account (any status), `automation_limit`.
+- **Default:** 50 steps per automation, and if/else nested at most 5 deep.
+- Waits from 1 minute to 365 days.
+- Automation copies cost one credit each and count toward every daily limit
+  (above). There's no separate allowance.
+
+## Data model
+
+New tables (one migration per ticket, additive):
+
+- `automations`: id, account_id, name, status (`draft`, `active`,
+  `paused`), `paused_reason`, `draft` (jsonb definition), `draft_version`
+  (for optimistic saves, as emails have), `live_version` (null until turned
+  on), `activated_at`, created_at, updated_at.
+- `automation_versions`: automation_id, version, definition (jsonb),
+  published_at. Primary key (automation_id, version).
+- `automation_send_steps`: automation_id, step_id, campaign_id (the backing
+  campaign). Unique (automation_id, step_id).
+- `automation_events`: id (bigserial), account_id, contact_id, type
+  (`signed_up`, `tag_added`, `tag_removed`), tag_id, form_id, source, depth,
+  created_at, processed_at.
+- `automation_runs`: id (bigserial), account_id, automation_id, contact_id,
+  version, status (`active`, `completed`, `exited`), step_id, due_at,
+  copy_id (the `campaign_recipients` row it waits for), depth, started_at,
+  ended_at, end_reason. Unique (automation_id, contact_id) where status is
+  `active`; index on (due_at) where status is `active`.
+- `automation_run_steps`: run_id, step_id, started_at, finished_at, outcome
+  (`done`, `yes`, `no`, `sent`, `skipped`, `failed`), detail. Primary key
+  (run_id, step_id).
+
+Changed: `campaigns.kind` (`campaign` default, `automation`);
+`campaign_recipients.run_id` and the two partial unique indexes.
+
+### The definition document
+
+Stored as JSON, like an email's blocks, so the web app, API and CLI edit the
+same thing:
+
+```json
+{
+  "trigger": { "type": "tag_added", "tag_id": "…" },
+  "reentry": false,
+  "steps": [
+    { "id": "st_8k2m4q", "type": "send_email", "email_id": "…", "tracking": true },
+    { "id": "st_p3x9wd", "type": "wait", "amount": 2, "unit": "days" },
+    { "id": "st_c7n1ba", "type": "branch",
+      "condition": { "type": "opened", "step_id": "st_8k2m4q" },
+      "yes": [ { "id": "st_r5t2hz", "type": "add_tag", "tag_id": "…" } ],
+      "no":  [ { "id": "st_v6y8je", "type": "send_email", "email_id": "…", "tracking": true } ] }
+  ]
+}
+```
+
+Step ids are made by the server, short and stable, and never reused within
+an automation. Saving validates the shape (types, ids, a branch last in its
+path, limits); turning on and publishing add the checks above. A draft may be
+saved incomplete (a send step with no email yet), with each gap reported as a
+problem on its step.
+
+## API and CLI
+
+Every endpoint has a CLI command with `--json` (parity check, MG-04). The CLI
+is `mailgoose automation` (alias `automations`).
+
+| API | CLI |
+| --- | --- |
+| `GET /v1/automations` | `automation list` |
+| `POST /v1/automations` | `automation create <name> --trigger tag_added --tag <tag>` |
+| `GET /v1/automations/{id}` | `automation get <automation>` (draft and live, with problems) |
+| `PATCH /v1/automations/{id}` | `automation rename`, `automation update <automation> --reentry`, `automation trigger <automation> …` |
+| `DELETE /v1/automations/{id}` | `automation delete <automation>` |
+| `GET`/`PUT /v1/automations/{id}/definition` | `automation export <automation>` / `automation import <automation> --file automation.json` |
+| `POST /v1/automations/{id}/steps` (after a step, or first on a branch's path) | `automation step add <automation> send_email --email <email> [--after <step> \| --path <step>:yes]` |
+| `PATCH /v1/automations/{id}/steps/{step}` | `automation step update <automation> <step> …` |
+| `DELETE /v1/automations/{id}/steps/{step}` | `automation step remove <automation> <step>` (a branch takes its paths with it) |
+| `POST /v1/automations/{id}/steps/{step}/move` | `automation step move <automation> <step> --after <step>` |
+| `POST /v1/automations/{id}/activate` (summary and code, or `confirm`) | `automation activate <automation> [--confirm <code>]` |
+| `POST /v1/automations/{id}/publish` (same) | `automation publish <automation> [--confirm <code>]` |
+| `POST /v1/automations/{id}/pause` | `automation pause <automation>` |
+| `POST /v1/automations/{id}/resume` (publishes waiting changes, with the same confirm when there are any) | `automation resume <automation> [--confirm <code>]` |
+| `POST /v1/automations/{id}/discard-changes` | `automation discard-changes <automation>` |
+| `POST /v1/automations/{id}/test` | `automation test <automation> [--to <address>]` |
+| `GET /v1/automations/{id}/report` | `automation report <automation>` |
+| `GET /v1/automations/{id}/runs` | `automation runs <automation> [--status active]` |
+| `DELETE /v1/automations/{id}/runs/{run}` | `automation runs remove <automation> <run>` |
+
+- Step operations take the draft's `draft_version` and refuse a stale one
+  (409), as block operations do.
+- **Test** sends every send step's email, in path order, to the owner's
+  address or a confirmed test address, now, with no waits and no tags
+  changed, through the test-send path (MG-29), its limits and credits.
+- Tag changes made through the API, CLI or web app answer as today. **Default:
+  no extra gate on bulk tag changes.** A person or agent turned the
+  automation on with a confirm, which is the consent to send; the web app's
+  bulk tag dialog says which active automations the change will start, and
+  for how many contacts, before it's applied. A draft-only API key (AUTH-4)
+  can change tags, and so start runs, but can't turn an automation on or
+  publish it.
+- The agent guide (`internal/cli/agentguide.md`) gets an automation section
+  with a worked example: a three-email welcome series built step by step,
+  tested, then turned on with the person's code.
+
+## Reports
+
+- **Per automation:** runs started, active now, completed, and exited by
+  reason; all time and the last 30 days.
+- **Per step:** how many runs reached it and how many are on it now; for a
+  branch, how many went Yes and No; for a send step, the backing campaign's
+  numbers (sent, delivered, opened, clicked, bounced, unsubscribed,
+  complained), from the existing report code.
+- **Runs list:** contact, status, current step, started, ended and why.
+  The contact's page lists the automations it's in.
+
+## The builder
+
+### What we take from Mailchimp's flow builder
+
+Mailchimp's Customer Journey Builder (now "Marketing Automation Flows") was
+the reference the owner named. From its public help pages (read Dec 4, 2026;
+they describe behaviour, not visuals):
+
+- **Borrow:** steps added with a **+** on the map or by dragging from a side
+  panel; a step is clicked to edit its settings and saved; each step has a
+  menu (copy, pause, remove); statuses Draft, Active and Paused; a
+  conditional split with a **Yes** path and a second path; a re-entry
+  setting ("Contacts can re-enter flow") with a wait before re-entry; the
+  trigger can't be edited while the flow is active; pausing holds contacts
+  where they are, and a delay that ran out during a pause releases its
+  contacts on resume; prebuilt starting flows (welcome, birthday). [1][2][3][5]
+- **Simplify:** Mailchimp has four kinds of rule (conditional split,
+  percentage split, wait for trigger, time delay), about a dozen actions, up
+  to three triggers and five entry filters per flow, up to five conditions
+  per split, delays by length or to a date, paths that merge, per-step
+  pause, and exit conditions tied to a connected store. mailgoose keeps one
+  trigger, five steps, one condition per if/else, delays by length only,
+  paths that never merge, and pausing the whole automation only. Dragging
+  steps from a palette is left out too: the **+** is enough for five step
+  types, and works with a keyboard and on a phone.
+- **Not covered by the help pages:** how the map is drawn, zoom, counts on
+  the map and the empty state. The choices below are ours.
+
+Sources: [1] [About Customer Journeys](https://mailchimp.com/help/about-customer-journeys/),
+[2] [Edit a Customer Journey Map](https://mailchimp.com/help/edit-customer-journey-map/),
+[3] [Use If/Else Rules](https://mailchimp.com/help/use-if-else-rules/),
+[4] [Use Time Delay Rules](https://mailchimp.com/help/use-time-delay-rules/),
+[5] [All the Marketing Automation Flow Triggers](https://mailchimp.com/help/all-the-starting-points/),
+[6] [Use Percentage Split Rules](https://mailchimp.com/help/use-percentage-split-rules/),
+[7] [Use Wait for Trigger Rules](https://mailchimp.com/help/use-wait-for-trigger-rules/),
+[8] [Customer Journey Builder](https://mailchimp.com/features/automations/customer-journey-builder/).
+
+### Tech: React DOM nodes with SVG connectors, not a canvas
+
+The flowchart is a tree that always reads top to bottom, so it needs no
+layout engine and no free placement: nested flexbox columns lay it out (a
+path is a column of step cards; an if/else puts its Yes and No paths side by
+side under it), and each connector is a small inline SVG between two cards,
+so lines move with the layout for free. Steps are ordinary React components
+styled with the design system's tokens.
+
+- **Not `<canvas>`:** a canvas draws pixels, so text, focus, hit testing,
+  screen readers, zoom-sharp rendering and the axe and Playwright checks the
+  web app already runs (e2e) would all have to be rebuilt by hand.
+- **Not React Flow (or another node-graph library):** those are built for
+  free-form graphs a person drags around, and need a layout library (dagre or
+  ELK) to auto-lay out a tree. That's a dependency and a viewport model for a
+  layout CSS already does. Worth revisiting if paths ever merge or people
+  ask to place steps freely.
+- Zoom is a CSS `transform: scale()` on the chart with **−**, **+** and
+  **Fit** buttons (and Ctrl/⌘ with the wheel); panning is the page's own
+  scrolling, plus drag-to-pan on empty space.
+
+### Layout
+
+- **Top bar:** the automation's name (click to rename), its status
+  (Draft, Active, Paused), "Unpublished changes" when the draft differs from
+  the live version, and one primary button: **Turn on**, **Publish changes**
+  or **Resume**. A menu holds Test, Pause, Discard changes, Settings
+  (repeats) and Delete.
+- **Chart:** centred in the page on a faint dotted background, white cards
+  with hairline borders and the design system's shadow, connectors in the
+  border color. From the top:
+  1. **Trigger card:** a lightning icon and a sentence, "When a contact gains
+     the tag **Customers**" or "When a contact signs up through **any
+     form**". Empty: "Choose a trigger", outlined in the accent color.
+  2. **Step cards**, one per step, each a Lucide icon, the step's kind and a
+     sentence: "Send **Welcome**", "Wait **2 days**", "Add tag **VIP**",
+     "If **opened Welcome**". A wait is drawn smaller, as a pill on the line
+     ("⏱ 2 days"), so the eye reads the emails and the gaps between them.
+  3. **If/else:** the card's line splits into two columns labelled **Yes**
+     and **No**, each its own path with its own **+**, each ending on its
+     own.
+  4. **End:** a small "End" pill at the bottom of each path.
+- **Adding:** a **+** on every connector, and under the last step of each
+  path. It opens a small menu of the five step kinds, each with a one-line
+  description. Picking one inserts it and opens its settings. An if/else
+  can only go at the end of a path (the menu shows it greyed out with "Goes
+  at the end of a path" elsewhere).
+- **Settings panel:** clicking a card opens its settings in a panel on the
+  right, like the designer's properties panel (MG-45), and selects the card.
+  Send email: pick an email (with its preview thumbnail and subject), or
+  "New email", which opens the designer and returns here; the tracking
+  switch. Wait: amount and unit. Tags: a tag picker that can make a tag.
+  If/else: the condition, in a sentence built from pickers. Trigger: the
+  type and its tag or form. Changes save as they're made. The panel's footer
+  has Delete (a branch asks first, naming how many steps its paths hold).
+- **Moving a step:** **Move up** and **Move down** in the panel and the
+  card's menu (within its path). No dragging in the first version.
+- **Problems:** a card with a problem gets a red dot and its panel says what
+  to fix; the top bar says "2 things to fix before turning on", and clicking
+  it selects the first. Turning on with problems isn't possible.
+- **Active or paused:** each card shows its counts under the sentence ("38
+  here now · 412 passed"; a send card "412 sent · 61% opened · 9% clicked";
+  a branch shows Yes and No counts on the two lines). Clicking a send card's
+  numbers opens its report.
+- **Empty automation:** a new automation opens straight into the chart with
+  only the empty trigger card and a single **+** under it, plus a short line
+  beside it: "Start with a trigger, then add an email." No templates in the
+  first version (out of scope above); a "Welcome series" starter is the
+  first candidate later.
+- **The Automations page:** a table like Campaigns: name, trigger, status,
+  started in the last 30 days, completed; **New automation** asks for a name
+  and a trigger, then opens the chart.
+- **Turning on and publishing** use a dialog like the launch's: the summary,
+  the check's warnings, and a confirm.
+- **Phones:** the chart works at phone width (the columns of a wide branch
+  scroll sideways inside the chart, never the page), and the settings panel
+  becomes a bottom sheet.
+
+### Accessibility and keyboard
+
+- The chart is semantic: the steps of a path are an ordered list; an if/else
+  holds two labelled groups ("Yes path", "No path"), each with its own list.
+  Connectors are `aria-hidden`.
+- Each card is a button whose name reads its sentence and place ("Step 3,
+  Send email Welcome"); each **+** is a button named for where it inserts
+  ("Add a step after Wait 2 days").
+- Tab follows reading order. Up and Down move between cards on a path, Left
+  and Right between the Yes and No paths, Enter opens the panel, Escape
+  closes it and returns focus to the card, Delete asks to delete the step.
+- The e2e suite runs axe on the builder with a branch open, as it does for
+  other pages, and checks the keyboard path through a branch.
+- UI text names no CLI commands (MG-121).
+
+## Defaults for the owner
+
+Every **Default** above, in one list:
+
+1. Named "automations"; a contact's way through one is a "run".
+2. `signed_up` fires only for forms, only when the contact becomes
+   subscribed (not for one already subscribed).
+3. Imports never fire triggers.
+4. Tags gained while unconfirmed fire at confirmation.
+5. A contact goes through an automation once, unless the automation allows
+   repeats; one run at a time.
+6. Removing the trigger tag doesn't end a run.
+7. Automations can set each other off, up to three deep.
+8. Editing a live automation edits a draft; publishing moves runs by step
+   id and ends runs on removed steps; emails are copied when published.
+9. Triggers during a pause are dropped; suspension pauses automations.
+10. An email in use can't be deleted.
+11. Copies waiting for credits or held more than 7 days are skipped.
+12. No priority between automation and campaign copies; no first-send
+    slicing for automation copies.
+13. 20 automations, 50 steps, if/else 5 deep, waits up to 365 days.
+14. No extra gate on bulk tag changes; turning on and publishing need the
+    confirm (agents use the code).
