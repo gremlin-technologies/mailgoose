@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -32,9 +33,21 @@ func (s *Server) automationError(w http.ResponseWriter, r *http.Request, err err
 	var de *automations.DefinitionError
 	var le *automations.LimitError
 	var re *automations.RefError
+	var vErr *automations.VersionError
+	var pe *automations.PlaceError
 	switch {
 	case err == nil:
 		return false
+	case errors.As(err, &vErr):
+		WriteError(w, Conflict("version_conflict", "The automation's draft changed since that draft_version was read, so nothing changed.").
+			WithHint("Get the automation again and redo the change on the current draft.").
+			WithDetails(map[string]any{"current_draft_version": vErr.Current}))
+	case errors.As(err, &pe):
+		WriteError(w, Unprocessable("invalid_position", "That place can't be used: "+pe.Message+".").
+			WithHint("Give after (a step's id) or path (trigger, or an if/else's id and :yes or :no). `mailgoose automation get <automation>` shows each step's id and path."))
+	case errors.Is(err, automations.ErrStepNotFound):
+		WriteError(w, NotFound("step_not_found", "This automation's draft has no step with that id.").
+			WithHint("`mailgoose automation get <automation>` shows each step's id."))
 	case errors.As(err, &de):
 		WriteError(w, Unprocessable("invalid_definition", "The automation isn't valid: "+de.Error()+".").
 			WithHint("The AutomationDefinition schema in the API reference lists every trigger, step and condition and their fields.").
@@ -111,6 +124,28 @@ func toAutomationJSON(a *automations.Automation) automationJSON {
 		out.ActivatedAt = &t
 	}
 	return out
+}
+
+// validStepID refuses a step id that can't be one, as a step not found.
+func validStepID(w http.ResponseWriter, id string) bool {
+	if !stepIDPattern.MatchString(id) {
+		WriteError(w, NotFound("step_not_found", "This automation's draft has no step with that id.").
+			WithHint("A step's id is st_ and six lowercase letters and digits. `mailgoose automation get <automation>` shows them."))
+		return false
+	}
+	return true
+}
+
+var stepIDPattern = regexp.MustCompile(`^st_[a-z0-9]{6}$`)
+
+// needDraftVersion refuses a request without the draft_version it read.
+func needDraftVersion(w http.ResponseWriter, v *int) bool {
+	if v == nil || *v < 1 {
+		WriteError(w, BadRequest("invalid_parameter", "draft_version is required: the automation's draft_version when you read it.").
+			WithHint("Get the automation first; its `draft_version` goes here."))
+		return false
+	}
+	return true
 }
 
 func validAutomationID(w http.ResponseWriter, id string) bool {
@@ -257,4 +292,211 @@ func (s *Server) DeleteAutomation(w http.ResponseWriter, r *http.Request, id str
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// automationDefinitionJSON is the API's AutomationDefinitionExport.
+type automationDefinitionJSON struct {
+	AutomationID string                  `json:"automation_id"`
+	DraftVersion int                     `json:"draft_version"`
+	Definition   *automations.Definition `json:"definition"`
+}
+
+// GetAutomationDefinition is GET /v1/automations/{automation_id}/definition.
+func (s *Server) GetAutomationDefinition(w http.ResponseWriter, r *http.Request, id string) {
+	c := s.automationsCaller(w, r)
+	if c == nil || !validAutomationID(w, id) {
+		return
+	}
+	a, err := s.Automations.Get(r.Context(), c.AccountID, id)
+	if s.automationError(w, r, err) {
+		return
+	}
+	writeJSON(w, http.StatusOK, automationDefinitionJSON{AutomationID: a.ID, DraftVersion: a.DraftVersion, Definition: a.Draft})
+}
+
+// ReplaceAutomationDefinition is PUT /v1/automations/{automation_id}/definition.
+func (s *Server) ReplaceAutomationDefinition(w http.ResponseWriter, r *http.Request, id string) {
+	c := s.automationsCaller(w, r)
+	if c == nil || !validAutomationID(w, id) {
+		return
+	}
+	var req struct {
+		DraftVersion *int            `json:"draft_version"`
+		Definition   json.RawMessage `json:"definition"`
+	}
+	if err := DecodeJSON(w, r, &req); err != nil {
+		WriteError(w, err)
+		return
+	}
+	if !needDraftVersion(w, req.DraftVersion) {
+		return
+	}
+	if len(req.Definition) == 0 || string(req.Definition) == "null" {
+		WriteError(w, BadRequest("invalid_parameter", "definition is required: the whole definition document.").
+			WithHint("Send the `definition` getAutomationDefinition returns, changed as you need."))
+		return
+	}
+	d, err := automations.Parse(req.Definition)
+	if s.automationError(w, r, err) {
+		return
+	}
+	a, err := s.Automations.ReplaceDraft(r.Context(), c.AccountID, id, *req.DraftVersion, d)
+	if s.automationError(w, r, err) {
+		return
+	}
+	writeJSON(w, http.StatusOK, toAutomationJSON(a))
+}
+
+// automationStepChangeJSON is the API's AutomationStepChange.
+type automationStepChangeJSON struct {
+	Step       *automations.Step `json:"step"`
+	Path       string            `json:"path"`
+	Index      int               `json:"index"`
+	Automation automationJSON    `json:"automation"`
+}
+
+// stepChanged writes a step change's answer: the step where it is now in
+// the draft as saved, and the automation.
+func (s *Server) stepChanged(w http.ResponseWriter, r *http.Request, status int, a *automations.Automation, stepID string) {
+	step, ok := a.Draft.Find(stepID)
+	if !ok {
+		s.automationError(w, r, automations.ErrStepNotFound)
+		return
+	}
+	path, index, _ := a.Draft.Locate(stepID)
+	writeJSON(w, status, automationStepChangeJSON{Step: step, Path: path, Index: index, Automation: toAutomationJSON(a)})
+}
+
+// stepPlace is the place fields that addAutomationStep and
+// moveAutomationStep share.
+type stepPlace struct {
+	After *string `json:"after"`
+	Path  *string `json:"path"`
+}
+
+func (p stepPlace) place() automations.Place {
+	var at automations.Place
+	if p.After != nil {
+		at.After = *p.After
+	}
+	if p.Path != nil {
+		at.Path = *p.Path
+	}
+	return at
+}
+
+// AddAutomationStep is POST /v1/automations/{automation_id}/steps.
+func (s *Server) AddAutomationStep(w http.ResponseWriter, r *http.Request, id string) {
+	c := s.automationsCaller(w, r)
+	if c == nil || !validAutomationID(w, id) {
+		return
+	}
+	var req struct {
+		DraftVersion *int            `json:"draft_version"`
+		Step         json.RawMessage `json:"step"`
+		stepPlace
+	}
+	if err := DecodeJSON(w, r, &req); err != nil {
+		WriteError(w, err)
+		return
+	}
+	if !needDraftVersion(w, req.DraftVersion) {
+		return
+	}
+	if len(req.Step) == 0 || string(req.Step) == "null" {
+		WriteError(w, BadRequest("invalid_parameter", "step is required: the new step, with at least its type.").
+			WithHint(`For example {"type": "wait", "amount": 2, "unit": "days"}.`))
+		return
+	}
+	var stepID string
+	a, err := s.Automations.ChangeSteps(r.Context(), c.AccountID, id, *req.DraftVersion, func(d *automations.Definition, used []string) error {
+		st, err := d.AddStep(req.Step, req.place(), used)
+		if err == nil {
+			stepID = st.ID
+		}
+		return err
+	})
+	if s.automationError(w, r, err) {
+		return
+	}
+	s.stepChanged(w, r, http.StatusCreated, a, stepID)
+}
+
+// UpdateAutomationStep is PATCH /v1/automations/{automation_id}/steps/{step_id}.
+func (s *Server) UpdateAutomationStep(w http.ResponseWriter, r *http.Request, id, stepID string) {
+	c := s.automationsCaller(w, r)
+	if c == nil || !validAutomationID(w, id) || !validStepID(w, stepID) {
+		return
+	}
+	var req struct {
+		DraftVersion *int            `json:"draft_version"`
+		Fields       json.RawMessage `json:"fields"`
+	}
+	if err := DecodeJSON(w, r, &req); err != nil {
+		WriteError(w, err)
+		return
+	}
+	if !needDraftVersion(w, req.DraftVersion) {
+		return
+	}
+	if len(req.Fields) == 0 || string(req.Fields) == "null" {
+		WriteError(w, BadRequest("invalid_parameter", "fields is required: the step's settings to set.").
+			WithHint(`For example {"amount": 3, "unit": "days"}.`))
+		return
+	}
+	a, err := s.Automations.ChangeSteps(r.Context(), c.AccountID, id, *req.DraftVersion, func(d *automations.Definition, _ []string) error {
+		_, err := d.UpdateStep(stepID, req.Fields)
+		return err
+	})
+	if s.automationError(w, r, err) {
+		return
+	}
+	s.stepChanged(w, r, http.StatusOK, a, stepID)
+}
+
+// MoveAutomationStep is POST /v1/automations/{automation_id}/steps/{step_id}/move.
+func (s *Server) MoveAutomationStep(w http.ResponseWriter, r *http.Request, id, stepID string) {
+	c := s.automationsCaller(w, r)
+	if c == nil || !validAutomationID(w, id) || !validStepID(w, stepID) {
+		return
+	}
+	var req struct {
+		DraftVersion *int `json:"draft_version"`
+		stepPlace
+	}
+	if err := DecodeJSON(w, r, &req); err != nil {
+		WriteError(w, err)
+		return
+	}
+	if !needDraftVersion(w, req.DraftVersion) {
+		return
+	}
+	a, err := s.Automations.ChangeSteps(r.Context(), c.AccountID, id, *req.DraftVersion, func(d *automations.Definition, _ []string) error {
+		return d.MoveStep(stepID, req.place())
+	})
+	if s.automationError(w, r, err) {
+		return
+	}
+	s.stepChanged(w, r, http.StatusOK, a, stepID)
+}
+
+// RemoveAutomationStep is DELETE /v1/automations/{automation_id}/steps/{step_id}.
+func (s *Server) RemoveAutomationStep(w http.ResponseWriter, r *http.Request, id, stepID string, params apigen.RemoveAutomationStepParams) {
+	c := s.automationsCaller(w, r)
+	if c == nil || !validAutomationID(w, id) || !validStepID(w, stepID) || !needDraftVersion(w, &params.DraftVersion) {
+		return
+	}
+	var removed []string
+	a, err := s.Automations.ChangeSteps(r.Context(), c.AccountID, id, params.DraftVersion, func(d *automations.Definition, _ []string) error {
+		var err error
+		removed, err = d.RemoveStep(stepID)
+		return err
+	})
+	if s.automationError(w, r, err) {
+		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Removed    []string       `json:"removed_step_ids"`
+		Automation automationJSON `json:"automation"`
+	}{removed, toAutomationJSON(a)})
 }

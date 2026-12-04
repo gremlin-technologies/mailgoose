@@ -4385,6 +4385,292 @@ paths:
           $ref: "#/components/responses/TooManyRequests"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /v1/automations/{automation_id}/definition:
+    get:
+      operationId: getAutomationDefinition
+      summary: Export an automation's draft
+      description: |
+        The draft's whole definition document and its `draft_version`.
+        Sending the `definition` back with replaceAutomationDefinition
+        saves it unchanged.
+      tags: [automations]
+      security:
+        - apiKey: []
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/AutomationId"
+      responses:
+        "200":
+          description: The draft's definition.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomationDefinitionExport"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    put:
+      operationId: replaceAutomationDefinition
+      summary: Replace an automation's whole draft
+      description: |
+        Replaces the draft with the `definition` given, checked whole, if
+        `draft_version` is still the draft's (409 `version_conflict`
+        otherwise). Steps keep the ids they bring; a step without an `id`
+        gets a new one. An id this automation once had for a step that's in
+        neither its draft nor its live version is refused, since step ids
+        are never reused. A malformed document is a 422
+        `invalid_definition` naming the place; an unfinished one saves,
+        with its gaps in `problems`. A new trigger's tag or form must be
+        one of the account's (`unknown_tag`, `unknown_form`). A definition
+        that's the same as the draft saves nothing and keeps the
+        `draft_version`. On an active or paused automation this is its
+        draft, which reaches runs only once it's published.
+      tags: [automations]
+      security:
+        - apiKey: []
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/AutomationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReplaceAutomationDefinitionRequest"
+      responses:
+        "200":
+          description: The automation with its new draft.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Automation"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/AutomationVersionConflict"
+        "422":
+          $ref: "#/components/responses/AutomationRefused"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /v1/automations/{automation_id}/steps:
+    post:
+      operationId: addAutomationStep
+      summary: Add a step
+      description: |
+        Adds one step to the draft. Where it goes: `after` a step (right
+        after it, on its path), or first on a `path`: `trigger` for the
+        trigger's path, or an if/else's id and `:yes` or `:no`. With
+        neither it goes last on the trigger's path. An if/else goes only at
+        the end of a path, and nothing goes after one (422
+        `invalid_position`). The step is checked as in a whole document
+        and may be incomplete; leave out its `id`, and those of any steps
+        on a new if/else's paths, to get new ones (ids are never reused).
+        `draft_version` is the draft's version when you read it (409
+        `version_conflict` if it changed since).
+      tags: [automations]
+      security:
+        - apiKey: []
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/AutomationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddAutomationStepRequest"
+      responses:
+        "201":
+          description: The step as saved, where it is, and the automation with its new draft version.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomationStepChange"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/AutomationVersionConflict"
+        "422":
+          $ref: "#/components/responses/InvalidAutomationStep"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /v1/automations/{automation_id}/steps/{step_id}:
+    patch:
+      operationId: updateAutomationStep
+      summary: Change a step's settings
+      description: |
+        Sets the step's settings given in `fields` (as the step shows them,
+        such as `email_id`, `amount` and `unit`, `tag_id`, or an if/else's
+        whole `condition`; null clears one) and leaves the rest. Its `id`
+        and `type` can't change, and an if/else's `yes` and `no` paths
+        change a step at a time. `draft_version` works as in
+        addAutomationStep.
+      tags: [automations]
+      security:
+        - apiKey: []
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/AutomationId"
+        - $ref: "#/components/parameters/AutomationStepIdParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateAutomationStepRequest"
+      responses:
+        "200":
+          description: The step as saved, where it is, and the automation.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomationStepChange"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "404":
+          $ref: "#/components/responses/AutomationStepNotFound"
+        "409":
+          $ref: "#/components/responses/AutomationVersionConflict"
+        "422":
+          $ref: "#/components/responses/InvalidAutomationStep"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    delete:
+      operationId: removeAutomationStep
+      summary: Remove a step
+      description: |
+        Removes the step from the draft; an if/else takes the steps on its
+        paths with it. Their ids are never given out again. An `opened` or
+        `clicked` condition that named a removed send step shows a
+        `step_not_before` problem. `draft_version` works as in
+        addAutomationStep.
+      tags: [automations]
+      security:
+        - apiKey: []
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/AutomationId"
+        - $ref: "#/components/parameters/AutomationStepIdParam"
+        - name: draft_version
+          in: query
+          required: true
+          description: The draft's version when you read it.
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: The ids of the steps removed, and the automation.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomationStepRemoval"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "404":
+          $ref: "#/components/responses/AutomationStepNotFound"
+        "409":
+          $ref: "#/components/responses/AutomationVersionConflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /v1/automations/{automation_id}/steps/{step_id}/move:
+    post:
+      operationId: moveAutomationStep
+      summary: Move a step along its path
+      description: |
+        Moves the step, and an if/else's paths with it, `after` another
+        step on the same path, or first on it (`path`, which must be the
+        step's own). A step can't move to another path, such as from the
+        trigger's path onto an if/else's (422 `invalid_position`): remove
+        it and add it there. An if/else stays the last step of its path.
+        `draft_version` works as in addAutomationStep.
+      tags: [automations]
+      security:
+        - apiKey: []
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/AutomationId"
+        - $ref: "#/components/parameters/AutomationStepIdParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MoveAutomationStepRequest"
+      responses:
+        "200":
+          description: The step where it now is, and the automation.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomationStepChange"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "404":
+          $ref: "#/components/responses/AutomationStepNotFound"
+        "409":
+          $ref: "#/components/responses/AutomationVersionConflict"
+        "422":
+          $ref: "#/components/responses/InvalidAutomationStep"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /v1/emails:
     get:
       operationId: listEmails
@@ -4459,7 +4745,7 @@ paths:
     get:
       operationId: getEmail
       summary: Get an email
-      description: The email with its whole document.
+      description: The email with its whole document, and the automations that send it.
       tags: [emails]
       security:
         - apiKey: []
@@ -4535,6 +4821,10 @@ paths:
     delete:
       operationId: deleteEmail
       summary: Delete an email
+      description: |
+        Deletes the email, which can't be undone. An email that the draft or
+        live version of an automation sends is a 409 `email_in_use`, naming
+        those automations; getEmail lists them under `automations`.
       tags: [emails]
       security:
         - apiKey: []
@@ -4555,6 +4845,8 @@ paths:
           $ref: "#/components/responses/CrossOrigin"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/EmailInUse"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "503":
@@ -6852,7 +7144,7 @@ components:
         code:
           type: string
           enum: [no_trigger, missing_tag, missing_email, missing_wait, missing_condition, missing_field, missing_value,
-            missing_step, step_not_before, tracking_off]
+            missing_step, step_not_before, tracking_off, tag_deleted, field_deleted, email_deleted, form_deleted]
           description: |
             `no_trigger`: no trigger yet. `missing_tag`, `missing_email`,
             `missing_wait`, `missing_condition`, `missing_field`,
@@ -6860,6 +7152,10 @@ components:
             `step_not_before`: an `opened` or `clicked` condition names a
             step that isn't a send step earlier on the same path.
             `tracking_off`: it names a send step with tracking off.
+            `tag_deleted`, `field_deleted`, `email_deleted`, `form_deleted`:
+            the trigger or step names a tag, contact field, email or form
+            that isn't one of the account's, usually because it was deleted
+            (as a segment shows a deleted tag); choose another.
         message:
           type: string
           description: What to fix, for a person.
@@ -6958,6 +7254,132 @@ components:
             - type: "null"
         reentry:
           type: boolean
+    AutomationRef:
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      description: An automation, by id and name.
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+    AutomationPath:
+      type: string
+      pattern: "^(trigger|st_[a-z0-9]{6}:(yes|no))$"
+      description: |
+        A path of the automation: `trigger` for the trigger's (top-level)
+        path, or an if/else's id and `:yes` or `:no` for one of its paths.
+      examples: [trigger, "st_c7n1ba:yes"]
+    AutomationDefinitionExport:
+      type: object
+      additionalProperties: false
+      required: [automation_id, draft_version, definition]
+      properties:
+        automation_id:
+          type: string
+          format: uuid
+        draft_version:
+          type: integer
+          minimum: 1
+          description: The draft's version, to name when sending the definition back.
+        definition:
+          $ref: "#/components/schemas/AutomationDefinition"
+    ReplaceAutomationDefinitionRequest:
+      type: object
+      additionalProperties: false
+      required: [draft_version, definition]
+      properties:
+        draft_version:
+          type: integer
+          minimum: 1
+          description: The draft's version when you read it.
+        definition:
+          type: object
+          description: |
+            An AutomationDefinition. Steps may leave out `id` to get a new
+            one, and settings not chosen yet may be left out or null.
+    AddAutomationStepRequest:
+      type: object
+      additionalProperties: false
+      required: [draft_version, step]
+      properties:
+        draft_version:
+          type: integer
+          minimum: 1
+          description: The draft's version when you read it.
+        step:
+          type: object
+          description: |
+            An AutomationStep with at least its `type`, and no `id`.
+            Settings not chosen yet may be left out or null. A new if/else
+            may bring the steps of its `yes` and `no` paths.
+          required: [type]
+          properties:
+            type:
+              type: string
+              enum: [send_email, wait, add_tag, remove_tag, branch]
+        after:
+          $ref: "#/components/schemas/AutomationStepId"
+        path:
+          $ref: "#/components/schemas/AutomationPath"
+    UpdateAutomationStepRequest:
+      type: object
+      additionalProperties: false
+      required: [draft_version, fields]
+      properties:
+        draft_version:
+          type: integer
+          minimum: 1
+          description: The draft's version when you read it.
+        fields:
+          type: object
+          description: The step's settings to set, by name, as the step shows them; null clears one.
+          examples:
+            - amount: 3
+              unit: days
+    MoveAutomationStepRequest:
+      type: object
+      additionalProperties: false
+      required: [draft_version]
+      description: Give `after` or `path`.
+      properties:
+        draft_version:
+          type: integer
+          minimum: 1
+          description: The draft's version when you read it.
+        after:
+          $ref: "#/components/schemas/AutomationStepId"
+        path:
+          $ref: "#/components/schemas/AutomationPath"
+    AutomationStepChange:
+      type: object
+      additionalProperties: false
+      required: [step, path, index, automation]
+      properties:
+        step:
+          $ref: "#/components/schemas/AutomationStep"
+        path:
+          $ref: "#/components/schemas/AutomationPath"
+        index:
+          type: integer
+          minimum: 0
+          description: The step's place on its path, 0 for first.
+        automation:
+          $ref: "#/components/schemas/Automation"
+    AutomationStepRemoval:
+      type: object
+      additionalProperties: false
+      required: [removed_step_ids, automation]
+      properties:
+        removed_step_ids:
+          type: array
+          description: The step removed, then the steps that were on its paths if it was an if/else.
+          items:
+            $ref: "#/components/schemas/AutomationStepId"
+        automation:
+          $ref: "#/components/schemas/Automation"
     ImportColumns:
       type: object
       additionalProperties: false
@@ -9743,7 +10165,7 @@ components:
     Email:
       type: object
       additionalProperties: false
-      required: [id, name, kind, version, document, created_at, updated_at]
+      required: [id, name, kind, version, document, automations, created_at, updated_at]
       properties:
         id:
           type: string
@@ -9759,6 +10181,13 @@ components:
           description: Goes up by one with every save. Updates name the version they read.
         document:
           $ref: "#/components/schemas/EmailDocument"
+        automations:
+          type: array
+          description: |
+            The automations whose draft or live version sends this email, by
+            name. While any does, the email can't be deleted.
+          items:
+            $ref: "#/components/schemas/AutomationRef"
         created_at:
           type: string
           format: date-time
@@ -11591,6 +12020,13 @@ components:
       schema:
         type: string
         format: uuid
+    AutomationStepIdParam:
+      name: step_id
+      in: path
+      required: true
+      description: The step's `id`.
+      schema:
+        $ref: "#/components/schemas/AutomationStepId"
     AccountId:
       name: account_id
       in: path
@@ -11906,6 +12342,56 @@ components:
             $ref: "#/components/schemas/Error"
     AutomationActive:
       description: "`automation_active`: the automation is on; pause it before deleting it."
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/X-Request-Id"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    AutomationVersionConflict:
+      description: |
+        `version_conflict`: the automation's draft changed since the
+        `draft_version` given was read, and nothing changed.
+        `details.current_draft_version` is its version now; read it again
+        and redo the change.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/X-Request-Id"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    AutomationStepNotFound:
+      description: |
+        `not_found`: there's no such automation in this account.
+        `step_not_found`: its draft has no step with that id.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/X-Request-Id"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    InvalidAutomationStep:
+      description: |
+        `invalid_definition`: the step or the fields break the schema, or
+        the change would (more than 50 steps, if/else more than 5 deep);
+        `details.path` names the place, such as `step.amount`.
+        `invalid_position`: the place can't be used, such as `after` a step
+        that isn't there, anything after an if/else, an if/else anywhere
+        but the end of a path, or a move onto another path.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/X-Request-Id"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    EmailInUse:
+      description: |
+        `email_in_use`: the draft or live version of an automation sends
+        the email; `details.automations` lists them (`id` and `name`).
       headers:
         X-Request-Id:
           $ref: "#/components/headers/X-Request-Id"

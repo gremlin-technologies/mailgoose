@@ -3,7 +3,10 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gremlin-technologies/mailgoose/internal/api/apigen"
@@ -29,9 +32,24 @@ func (s *Server) emailError(w http.ResponseWriter, r *http.Request, err error) b
 	var verErr *emails.VersionError
 	var posErr *emails.PositionError
 	var htmlErr *emails.HTMLError
+	var useErr *emails.InUseError
 	switch {
 	case err == nil:
 		return false
+	case errors.As(err, &useErr):
+		names := make([]string, len(useErr.Automations))
+		list := make([]map[string]string, len(useErr.Automations))
+		for i, a := range useErr.Automations {
+			names[i] = strconv.Quote(a.Name)
+			list[i] = map[string]string{"id": a.ID, "name": a.Name}
+		}
+		msg := fmt.Sprintf("The automation %s sends this email, so it can't be deleted.", names[0])
+		if len(names) > 1 {
+			msg = fmt.Sprintf("%d automations send this email (%s), so it can't be deleted.", len(names), strings.Join(names, ", "))
+		}
+		WriteError(w, Conflict("email_in_use", msg).
+			WithHint("Give those automations' send steps another email, or remove the steps, then delete the email. `mailgoose automation get <automation>` shows their steps.").
+			WithDetails(map[string]any{"automations": list}))
 	case errors.As(err, &posErr):
 		WriteError(w, Unprocessable("invalid_position", "That place can't be used: "+posErr.Message+".").
 			WithHint("Give after on its own, or index, or parent_id and column (0 for the first column) with an optional index."))
@@ -73,18 +91,44 @@ func (s *Server) emailError(w http.ResponseWriter, r *http.Request, err error) b
 
 // emailJSON is the API's Email. The document marshals itself.
 type emailJSON struct {
-	ID        string           `json:"id"`
-	Name      string           `json:"name"`
-	Kind      string           `json:"kind"`
-	Version   int              `json:"version"`
-	Document  *emails.Document `json:"document"`
-	CreatedAt time.Time        `json:"created_at"`
-	UpdatedAt time.Time        `json:"updated_at"`
+	ID          string              `json:"id"`
+	Name        string              `json:"name"`
+	Kind        string              `json:"kind"`
+	Version     int                 `json:"version"`
+	Document    *emails.Document    `json:"document"`
+	Automations []automationRefJSON `json:"automations"`
+	CreatedAt   time.Time           `json:"created_at"`
+	UpdatedAt   time.Time           `json:"updated_at"`
 }
 
-func toEmailJSON(e *emails.Email) emailJSON {
-	return emailJSON{ID: e.ID, Name: e.Name, Kind: e.Kind, Version: e.Version, Document: e.Document,
-		CreatedAt: e.CreatedAt.UTC(), UpdatedAt: e.UpdatedAt.UTC()}
+// automationRefJSON is the API's AutomationRef.
+type automationRefJSON struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// toEmailJSON is the email as the API shows it, with the automations that
+// send it (MG-136).
+func (s *Server) toEmailJSON(r *http.Request, e *emails.Email) (emailJSON, error) {
+	used, err := s.Emails.Automations(r.Context(), e.AccountID, e.ID)
+	if err != nil {
+		return emailJSON{}, err
+	}
+	out := emailJSON{ID: e.ID, Name: e.Name, Kind: e.Kind, Version: e.Version, Document: e.Document,
+		Automations: make([]automationRefJSON, len(used)), CreatedAt: e.CreatedAt.UTC(), UpdatedAt: e.UpdatedAt.UTC()}
+	for i, a := range used {
+		out.Automations[i] = automationRefJSON{ID: a.ID, Name: a.Name}
+	}
+	return out, nil
+}
+
+// writeEmail writes the email as the API shows it.
+func (s *Server) writeEmail(w http.ResponseWriter, r *http.Request, status int, e *emails.Email) {
+	out, err := s.toEmailJSON(r, e)
+	if s.emailError(w, r, err) {
+		return
+	}
+	writeJSON(w, status, out)
 }
 
 type emailSummaryJSON struct {
@@ -184,7 +228,7 @@ func (s *Server) CreateEmail(w http.ResponseWriter, r *http.Request) {
 	if s.emailError(w, r, err) {
 		return
 	}
-	writeJSON(w, http.StatusCreated, toEmailJSON(e))
+	s.writeEmail(w, r, http.StatusCreated, e)
 }
 
 // GetEmail is GET /v1/emails/{email_id}.
@@ -197,7 +241,7 @@ func (s *Server) GetEmail(w http.ResponseWriter, r *http.Request, id string) {
 	if s.emailError(w, r, err) {
 		return
 	}
-	writeJSON(w, http.StatusOK, toEmailJSON(e))
+	s.writeEmail(w, r, http.StatusOK, e)
 }
 
 // UpdateEmail is PATCH /v1/emails/{email_id}.
@@ -231,7 +275,7 @@ func (s *Server) UpdateEmail(w http.ResponseWriter, r *http.Request, id string) 
 	if s.emailError(w, r, err) {
 		return
 	}
-	writeJSON(w, http.StatusOK, toEmailJSON(e))
+	s.writeEmail(w, r, http.StatusOK, e)
 }
 
 // ReplaceEmailDocument is PUT /v1/emails/{email_id}/document.
@@ -271,7 +315,7 @@ func (s *Server) ReplaceEmailDocument(w http.ResponseWriter, r *http.Request, id
 	if s.emailError(w, r, err) {
 		return
 	}
-	writeJSON(w, http.StatusOK, toEmailJSON(e))
+	s.writeEmail(w, r, http.StatusOK, e)
 }
 
 // checkDocumentHTML refuses an html document whose markup has errors.
@@ -331,7 +375,11 @@ func (s *Server) ImportEmailHtml(w http.ResponseWriter, r *http.Request, id stri
 	if warns == nil {
 		warns = []emails.HTMLIssue{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"email": toEmailJSON(e), "warnings": warns})
+	out, err := s.toEmailJSON(r, e)
+	if s.emailError(w, r, err) {
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"email": out, "warnings": warns})
 }
 
 func needVersion(w http.ResponseWriter, v *int) bool {
@@ -370,7 +418,7 @@ func (s *Server) DuplicateEmail(w http.ResponseWriter, r *http.Request, id strin
 	if s.emailError(w, r, err) {
 		return
 	}
-	writeJSON(w, http.StatusCreated, toEmailJSON(e))
+	s.writeEmail(w, r, http.StatusCreated, e)
 }
 
 // DeleteEmail is DELETE /v1/emails/{email_id}.

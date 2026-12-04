@@ -568,7 +568,58 @@ const (
 	ProblemMissingStep      = "missing_step"
 	ProblemStepNotBefore    = "step_not_before"
 	ProblemTrackingOff      = "tracking_off"
+	// ProblemTagDeleted is a tag named by the trigger or a step that isn't
+	// one of the account's (now): it was deleted, as a segment's deleted
+	// tag is reported (MG-136).
+	ProblemTagDeleted = "tag_deleted"
+	// ProblemFieldDeleted is a contact field named by an if/else that isn't
+	// one of the account's.
+	ProblemFieldDeleted = "field_deleted"
+	// ProblemEmailDeleted is a send step's email that isn't one of the
+	// account's. An email an automation uses can't be deleted, so it's one
+	// that never was.
+	ProblemEmailDeleted = "email_deleted"
+	// ProblemFormDeleted is a signed_up trigger's form that isn't one of
+	// the account's.
+	ProblemFormDeleted = "form_deleted"
 )
+
+// Refs says which of the tags, contact fields, emails and forms a
+// definition names are the account's, for the problems that need the
+// database (ProblemsWith). Service methods fill it in.
+type Refs struct {
+	Tags, Fields, Emails, Forms map[string]bool
+}
+
+// References lists the ids of the tags, contact fields, emails and forms
+// the definition names, the trigger's included.
+func (d *Definition) References() (tags, fields, emails, forms []string) {
+	if t := d.Trigger; t != nil {
+		if t.TagID != nil {
+			tags = append(tags, *t.TagID)
+		}
+		if t.FormID != nil {
+			forms = append(forms, *t.FormID)
+		}
+	}
+	d.Walk(func(s *Step) {
+		if s.TagID != nil {
+			tags = append(tags, *s.TagID)
+		}
+		if s.EmailID != nil {
+			emails = append(emails, *s.EmailID)
+		}
+		if c := s.Condition; c != nil {
+			if c.TagID != nil {
+				tags = append(tags, *c.TagID)
+			}
+			if c.FieldID != nil {
+				fields = append(fields, *c.FieldID)
+			}
+		}
+	})
+	return tags, fields, emails, forms
+}
 
 // Problem is a gap in an incomplete draft: a setting not chosen yet, or
 // one that doesn't fit where the step now is. A draft with problems saves,
@@ -581,8 +632,18 @@ type Problem struct {
 }
 
 // Problems lists the draft's gaps, the trigger's first, then each step's
-// in path order (Walk order).
-func (d *Definition) Problems() []Problem {
+// in path order (Walk order). It doesn't look at whether the tags, fields,
+// emails and forms named are the account's; ProblemsWith does.
+func (d *Definition) Problems() []Problem { return d.ProblemsWith(nil) }
+
+// ProblemsWith is Problems, plus a problem for each tag, contact field,
+// email or form named that refs says isn't the account's (tag_deleted,
+// field_deleted, email_deleted, form_deleted). With nil refs it's
+// Problems.
+func (d *Definition) ProblemsWith(refs *Refs) []Problem {
+	gone := func(set map[string]bool, id *string) bool {
+		return refs != nil && id != nil && !set[*id]
+	}
 	out := []Problem{}
 	add := func(s *Step, code, msg string) {
 		var id *string
@@ -597,6 +658,15 @@ func (d *Definition) Problems() []Problem {
 		add(nil, ProblemNoTrigger, "Choose a trigger: signs up through a form, tag is added or tag is removed.")
 	case d.Trigger.Type != TriggerSignedUp && d.Trigger.TagID == nil:
 		add(nil, ProblemMissingTag, "Choose the tag the trigger watches.")
+	case refs != nil && gone(refs.Tags, d.Trigger.TagID):
+		add(nil, ProblemTagDeleted, "The trigger's tag was deleted. Choose another tag.")
+	case refs != nil && gone(refs.Forms, d.Trigger.FormID):
+		add(nil, ProblemFormDeleted, "The trigger's signup form was deleted. Choose another form, or any form.")
+	}
+	tagGone := func(s *Step, id *string, what string) {
+		if refs != nil && gone(refs.Tags, id) {
+			add(s, ProblemTagDeleted, fmt.Sprintf("The tag this step %s was deleted, or isn't one of this account's. Choose another tag.", what))
+		}
 	}
 	// sends are the send steps earlier on the path being checked, by id.
 	var check func(steps []*Step, sends map[string]*Step)
@@ -610,6 +680,8 @@ func (d *Definition) Problems() []Problem {
 			case StepSendEmail:
 				if s.EmailID == nil {
 					add(s, ProblemMissingEmail, "Choose the email this step sends.")
+				} else if refs != nil && gone(refs.Emails, s.EmailID) {
+					add(s, ProblemEmailDeleted, "The email this step sends isn't one of this account's. Choose another email.")
 				}
 			case StepWait:
 				if s.Amount == nil {
@@ -619,6 +691,7 @@ func (d *Definition) Problems() []Problem {
 				if s.TagID == nil {
 					add(s, ProblemMissingTag, "Choose the tag this step "+map[string]string{StepAddTag: "adds.", StepRemoveTag: "removes."}[s.Type])
 				}
+				tagGone(s, s.TagID, map[string]string{StepAddTag: "adds", StepRemoveTag: "removes"}[s.Type])
 			case StepBranch:
 				c := s.Condition
 				switch {
@@ -628,8 +701,12 @@ func (d *Definition) Problems() []Problem {
 					add(s, ProblemMissingTag, "Choose the tag this if/else checks for.")
 				case (c.Type == CondFieldSet || c.Type == CondFieldEmpty || c.Type == CondFieldEquals) && c.FieldID == nil:
 					add(s, ProblemMissingField, "Choose the contact field this if/else checks.")
+				case refs != nil && gone(refs.Fields, c.FieldID):
+					add(s, ProblemFieldDeleted, "The contact field this if/else checks was deleted, or isn't one of this account's. Choose another field.")
 				case c.Type == CondFieldEquals && c.Value == nil:
 					add(s, ProblemMissingValue, "Enter the value the field is compared with.")
+				case c.Type == CondHasTag && refs != nil && gone(refs.Tags, c.TagID):
+					tagGone(s, c.TagID, "checks for")
 				case (c.Type == CondOpened || c.Type == CondClicked) && c.StepID == nil:
 					add(s, ProblemMissingStep, "Choose the earlier send step whose email this if/else checks.")
 				case c.Type == CondOpened || c.Type == CondClicked:
