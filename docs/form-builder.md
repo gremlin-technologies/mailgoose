@@ -3,8 +3,9 @@
 Gremlin Technologies, Dec 4, 2026. Status: **proposed**. The owner asked for
 the signup form editor to reuse the drag-and-drop email builder, with field
 types dragged onto the form instead of the switches the form page has now
-(Dec 4). This page is the spec the MG-149 to MG-154 tickets are built from.
-They queue after the automation tickets (MG-135 to MG-148).
+(Dec 4), and then for a hosted page for each form (Dec 4). This page is the
+spec the MG-149 to MG-155 tickets are built from. They queue after the
+automation tickets (MG-135 to MG-148).
 
 Lines marked **Default** are product choices made so the tickets can be built;
 each is reversible and listed again at the end for the owner to confirm or
@@ -22,11 +23,11 @@ edit it, type its label where it sits. The form keeps everything else it has
 now: its tags for everyone, the message or redirect after signing up, double
 opt-in and the confirmation email, bot protection, counts and the daily
 signup cap. The embed code still works without JavaScript and still takes the
-site's fonts.
+site's fonts. Each form also gets a **hosted page**, a link that can be
+shared where there's no site to embed the form in (MG-155).
 
 It stays small on purpose (the PRD's "non-platform" bar). Out of scope:
-multi-step forms, conditional fields, popups and slide-ins, a hosted form
-page, file uploads, date and number fields, field validation rules beyond
+multi-step forms, conditional fields, popups and slide-ins, file uploads, date and number fields, field validation rules beyond
 required and one-of-a-list, styling beyond width and button colors, columns,
 and A/B tests. Each can be a later ticket if customers ask.
 
@@ -154,6 +155,54 @@ The preview beside the builder stays the saved form's own embed code in a
 sandboxed frame. **Default: Desktop and Mobile switches** on the preview, as
 the email designer has, at 600 and 360 pixels wide.
 
+## Hosted page
+
+The owner asked for it (Dec 4): every form can also be opened as its own
+page, a link to put in a social bio, a QR code or an email, for people who
+have no site or don't want to paste code.
+
+- **Address:** `GET /f/{form_id}` on the app's public URL, the same path the
+  form already posts to. **Default: the form's id is the address**, so
+  there's nothing new to choose or keep unique; a custom slug or domain can
+  come later.
+- **What it shows:** the saved form, drawn by the same renderer as the
+  embed code, centred on a plain light page (the public pages' layout, as
+  the confirm and unsubscribe pages use), with the page title as its
+  `<title>`. The stamp is made when the page loads, not when code was
+  copied. It works without JavaScript: a post that doesn't ask for JSON shows
+  the success message on the same page (with a link back to the form) or
+  follows the redirect, as now; with the embed script it shows the message
+  in place.
+- **Default: on for every form**, with a switch to turn it off; a form with
+  it off answers 404 there. A draft form's page says it isn't taking
+  signups yet, and a form whose account can't take signups says so, as the
+  post does now (`form_draft`, `form_closed`).
+- **Default: the page title is the account's name**, editable per form
+  (`page_title`, up to 100 characters). The form's own name stays private,
+  as now.
+- **Default: the account's name is always shown under the form** ("Signing
+  up for emails from {account}"), and free accounts' pages also show a small
+  "Made with mailgoose" link to the site, like the free footer on emails.
+- **Default: not indexed by search engines** (`noindex` meta and
+  `X-Robots-Tag`), as the confirm and unsubscribe pages aren't. A switch to
+  allow indexing can come later.
+- **Abuse:** a page on our domain is easier to misuse than code on someone
+  else's site, so it gets the public pages' strict security headers (no
+  scripts but the form's own, no frames), a "Report this page" link to the
+  abuse address (MG-65), the account-name rules (MG-98), and the same link
+  checks as emails on text and consent links (and Web Risk, MG-64, when it's
+  in). The block types can't ask for passwords, card numbers or files, so a
+  page can't be built to collect them.
+- **Counts:** hosted signups count as the form's signups, with the consent
+  record noting `source: hosted`. The form page shows how many came from the
+  hosted page.
+- **Where it's offered:** a "Share a link" panel beside "Put it on your
+  site" on the form page, with the link, a copy button, an Open button and
+  the on/off switch; the page title is in Form settings. The API's `Form`
+  gains `hosted`, `hosted_url` and `page_title`; the CLI gets
+  `form update --hosted on|off --page-title`, and `form get` and `form embed`
+  print the link.
+
 ## Submissions
 
 `internal/signups` checks a post against the saved blocks:
@@ -237,6 +286,7 @@ from then on.
 | MG-152 | Web: the form builder (palette, canvas, drag and drop, save) | MG-149, MG-151 |
 | MG-153 | Web: form block properties and form settings | MG-150, MG-152 |
 | MG-154 | Agent guide, docs and an end-to-end check | MG-153 |
+| MG-155 | A hosted page for each form | MG-154 |
 
 ## Defaults to confirm
 
@@ -254,6 +304,12 @@ from then on.
 12. A contact field a form uses can't be deleted.
 13. No per-block endpoints for forms; the layout is saved whole.
 14. Required fields are marked "(required)" when a form mixes both.
+15. The hosted page's address is the form's id, at `/f/{form_id}`.
+16. Every form has a hosted page, on unless switched off.
+17. The page title is the account's name, editable per form.
+18. The account's name shows under the form; free pages show "Made with mailgoose".
+19. Hosted pages aren't indexed by search engines.
 
-Open: a hosted form page (a link to share instead of embed code), and
-whether forms should get columns (first and last name side by side).
+Open: whether forms should get columns (first and last name side by side);
+the owner left it out for now (Dec 4). A custom slug or domain for hosted
+pages.

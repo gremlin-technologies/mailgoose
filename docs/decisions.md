@@ -4,6 +4,25 @@ Newest first. Each entry says who decided and whether it's confirmed. Anything
 marked **recommended** is a proposal the owner hasn't confirmed yet; treat it as
 the default until the owner does, but don't build anything hard to undo on it.
 
+## 2026-12-04: A hosted page for each signup form (owner decision; details are reversible defaults)
+
+The owner, on the form builder's open questions: "Add the hosted page".
+Side-by-side fields stay out for now. Spec: `docs/form-builder.md`, "Hosted
+page"; ticket MG-155, queued after MG-154.
+
+- **Every form gets a page** at `GET /f/{form_id}` on the app's public URL,
+  drawn by the embed renderer on the public pages' layout, working without
+  JavaScript. On by default, with a switch to turn it off (404).
+- **Defaults:** the form's id is the address (no slugs or custom domains
+  yet); the page title is the account's name, editable per form; the
+  account's name is always shown, and free accounts' pages show "Made with
+  mailgoose"; pages aren't indexed by search engines.
+- **Abuse:** strict security headers, a report link, the account-name rules
+  and the email link checks apply; the block types can't collect passwords,
+  card numbers or files.
+- **API and CLI:** `hosted`, `hosted_url` and `page_title` on forms;
+  `form update --hosted on|off --page-title`.
+
 ## 2026-12-04: A drag-and-drop form builder sharing the email designer's parts (owner ask; spec proposed, defaults open)
 
 The owner asked for the signup form editor to reuse the drag-and-drop email
@@ -26,8 +45,8 @@ the automation tickets.
   dropdown values, tag choices only adding, server-side hidden values, no
   columns, the button last, width only, saving with a button, the warning
   about code on sites, existing contacts' values kept, fields in use kept,
-  and how required fields are marked. **Open:** a hosted form page, and
-  columns on forms.
+  and how required fields are marked. **Open:** columns on forms. A hosted
+  page was open here and was added the same day (entry above).
 
 ## 2026-12-04: Automations' model, definition and CRUD, as built (MG-135; reversible defaults)
 
@@ -4600,10 +4619,11 @@ Decided by the owner in the PRD scoping call and follow-ups.
 
 ## Open questions
 
-- Form builder: a hosted form page, a link to share instead of embed code?
-  (Default: not built; embed code only. See `docs/form-builder.md`.)
 - Form builder: columns on forms, such as first and last name side by
-  side? (Default: one column.)
+  side? (Default: one column; the owner left it out for now, Dec 4. See
+  `docs/form-builder.md`.)
+- Hosted form pages: a custom slug or domain, and letting search engines
+  index them? (Default: the form's id, and not indexed.)
 - Form builder: an existing contact signing up again. (Default: posted and
   hidden values fill only blank fields; tag choices only add tags.)
 - Form builder: adding a required field or consent to a form already on

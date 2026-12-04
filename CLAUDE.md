@@ -60,7 +60,9 @@ scope; they only show where an idea came from.
   parts (`web/src/builder/`): email, names, contact fields (text or
   dropdown), tag choices, consent, hidden values, content blocks and one
   button last. Saved whole with a button; today's forms render as before.
-  Tickets MG-149 to MG-154; defaults in `docs/form-builder.md`.
+  Each form also gets a hosted page at `/f/{form_id}` (owner decision Dec
+  4, MG-155), on by default. Tickets MG-149 to MG-155; defaults in
+  `docs/form-builder.md`.
 - Import from Mailchimp (Nov 20): customers can bring their audiences, tags and
   email HTML over from Mailchimp, by uploading Mailchimp's export or (later)
   connecting with OAuth, in the web app, API and CLI. Tickets MG-69 to MG-78
