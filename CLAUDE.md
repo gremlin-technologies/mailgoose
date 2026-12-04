@@ -27,6 +27,9 @@ already use.
 - `docs/automations.md`: automations (triggers, steps, runs, how copies go
   through the send pipeline, the API and CLI, and the flowchart builder).
   Proposed Dec 4; its defaults are open for the owner.
+- `docs/form-builder.md`: the drag-and-drop signup form builder (blocks,
+  field types, embed code, signups, API and CLI) and the email designer parts
+  it shares. Proposed Dec 4; its defaults are open for the owner.
 - `docs/account-states.md`: the states that hold back an account's sending
   (sign-up review, test mode, tester accounts, slices, throttles, pauses,
   suspensions), who sets and clears each, the admin commands, and the rules
@@ -68,6 +71,14 @@ scope; they only show where an idea came from.
   campaign endpoints (404); `sending.QueueCopy` queues one copy and one
   credit per run, and a copy queued over 7 days is skipped
   (`waited_too_long`) with its credit back.
+- Form builder (Dec 4, owner ask; spec proposed): signup forms become a
+  list of blocks edited by drag and drop with the email designer's shared
+  parts (`web/src/builder/`): email, names, contact fields (text or
+  dropdown), tag choices, consent, hidden values, content blocks and one
+  button last. Saved whole with a button; today's forms render as before.
+  Each form also gets a hosted page at `/f/{form_id}` (owner decision Dec
+  4, MG-155), on by default. Tickets MG-149 to MG-155; defaults in
+  `docs/form-builder.md`.
 - Import from Mailchimp (Nov 20): customers can bring their audiences, tags and
   email HTML over from Mailchimp, by uploading Mailchimp's export or (later)
   connecting with OAuth, in the web app, API and CLI. Tickets MG-69 to MG-78
