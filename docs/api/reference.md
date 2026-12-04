@@ -56,6 +56,7 @@ Servers:
 - [Images](#tag-images)
 - [Emails](#tag-emails)
 - [Campaigns](#tag-campaigns)
+- [Automations](#tag-automations)
 - [Signup forms](#tag-forms)
 - [Operator tools (mailgoose staff only)](#tag-admin)
 - [test-addresses](#tag-test-addresses)
@@ -1239,7 +1240,7 @@ Responses:
 `GET /v1/tags`
 
 - Operation: `listTags`
-- CLI: `mailgoose contacts count`, `mailgoose contacts list`, `mailgoose export`, `mailgoose segment create`, `mailgoose segment update`, `mailgoose tags add`, `mailgoose tags delete`, `mailgoose tags list`, `mailgoose tags remove`, `mailgoose tags rename`
+- CLI: `mailgoose automation create`, `mailgoose automation trigger`, `mailgoose contacts count`, `mailgoose contacts list`, `mailgoose export`, `mailgoose segment create`, `mailgoose segment update`, `mailgoose tags add`, `mailgoose tags delete`, `mailgoose tags list`, `mailgoose tags remove`, `mailgoose tags rename`
 
 The account's tags by name, each with how many contacts have it.
 
@@ -3079,6 +3080,155 @@ Responses:
 - `429`: Rate limited (`rate_limited`), or, for an emailed code, too many wrong codes for the address (`too_many_wrong_codes`). [Error](#schema-error)
 - `503`: `service_unavailable`: a dependency the endpoint needs (the database, or Amazon SES for domains) isn't configured or reachable. Try again later. [Error](#schema-error)
 
+<a id="tag-automations"></a>
+
+## Automations
+
+<a id="op-listautomations"></a>
+
+### List automations
+
+`GET /v1/automations`
+
+- Operation: `listAutomations`
+- CLI: `mailgoose automation delete`, `mailgoose automation get`, `mailgoose automation list`, `mailgoose automation rename`, `mailgoose automation trigger`, `mailgoose automation update`
+
+The account's automations by name, each with its draft, its live
+version (null until it's first turned on) and the draft's
+`problems`. An account has at most `automation_limit` of them
+(`getPlan`), in any state.
+
+| Parameter | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `limit` | query | integer |  | Items per page. |
+| `cursor` | query | string |  | The `next_cursor` of the previous page. Leave it out for the first page. |
+| `name` | query | string |  | Only the automation with this name, ignoring case. |
+
+Responses:
+
+- `200`: A page of automations. [AutomationList](#schema-automationlist)
+- `400`: The request is malformed. [Error](#schema-error)
+- `401`: `unauthenticated`: no API key or session cookie, or the session has ended. `invalid_api_key`: the key is wrong or revoked. [Error](#schema-error)
+- `429`: Rate limited (`rate_limited`), or, for an emailed code, too many wrong codes for the address (`too_many_wrong_codes`). [Error](#schema-error)
+- `503`: `service_unavailable`: a dependency the endpoint needs (the database, or Amazon SES for domains) isn't configured or reachable. Try again later. [Error](#schema-error)
+
+<a id="op-createautomation"></a>
+
+### Create an automation
+
+`POST /v1/automations`
+
+- Operation: `createAutomation`
+- CLI: `mailgoose automation create`
+
+Makes a draft automation with a name, optionally its trigger and
+reentry setting, and no steps yet. Nothing runs until it's turned
+on. A draft may be incomplete: a missing trigger, or a tag trigger
+with no tag yet, shows in `problems`. The trigger's tag or form must
+be one of the account's (422 `unknown_tag`, `unknown_form`); a
+malformed trigger is a 422 `invalid_definition` naming the place in
+`details.path`. An account has at most 20 automations, in any
+state; one more is a 409 `automation_limit`.
+
+Request body (`application/json`, required): [CreateAutomationRequest](#schema-createautomationrequest)
+
+Responses:
+
+- `201`: The new automation. [Automation](#schema-automation)
+- `400`: The request is malformed. [Error](#schema-error)
+- `401`: `unauthenticated`: no API key or session cookie, or the session has ended. `invalid_api_key`: the key is wrong or revoked. [Error](#schema-error)
+- `403`: `cross_origin_request`: a browser sent this from another site. Only the web app's own origin may change things with a session cookie. [Error](#schema-error)
+- `409`: `automation_exists`: the account already has an automation with that name, ignoring case. `automation_limit`: the account has as many automations as its plan allows; `details.limit` is the limit and `details.count` the automations now. [Error](#schema-error)
+- `422`: The automation can't be saved: `invalid_automation_name`, `invalid_definition` (the document or trigger is malformed; `message` names the place, such as `trigger.tag_id`, and `details.path` holds it), or a trigger naming a tag or form that isn't one of the account's: `unknown_tag` or `unknown_form`, with `details.field` and `details.id`. [Error](#schema-error)
+- `429`: Rate limited (`rate_limited`), or, for an emailed code, too many wrong codes for the address (`too_many_wrong_codes`). [Error](#schema-error)
+- `503`: `service_unavailable`: a dependency the endpoint needs (the database, or Amazon SES for domains) isn't configured or reachable. Try again later. [Error](#schema-error)
+
+<a id="op-getautomation"></a>
+
+### Get an automation
+
+`GET /v1/automations/{automation_id}`
+
+- Operation: `getAutomation`
+- CLI: `mailgoose automation get`
+
+The automation's draft, its live version (null until it's first
+turned on) and the draft's `problems`: each gap to fill before it
+can be turned on, on its step (`step_id`, null for the trigger).
+
+| Parameter | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `automation_id` | path | string (uuid) | yes | The automation's `id`. |
+
+Responses:
+
+- `200`: The automation. [Automation](#schema-automation)
+- `401`: `unauthenticated`: no API key or session cookie, or the session has ended. `invalid_api_key`: the key is wrong or revoked. [Error](#schema-error)
+- `404`: `not_found`: there's no such thing in this account. [Error](#schema-error)
+- `429`: Rate limited (`rate_limited`), or, for an emailed code, too many wrong codes for the address (`too_many_wrong_codes`). [Error](#schema-error)
+- `503`: `service_unavailable`: a dependency the endpoint needs (the database, or Amazon SES for domains) isn't configured or reachable. Try again later. [Error](#schema-error)
+
+<a id="op-updateautomation"></a>
+
+### Update an automation
+
+`PATCH /v1/automations/{automation_id}`
+
+- Operation: `updateAutomation`
+- CLI: `mailgoose automation rename`, `mailgoose automation trigger`, `mailgoose automation update`
+
+Renames the automation, or sets its draft's trigger (null clears
+it) or `reentry`. A change to the trigger or `reentry` counts a new
+`draft_version`; a rename doesn't. On an active or paused automation
+the change is to its draft, which reaches runs only once it's
+published. The trigger follows the same rules as on
+`createAutomation`.
+
+| Parameter | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `automation_id` | path | string (uuid) | yes | The automation's `id`. |
+
+Request body (`application/json`, required): [UpdateAutomationRequest](#schema-updateautomationrequest)
+
+Responses:
+
+- `200`: The automation as it now is. [Automation](#schema-automation)
+- `400`: The request is malformed. [Error](#schema-error)
+- `401`: `unauthenticated`: no API key or session cookie, or the session has ended. `invalid_api_key`: the key is wrong or revoked. [Error](#schema-error)
+- `403`: `cross_origin_request`: a browser sent this from another site. Only the web app's own origin may change things with a session cookie. [Error](#schema-error)
+- `404`: `not_found`: there's no such thing in this account. [Error](#schema-error)
+- `409`: `automation_exists`: the account already has an automation with that name, ignoring case. `automation_limit`: the account has as many automations as its plan allows; `details.limit` is the limit and `details.count` the automations now. [Error](#schema-error)
+- `422`: The automation can't be saved: `invalid_automation_name`, `invalid_definition` (the document or trigger is malformed; `message` names the place, such as `trigger.tag_id`, and `details.path` holds it), or a trigger naming a tag or form that isn't one of the account's: `unknown_tag` or `unknown_form`, with `details.field` and `details.id`. [Error](#schema-error)
+- `429`: Rate limited (`rate_limited`), or, for an emailed code, too many wrong codes for the address (`too_many_wrong_codes`). [Error](#schema-error)
+- `503`: `service_unavailable`: a dependency the endpoint needs (the database, or Amazon SES for domains) isn't configured or reachable. Try again later. [Error](#schema-error)
+
+<a id="op-deleteautomation"></a>
+
+### Delete an automation
+
+`DELETE /v1/automations/{automation_id}`
+
+- Operation: `deleteAutomation`
+- CLI: `mailgoose automation delete`
+
+Deletes a draft or paused automation and its published versions,
+which can't be undone. An active one is a 409 `automation_active`:
+pause it first.
+
+| Parameter | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `automation_id` | path | string (uuid) | yes | The automation's `id`. |
+
+Responses:
+
+- `204`: Deleted.
+- `401`: `unauthenticated`: no API key or session cookie, or the session has ended. `invalid_api_key`: the key is wrong or revoked. [Error](#schema-error)
+- `403`: `cross_origin_request`: a browser sent this from another site. Only the web app's own origin may change things with a session cookie. [Error](#schema-error)
+- `404`: `not_found`: there's no such thing in this account. [Error](#schema-error)
+- `409`: `automation_active`: the automation is on; pause it before deleting it. [Error](#schema-error)
+- `429`: Rate limited (`rate_limited`), or, for an emailed code, too many wrong codes for the address (`too_many_wrong_codes`). [Error](#schema-error)
+- `503`: `service_unavailable`: a dependency the endpoint needs (the database, or Amazon SES for domains) isn't configured or reachable. Try again later. [Error](#schema-error)
+
 <a id="tag-forms"></a>
 
 ## Signup forms
@@ -4703,6 +4853,250 @@ A condition the segment can't use now.
 | `next_cursor` | string or null | yes |  |
 | `count` | integer | yes | How many contacts the segment has now, on every page. |
 
+<a id="schema-automationstatus"></a>
+
+### AutomationStatus
+
+`draft`: edited freely, nothing runs. `active`: runs start when the
+trigger fires. `paused`: no new runs, and runs in progress hold
+where they are.
+
+Type: string: one of `draft`, `active`, `paused`
+
+<a id="schema-automationstepid"></a>
+
+### AutomationStepId
+
+A step's id, made by the server and never reused within the automation.
+
+Type: string
+
+<a id="schema-signeduptrigger"></a>
+
+### SignedUpTrigger
+
+A contact becomes subscribed through a signup form.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `type` | string | yes |  |
+| `form_id` | string (uuid) or null | yes | Only signups through this form; null (or left out) for any form. |
+
+<a id="schema-tagtrigger"></a>
+
+### TagTrigger
+
+A contact gains (`tag_added`) or loses (`tag_removed`) a tag.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `type` | string: one of `tag_added`, `tag_removed` | yes |  |
+| `tag_id` | string (uuid) or null | yes | The tag; null (or left out) until it's chosen, which shows as a `missing_tag` problem. |
+
+<a id="schema-automationtrigger"></a>
+
+### AutomationTrigger
+
+What starts a run, by `type`.
+
+Type: [SignedUpTrigger](#schema-signeduptrigger) or [TagTrigger](#schema-tagtrigger)
+
+<a id="schema-sendemailstep"></a>
+
+### SendEmailStep
+
+Sends one of the account's emails to the contact.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | [AutomationStepId](#schema-automationstepid) | yes |  |
+| `type` | string | yes |  |
+| `email_id` | string (uuid) or null | yes | The email; null until it's chosen. |
+| `tracking` | boolean | yes | Open and click tracking, on by default as for campaigns. |
+
+<a id="schema-waitstep"></a>
+
+### WaitStep
+
+Holds the run for 1 minute to 365 days.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | [AutomationStepId](#schema-automationstepid) | yes |  |
+| `type` | string | yes |  |
+| `amount` | integer or null | yes | How many units; null until it's chosen. |
+| `unit` | string: one of `minutes`, `hours`, `days` | yes |  |
+
+<a id="schema-tagstep"></a>
+
+### TagStep
+
+Puts a tag on the contact (`add_tag`) or takes it off (`remove_tag`).
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | [AutomationStepId](#schema-automationstepid) | yes |  |
+| `type` | string: one of `add_tag`, `remove_tag` | yes |  |
+| `tag_id` | string (uuid) or null | yes | The tag; null until it's chosen. |
+
+<a id="schema-branchstep"></a>
+
+### BranchStep
+
+If/else: sends the contact down the `yes` or the `no` path by one
+condition. It's always the last step of its path; each path goes on
+with its own steps and ends on its own. If/else steps nest at most
+5 deep.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | [AutomationStepId](#schema-automationstepid) | yes |  |
+| `type` | string | yes |  |
+| `condition` | [AutomationCondition](#schema-automationcondition) or null | yes | What it checks; null until it's chosen. |
+| `yes` | array of [AutomationStep](#schema-automationstep) | yes | The steps for a contact that matches. |
+| `no` | array of [AutomationStep](#schema-automationstep) | yes | The steps for a contact that doesn't. |
+
+<a id="schema-automationstep"></a>
+
+### AutomationStep
+
+One step, by `type`.
+
+Type: [SendEmailStep](#schema-sendemailstep) or [WaitStep](#schema-waitstep) or [TagStep](#schema-tagstep) or [BranchStep](#schema-branchstep)
+
+<a id="schema-hastagcondition"></a>
+
+### HasTagCondition
+
+The contact has the tag.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `type` | string | yes |  |
+| `tag_id` | string (uuid) or null | yes |  |
+
+<a id="schema-fieldcondition"></a>
+
+### FieldCondition
+
+The contact field is set (`field_set`) or empty (`field_empty`) on the contact.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `type` | string: one of `field_set`, `field_empty` | yes |  |
+| `field_id` | string (uuid) or null | yes | The contact field's `id`. |
+
+<a id="schema-fieldequalscondition"></a>
+
+### FieldEqualsCondition
+
+The contact field's value equals `value`, ignoring case and surrounding spaces.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `type` | string | yes |  |
+| `field_id` | string (uuid) or null | yes |  |
+| `value` | string or null | yes | Kept trimmed; empty is no value yet. |
+
+<a id="schema-engagementcondition"></a>
+
+### EngagementCondition
+
+The contact opened (`opened`) or clicked (`clicked`) the email of
+an earlier send step on the same path. Only tracked opens and
+clicks count, so that step needs tracking on.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `type` | string: one of `opened`, `clicked` | yes |  |
+| `step_id` | [AutomationStepId](#schema-automationstepid) or null | yes |  |
+
+<a id="schema-automationcondition"></a>
+
+### AutomationCondition
+
+What an if/else checks, by `type`. There are no negated conditions:
+the `no` path is the negation.
+
+Type: [HasTagCondition](#schema-hastagcondition) or [FieldCondition](#schema-fieldcondition) or [FieldEqualsCondition](#schema-fieldequalscondition) or [EngagementCondition](#schema-engagementcondition)
+
+<a id="schema-automationdefinition"></a>
+
+### AutomationDefinition
+
+An automation's definition document: its trigger, whether a contact
+may go through it more than once, and its steps, at most 50
+counting those on if/else paths. Every setting is shown, with null
+for one not chosen yet; the draft's `problems` list those gaps.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `trigger` | [AutomationTrigger](#schema-automationtrigger) or null | yes | Null until a trigger is chosen. |
+| `reentry` | boolean | yes | Whether a contact can go through it more than once, starting again once its earlier run has ended. Off by default. |
+| `steps` | array of [AutomationStep](#schema-automationstep) | yes |  |
+
+<a id="schema-automationproblem"></a>
+
+### AutomationProblem
+
+A gap in the draft to fill before it can be turned on.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `step_id` | [AutomationStepId](#schema-automationstepid) or null | yes | The step it's on; null for the trigger. |
+| `code` | string: one of `no_trigger`, `missing_tag`, `missing_email`, `missing_wait`, `missing_condition`, `missing_field`, `missing_value`, `missing_step`, `step_not_before`, `tracking_off` | yes | `no_trigger`: no trigger yet. `missing_tag`, `missing_email`, `missing_wait`, `missing_condition`, `missing_field`, `missing_value`, `missing_step`: that setting isn't chosen yet. `step_not_before`: an `opened` or `clicked` condition names a step that isn't a send step earlier on the same path. `tracking_off`: it names a send step with tracking off. |
+| `message` | string | yes | What to fix, for a person. |
+
+<a id="schema-automation"></a>
+
+### Automation
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | string (uuid) | yes |  |
+| `name` | string | yes |  |
+| `status` | [AutomationStatus](#schema-automationstatus) | yes |  |
+| `paused_reason` | string or null | yes | Why a paused automation is paused; null otherwise. |
+| `draft` | [AutomationDefinition](#schema-automationdefinition) | yes |  |
+| `draft_version` | integer | yes | Counts the draft's changes; a rename doesn't count. |
+| `live` | [AutomationDefinition](#schema-automationdefinition) or null | yes | The published definition runs use; null until the automation is first turned on. |
+| `live_version` | integer or null | yes | The live version's number; null until the automation is first turned on. |
+| `problems` | array of [AutomationProblem](#schema-automationproblem) | yes | The draft's gaps, the trigger's first, then each step's in path order. Empty when it's complete. |
+| `activated_at` | string (date-time) or null | yes | When it was first turned on; null until then. |
+| `created_at` | string (date-time) | yes |  |
+| `updated_at` | string (date-time) | yes |  |
+
+<a id="schema-automationlist"></a>
+
+### AutomationList
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `data` | array of [Automation](#schema-automation) | yes |  |
+| `next_cursor` | string or null | yes |  |
+
+<a id="schema-createautomationrequest"></a>
+
+### CreateAutomationRequest
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `name` | string | yes | Unique in the account, ignoring case; one line. |
+| `trigger` | [AutomationTrigger](#schema-automationtrigger) or null |  | The trigger, or null (or left out) to choose it later. A tag trigger's `tag_id` and a signup trigger's `form_id` may be left out. |
+| `reentry` | boolean |  | Whether a contact can go through it more than once. |
+
+<a id="schema-updateautomationrequest"></a>
+
+### UpdateAutomationRequest
+
+Give at least one field.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `name` | string |  |  |
+| `trigger` | [AutomationTrigger](#schema-automationtrigger) or null |  | The new trigger, or null to clear it. |
+| `reentry` | boolean |  |  |
+
 <a id="schema-importcolumns"></a>
 
 ### ImportColumns
@@ -5618,6 +6012,7 @@ Type: string: one of `full`, `draft`
 | `paid_sending` | object | yes | A paid account's daily sending limit. It starts at `starting_daily` and doubles each week of clean sending up to `most_daily`. With `needs_domain` true, this account sends from mailgoose's shared domain and stays at `starting_daily` until it verifies a domain of its own. |
 | `credit_packs` | object | yes | Credit packs, which the paid plan can buy. |
 | `contact_field_limit` | integer | yes | The most contact fields (`listContactFields`) this account's plan allows: 20 on every plan today. |
+| `automation_limit` | integer | yes | The most automations (`listAutomations`), in any state, this account's plan allows: 20 on every plan today. |
 
 <a id="schema-creditcheckoutrequest"></a>
 

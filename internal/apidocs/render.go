@@ -28,6 +28,7 @@ var tagTitles = []struct{ tag, title string }{
 	{"images", "Images"},
 	{"emails", "Emails"},
 	{"campaigns", "Campaigns"},
+	{"automations", "Automations"},
 	{"forms", "Signup forms"},
 	{"admin", "Operator tools (mailgoose staff only)"},
 }

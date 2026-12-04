@@ -80,7 +80,7 @@ Authenticate with an API key as `Authorization: Bearer mg_…`, or set `MAILGOOS
 
 ## Tags
 
-- [List tags](reference.md#op-listtags): `GET /v1/tags`, CLI `mailgoose contacts count`, `mailgoose contacts list`, `mailgoose export`, `mailgoose segment create`, `mailgoose segment update`, `mailgoose tags add`, `mailgoose tags delete`, `mailgoose tags list`, `mailgoose tags remove`, `mailgoose tags rename`. The account's tags by name, each with how many contacts have it.
+- [List tags](reference.md#op-listtags): `GET /v1/tags`, CLI `mailgoose automation create`, `mailgoose automation trigger`, `mailgoose contacts count`, `mailgoose contacts list`, `mailgoose export`, `mailgoose segment create`, `mailgoose segment update`, `mailgoose tags add`, `mailgoose tags delete`, `mailgoose tags list`, `mailgoose tags remove`, `mailgoose tags rename`. The account's tags by name, each with how many contacts have it.
 - [Create a tag](reference.md#op-createtag): `POST /v1/tags`, CLI `mailgoose tags create`
 - [Rename a tag](reference.md#op-renametag): `PATCH /v1/tags/{tag_id}`, CLI `mailgoose tags rename`. Contacts keep the tag under its new name.
 - [Delete a tag](reference.md#op-deletetag): `DELETE /v1/tags/{tag_id}`, CLI `mailgoose tags delete`. Takes the tag off every contact and off the recipients of draft and scheduled campaigns, then deletes it.
@@ -152,6 +152,14 @@ Authenticate with an API key as `Authorization: Bearer mg_…`, or set `MAILGOOS
 - [List who opened, clicked, bounced or unsubscribed](reference.md#op-listcampaignreportrecipients): `GET /v1/campaigns/{campaign_id}/report/recipients`, CLI `mailgoose campaign report`. A campaign's recipients by what they did (REP-1, REP-3), in the order they were queued, each with the contact's id, email and name and when it first happened.
 - [Export who opened, clicked, bounced or unsubscribed as CSV](reference.md#op-exportcampaignreportrecipients): `GET /v1/campaigns/{campaign_id}/report/recipients/export`, CLI `mailgoose campaign report`. The whole of a recipient list (see listing them) as a CSV file.
 - [Move a scheduled campaign's send time](reference.md#op-reschedulecampaign): `POST /v1/campaigns/{campaign_id}/reschedule`, CLI `mailgoose campaign reschedule`. Moves a scheduled campaign to a new send time (CAM-6), in the future and at most a year ahead.
+
+## Automations
+
+- [List automations](reference.md#op-listautomations): `GET /v1/automations`, CLI `mailgoose automation delete`, `mailgoose automation get`, `mailgoose automation list`, `mailgoose automation rename`, `mailgoose automation trigger`, `mailgoose automation update`. The account's automations by name, each with its draft, its live version (null until it's first turned on) and the draft's `problems`.
+- [Create an automation](reference.md#op-createautomation): `POST /v1/automations`, CLI `mailgoose automation create`. Makes a draft automation with a name, optionally its trigger and reentry setting, and no steps yet.
+- [Get an automation](reference.md#op-getautomation): `GET /v1/automations/{automation_id}`, CLI `mailgoose automation get`. The automation's draft, its live version (null until it's first turned on) and the draft's `problems`: each gap to fill before it can be turned on, on its step (`step_id`, null for the trigger).
+- [Update an automation](reference.md#op-updateautomation): `PATCH /v1/automations/{automation_id}`, CLI `mailgoose automation rename`, `mailgoose automation trigger`, `mailgoose automation update`. Renames the automation, or sets its draft's trigger (null clears it) or `reentry`.
+- [Delete an automation](reference.md#op-deleteautomation): `DELETE /v1/automations/{automation_id}`, CLI `mailgoose automation delete`. Deletes a draft or paused automation and its published versions, which can't be undone.
 
 ## Signup forms
 

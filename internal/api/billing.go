@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/gremlin-technologies/mailgoose/internal/api/apigen"
+	"github.com/gremlin-technologies/mailgoose/internal/automations"
 	"github.com/gremlin-technologies/mailgoose/internal/billing"
 	"github.com/gremlin-technologies/mailgoose/internal/contacts"
 	"github.com/gremlin-technologies/mailgoose/internal/credits"
@@ -149,6 +150,7 @@ func (s *Server) GetPlan(w http.ResponseWriter, r *http.Request) {
 		pack.Name, int(pack.Credits), int(pack.PriceCents)
 	out.CreditPacks.Months = credits.LotMonths
 	out.ContactFieldLimit = contacts.FieldLimit(p.Plan)
+	out.AutomationLimit = automations.Limit(p.Plan)
 	writeJSON(w, http.StatusOK, out)
 }
 

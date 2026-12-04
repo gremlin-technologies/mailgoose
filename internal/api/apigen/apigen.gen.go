@@ -289,6 +289,69 @@ func (e ApiKeyScope) Valid() bool {
 	}
 }
 
+// Defines values for AutomationProblemCode.
+const (
+	AutomationProblemCodeMissingCondition AutomationProblemCode = "missing_condition"
+	AutomationProblemCodeMissingEmail     AutomationProblemCode = "missing_email"
+	AutomationProblemCodeMissingField     AutomationProblemCode = "missing_field"
+	AutomationProblemCodeMissingStep      AutomationProblemCode = "missing_step"
+	AutomationProblemCodeMissingTag       AutomationProblemCode = "missing_tag"
+	AutomationProblemCodeMissingValue     AutomationProblemCode = "missing_value"
+	AutomationProblemCodeMissingWait      AutomationProblemCode = "missing_wait"
+	AutomationProblemCodeNoTrigger        AutomationProblemCode = "no_trigger"
+	AutomationProblemCodeStepNotBefore    AutomationProblemCode = "step_not_before"
+	AutomationProblemCodeTrackingOff      AutomationProblemCode = "tracking_off"
+)
+
+// Valid indicates whether the value is a known member of the AutomationProblemCode enum.
+func (e AutomationProblemCode) Valid() bool {
+	switch e {
+	case AutomationProblemCodeMissingCondition:
+		return true
+	case AutomationProblemCodeMissingEmail:
+		return true
+	case AutomationProblemCodeMissingField:
+		return true
+	case AutomationProblemCodeMissingStep:
+		return true
+	case AutomationProblemCodeMissingTag:
+		return true
+	case AutomationProblemCodeMissingValue:
+		return true
+	case AutomationProblemCodeMissingWait:
+		return true
+	case AutomationProblemCodeNoTrigger:
+		return true
+	case AutomationProblemCodeStepNotBefore:
+		return true
+	case AutomationProblemCodeTrackingOff:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AutomationStatus.
+const (
+	AutomationStatusActive AutomationStatus = "active"
+	AutomationStatusDraft  AutomationStatus = "draft"
+	AutomationStatusPaused AutomationStatus = "paused"
+)
+
+// Valid indicates whether the value is a known member of the AutomationStatus enum.
+func (e AutomationStatus) Valid() bool {
+	switch e {
+	case AutomationStatusActive:
+		return true
+	case AutomationStatusDraft:
+		return true
+	case AutomationStatusPaused:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for BlockDocumentSchemaVersion.
 const (
 	BlockDocumentSchemaVersionN1 BlockDocumentSchemaVersion = 1
@@ -298,6 +361,21 @@ const (
 func (e BlockDocumentSchemaVersion) Valid() bool {
 	switch e {
 	case BlockDocumentSchemaVersionN1:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BranchStepType.
+const (
+	BranchStepTypeBranch BranchStepType = "branch"
+)
+
+// Valid indicates whether the value is a known member of the BranchStepType enum.
+func (e BranchStepType) Valid() bool {
+	switch e {
+	case BranchStepTypeBranch:
 		return true
 	default:
 		return false
@@ -835,6 +913,57 @@ func (e EmailKind) Valid() bool {
 	}
 }
 
+// Defines values for EngagementConditionType.
+const (
+	EngagementConditionTypeClicked EngagementConditionType = "clicked"
+	EngagementConditionTypeOpened  EngagementConditionType = "opened"
+)
+
+// Valid indicates whether the value is a known member of the EngagementConditionType enum.
+func (e EngagementConditionType) Valid() bool {
+	switch e {
+	case EngagementConditionTypeClicked:
+		return true
+	case EngagementConditionTypeOpened:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FieldConditionType.
+const (
+	FieldConditionTypeFieldEmpty FieldConditionType = "field_empty"
+	FieldConditionTypeFieldSet   FieldConditionType = "field_set"
+)
+
+// Valid indicates whether the value is a known member of the FieldConditionType enum.
+func (e FieldConditionType) Valid() bool {
+	switch e {
+	case FieldConditionTypeFieldEmpty:
+		return true
+	case FieldConditionTypeFieldSet:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FieldEqualsConditionType.
+const (
+	FieldEqualsConditionTypeFieldEquals FieldEqualsConditionType = "field_equals"
+)
+
+// Valid indicates whether the value is a known member of the FieldEqualsConditionType enum.
+func (e FieldEqualsConditionType) Valid() bool {
+	switch e {
+	case FieldEqualsConditionTypeFieldEquals:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for FooterBlockType.
 const (
 	FooterBlockTypeFooter FooterBlockType = "footer"
@@ -865,6 +994,21 @@ func (e FormFieldName) Valid() bool {
 	case FormFieldNameFirstName:
 		return true
 	case FormFieldNameLastName:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for HasTagConditionType.
+const (
+	HasTagConditionTypeHasTag HasTagConditionType = "has_tag"
+)
+
+// Valid indicates whether the value is a known member of the HasTagConditionType enum.
+func (e HasTagConditionType) Valid() bool {
+	switch e {
+	case HasTagConditionTypeHasTag:
 		return true
 	default:
 		return false
@@ -1570,6 +1714,21 @@ func (e SegmentProblemCondition) Valid() bool {
 	}
 }
 
+// Defines values for SendEmailStepType.
+const (
+	SendEmailStepTypeSendEmail SendEmailStepType = "send_email"
+)
+
+// Valid indicates whether the value is a known member of the SendEmailStepType enum.
+func (e SendEmailStepType) Valid() bool {
+	switch e {
+	case SendEmailStepTypeSendEmail:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SenderAddressStatus.
 const (
 	SenderAddressStatusConfirmed SenderAddressStatus = "confirmed"
@@ -1600,6 +1759,21 @@ func (e SendingMode) Valid() bool {
 	case SendingModeFull:
 		return true
 	case SendingModeTest:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SignedUpTriggerType.
+const (
+	SignedUpTriggerTypeSignedUp SignedUpTriggerType = "signed_up"
+)
+
+// Valid indicates whether the value is a known member of the SignedUpTriggerType enum.
+func (e SignedUpTriggerType) Valid() bool {
+	switch e {
+	case SignedUpTriggerTypeSignedUp:
 		return true
 	default:
 		return false
@@ -1792,6 +1966,42 @@ func (e SpacerBlockType) Valid() bool {
 	}
 }
 
+// Defines values for TagStepType.
+const (
+	TagStepTypeAddTag    TagStepType = "add_tag"
+	TagStepTypeRemoveTag TagStepType = "remove_tag"
+)
+
+// Valid indicates whether the value is a known member of the TagStepType enum.
+func (e TagStepType) Valid() bool {
+	switch e {
+	case TagStepTypeAddTag:
+		return true
+	case TagStepTypeRemoveTag:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TagTriggerType.
+const (
+	TagTriggerTypeTagAdded   TagTriggerType = "tag_added"
+	TagTriggerTypeTagRemoved TagTriggerType = "tag_removed"
+)
+
+// Valid indicates whether the value is a known member of the TagTriggerType enum.
+func (e TagTriggerType) Valid() bool {
+	switch e {
+	case TagTriggerTypeTagAdded:
+		return true
+	case TagTriggerTypeTagRemoved:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TestAddressStatus.
 const (
 	TestAddressStatusConfirmed TestAddressStatus = "confirmed"
@@ -1840,6 +2050,42 @@ func (e UpdateContactRequestStatus) Valid() bool {
 	case UpdateContactRequestStatusUnconfirmed:
 		return true
 	case UpdateContactRequestStatusUnsubscribed:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WaitStepType.
+const (
+	WaitStepTypeWait WaitStepType = "wait"
+)
+
+// Valid indicates whether the value is a known member of the WaitStepType enum.
+func (e WaitStepType) Valid() bool {
+	switch e {
+	case WaitStepTypeWait:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WaitStepUnit.
+const (
+	WaitStepUnitDays    WaitStepUnit = "days"
+	WaitStepUnitHours   WaitStepUnit = "hours"
+	WaitStepUnitMinutes WaitStepUnit = "minutes"
+)
+
+// Valid indicates whether the value is a known member of the WaitStepUnit enum.
+func (e WaitStepUnit) Valid() bool {
+	switch e {
+	case WaitStepUnitDays:
+		return true
+	case WaitStepUnitHours:
+		return true
+	case WaitStepUnitMinutes:
 		return true
 	default:
 		return false
@@ -2530,6 +2776,115 @@ type ApprovedImport struct {
 	Id               string `json:"id"`
 }
 
+// Automation defines model for Automation.
+type Automation struct {
+	// ActivatedAt When it was first turned on; null until then.
+	ActivatedAt *time.Time `json:"activated_at"`
+	CreatedAt   time.Time  `json:"created_at"`
+
+	// Draft An automation's definition document: its trigger, whether a contact
+	// may go through it more than once, and its steps, at most 50
+	// counting those on if/else paths. Every setting is shown, with null
+	// for one not chosen yet; the draft's `problems` list those gaps.
+	Draft AutomationDefinition `json:"draft"`
+
+	// DraftVersion Counts the draft's changes; a rename doesn't count.
+	DraftVersion int    `json:"draft_version"`
+	Id           string `json:"id"`
+
+	// Live The published definition runs use; null until the automation is first turned on.
+	Live *AutomationDefinition `json:"live"`
+
+	// LiveVersion The live version's number; null until the automation is first turned on.
+	LiveVersion *int `json:"live_version"`
+
+	// Name Examples: Welcome series
+	Name string `json:"name"`
+
+	// PausedReason Why a paused automation is paused; null otherwise.
+	PausedReason *string `json:"paused_reason"`
+
+	// Problems The draft's gaps, the trigger's first, then each step's in path order. Empty when it's complete.
+	Problems []AutomationProblem `json:"problems"`
+
+	// Status `draft`: edited freely, nothing runs. `active`: runs start when the
+	// trigger fires. `paused`: no new runs, and runs in progress hold
+	// where they are.
+	Status    AutomationStatus `json:"status"`
+	UpdatedAt time.Time        `json:"updated_at"`
+}
+
+// AutomationCondition What an if/else checks, by `type`. There are no negated conditions:
+// the `no` path is the negation.
+type AutomationCondition struct {
+	union json.RawMessage
+}
+
+// AutomationDefinition An automation's definition document: its trigger, whether a contact
+// may go through it more than once, and its steps, at most 50
+// counting those on if/else paths. Every setting is shown, with null
+// for one not chosen yet; the draft's `problems` list those gaps.
+type AutomationDefinition struct {
+	// Reentry Whether a contact can go through it more than once, starting
+	// again once its earlier run has ended. Off by default.
+	Reentry bool             `json:"reentry"`
+	Steps   []AutomationStep `json:"steps"`
+
+	// Trigger Null until a trigger is chosen.
+	Trigger *AutomationTrigger `json:"trigger"`
+}
+
+// AutomationList defines model for AutomationList.
+type AutomationList struct {
+	Data       []Automation `json:"data"`
+	NextCursor *string      `json:"next_cursor"`
+}
+
+// AutomationProblem A gap in the draft to fill before it can be turned on.
+type AutomationProblem struct {
+	// Code `no_trigger`: no trigger yet. `missing_tag`, `missing_email`,
+	// `missing_wait`, `missing_condition`, `missing_field`,
+	// `missing_value`, `missing_step`: that setting isn't chosen yet.
+	// `step_not_before`: an `opened` or `clicked` condition names a
+	// step that isn't a send step earlier on the same path.
+	// `tracking_off`: it names a send step with tracking off.
+	Code AutomationProblemCode `json:"code"`
+
+	// Message What to fix, for a person.
+	Message string `json:"message"`
+
+	// StepId The step it's on; null for the trigger.
+	StepId *AutomationStepId `json:"step_id"`
+}
+
+// AutomationProblemCode `no_trigger`: no trigger yet. `missing_tag`, `missing_email`,
+// `missing_wait`, `missing_condition`, `missing_field`,
+// `missing_value`, `missing_step`: that setting isn't chosen yet.
+// `step_not_before`: an `opened` or `clicked` condition names a
+// step that isn't a send step earlier on the same path.
+// `tracking_off`: it names a send step with tracking off.
+type AutomationProblemCode string
+
+// AutomationStatus `draft`: edited freely, nothing runs. `active`: runs start when the
+// trigger fires. `paused`: no new runs, and runs in progress hold
+// where they are.
+type AutomationStatus string
+
+// AutomationStep One step, by `type`.
+type AutomationStep struct {
+	union json.RawMessage
+}
+
+// AutomationStepId A step's id, made by the server and never reused within the automation.
+//
+// Examples: st_8k2m4q
+type AutomationStepId = string
+
+// AutomationTrigger What starts a run, by `type`.
+type AutomationTrigger struct {
+	union json.RawMessage
+}
+
 // Block One block of a document, by `type` (DES-2).
 type Block struct {
 	union json.RawMessage
@@ -2556,6 +2911,30 @@ type BlockDocumentSchemaVersion int
 // when adding a block to get a new one (`b_` and ten letters and
 // digits). Unique within the document.
 type BlockId = string
+
+// BranchStep If/else: sends the contact down the `yes` or the `no` path by one
+// condition. It's always the last step of its path; each path goes on
+// with its own steps and ends on its own. If/else steps nest at most
+// 5 deep.
+type BranchStep struct {
+	// Condition What it checks; null until it's chosen.
+	Condition *AutomationCondition `json:"condition"`
+
+	// Id A step's id, made by the server and never reused within the automation.
+	//
+	// Examples: st_8k2m4q
+	Id AutomationStepId `json:"id"`
+
+	// No The steps for a contact that doesn't.
+	No   []AutomationStep `json:"no"`
+	Type BranchStepType   `json:"type"`
+
+	// Yes The steps for a contact that matches.
+	Yes []AutomationStep `json:"yes"`
+}
+
+// BranchStepType defines model for BranchStep.Type.
+type BranchStepType string
 
 // ButtonBlock defines model for ButtonBlock.
 type ButtonBlock struct {
@@ -3150,6 +3529,22 @@ type CreateApiKeyRequest struct {
 	Scope ApiKeyScope `json:"scope"`
 }
 
+// CreateAutomationRequest defines model for CreateAutomationRequest.
+type CreateAutomationRequest struct {
+	// Name Unique in the account, ignoring case; one line.
+	//
+	// Examples: Welcome series
+	Name string `json:"name"`
+
+	// Reentry Whether a contact can go through it more than once.
+	Reentry *bool `json:"reentry,omitempty"`
+
+	// Trigger The trigger, or null (or left out) to choose it later. A tag
+	// trigger's `tag_id` and a signup trigger's `form_id` may be left
+	// out.
+	Trigger *AutomationTrigger `json:"trigger,omitempty"`
+}
+
 // CreateCampaignRequest defines model for CreateCampaignRequest.
 type CreateCampaignRequest struct {
 	EmailId string `json:"email_id"`
@@ -3737,6 +4132,17 @@ type EmailSummary struct {
 	Version   int       `json:"version"`
 }
 
+// EngagementCondition The contact opened (`opened`) or clicked (`clicked`) the email of
+// an earlier send step on the same path. Only tracked opens and
+// clicks count, so that step needs tracking on.
+type EngagementCondition struct {
+	StepId *AutomationStepId       `json:"step_id"`
+	Type   EngagementConditionType `json:"type"`
+}
+
+// EngagementConditionType defines model for EngagementCondition.Type.
+type EngagementConditionType string
+
 // Error defines model for Error.
 type Error struct {
 	Error struct {
@@ -3760,6 +4166,28 @@ type Error struct {
 		Message string `json:"message"`
 	} `json:"error"`
 }
+
+// FieldCondition The contact field is set (`field_set`) or empty (`field_empty`) on the contact.
+type FieldCondition struct {
+	// FieldId The contact field's `id`.
+	FieldId *string            `json:"field_id"`
+	Type    FieldConditionType `json:"type"`
+}
+
+// FieldConditionType defines model for FieldCondition.Type.
+type FieldConditionType string
+
+// FieldEqualsCondition The contact field's value equals `value`, ignoring case and surrounding spaces.
+type FieldEqualsCondition struct {
+	FieldId *string                  `json:"field_id"`
+	Type    FieldEqualsConditionType `json:"type"`
+
+	// Value Kept trimmed; empty is no value yet.
+	Value *string `json:"value"`
+}
+
+// FieldEqualsConditionType defines model for FieldEqualsCondition.Type.
+type FieldEqualsConditionType string
 
 // FooterBlock The locked last block of every blocks email. Rendering adds the
 // account's postal address and the unsubscribe link; `text` is an
@@ -3873,6 +4301,15 @@ type GrantTesterRequest struct {
 	// Until When it stops sending; at most 366 days away. Left out, it's 30 days from now.
 	Until *time.Time `json:"until,omitempty"`
 }
+
+// HasTagCondition The contact has the tag.
+type HasTagCondition struct {
+	TagId *string             `json:"tag_id"`
+	Type  HasTagConditionType `json:"type"`
+}
+
+// HasTagConditionType defines model for HasTagCondition.Type.
+type HasTagConditionType string
 
 // HeadingBlock defines model for HeadingBlock.
 type HeadingBlock struct {
@@ -4769,6 +5206,10 @@ type MoveEmailBlockRequest struct {
 
 // Plan defines model for Plan.
 type Plan struct {
+	// AutomationLimit The most automations (`listAutomations`), in any state, this
+	// account's plan allows: 20 on every plan today.
+	AutomationLimit int `json:"automation_limit"`
+
 	// CancelAtPeriodEnd True when the plan was cancelled and ends at `current_period_end`.
 	CancelAtPeriodEnd bool `json:"cancel_at_period_end"`
 
@@ -5141,6 +5582,24 @@ type SegmentRef struct {
 	Name string `json:"name"`
 }
 
+// SendEmailStep Sends one of the account's emails to the contact.
+type SendEmailStep struct {
+	// EmailId The email; null until it's chosen.
+	EmailId *string `json:"email_id"`
+
+	// Id A step's id, made by the server and never reused within the automation.
+	//
+	// Examples: st_8k2m4q
+	Id AutomationStepId `json:"id"`
+
+	// Tracking Open and click tracking, on by default as for campaigns.
+	Tracking bool              `json:"tracking"`
+	Type     SendEmailStepType `json:"type"`
+}
+
+// SendEmailStepType defines model for SendEmailStep.Type.
+type SendEmailStepType string
+
 // SendLimit How many campaign recipients the account may send to in 24 hours.
 // New accounts start low and double each week of clean sending up to
 // the usual limit. A campaign whose spam complaints or hard bounces
@@ -5226,6 +5685,16 @@ type SignInRequest struct {
 	// Email Examples: pat@example.com
 	Email string `json:"email"`
 }
+
+// SignedUpTrigger A contact becomes subscribed through a signup form.
+type SignedUpTrigger struct {
+	// FormId Only signups through this form; null (or left out) for any form.
+	FormId *string             `json:"form_id"`
+	Type   SignedUpTriggerType `json:"type"`
+}
+
+// SignedUpTriggerType defines model for SignedUpTrigger.Type.
+type SignedUpTriggerType string
 
 // SignupRequest defines model for SignupRequest.
 type SignupRequest struct {
@@ -5398,6 +5867,31 @@ type TagRef struct {
 	Name string `json:"name"`
 }
 
+// TagStep Puts a tag on the contact (`add_tag`) or takes it off (`remove_tag`).
+type TagStep struct {
+	// Id A step's id, made by the server and never reused within the automation.
+	//
+	// Examples: st_8k2m4q
+	Id AutomationStepId `json:"id"`
+
+	// TagId The tag; null until it's chosen.
+	TagId *string     `json:"tag_id"`
+	Type  TagStepType `json:"type"`
+}
+
+// TagStepType defines model for TagStep.Type.
+type TagStepType string
+
+// TagTrigger A contact gains (`tag_added`) or loses (`tag_removed`) a tag.
+type TagTrigger struct {
+	// TagId The tag; null (or left out) until it's chosen, which shows as a `missing_tag` problem.
+	TagId *string        `json:"tag_id"`
+	Type  TagTriggerType `json:"type"`
+}
+
+// TagTriggerType defines model for TagTrigger.Type.
+type TagTriggerType string
+
 // TermsStatus Which version of mailgoose's terms the account accepted, and the
 // version in force now. Versions are dates, `YYYY-MM-DD`; what changed
 // in each is on the web app's `/policies/changes` page.
@@ -5561,6 +6055,15 @@ type UpdateAccountRequest struct {
 	TimeZone *string `json:"time_zone,omitempty"`
 }
 
+// UpdateAutomationRequest Give at least one field.
+type UpdateAutomationRequest struct {
+	Name    *string `json:"name,omitempty"`
+	Reentry *bool   `json:"reentry,omitempty"`
+
+	// Trigger The new trigger, or null to clear it.
+	Trigger *AutomationTrigger `json:"trigger,omitempty"`
+}
+
 // UpdateCampaignRequest defines model for UpdateCampaignRequest.
 type UpdateCampaignRequest struct {
 	EmailId *string `json:"email_id,omitempty"`
@@ -5655,6 +6158,25 @@ type User struct {
 	Id        string    `json:"id"`
 }
 
+// WaitStep Holds the run for 1 minute to 365 days.
+type WaitStep struct {
+	// Amount How many units; null until it's chosen.
+	Amount *int `json:"amount"`
+
+	// Id A step's id, made by the server and never reused within the automation.
+	//
+	// Examples: st_8k2m4q
+	Id   AutomationStepId `json:"id"`
+	Type WaitStepType     `json:"type"`
+	Unit WaitStepUnit     `json:"unit"`
+}
+
+// WaitStepType defines model for WaitStep.Type.
+type WaitStepType string
+
+// WaitStepUnit defines model for WaitStep.Unit.
+type WaitStepUnit string
+
 // Whoami defines model for Whoami.
 type Whoami struct {
 	Account    Account          `json:"account"`
@@ -5676,6 +6198,9 @@ type WhoamiAuthMethod string
 
 // AccountId defines model for AccountId.
 type AccountId = string
+
+// AutomationId defines model for AutomationId.
+type AutomationId = string
 
 // BundleId defines model for BundleId.
 type BundleId = string
@@ -5763,6 +6288,15 @@ type TagId = string
 
 // TestAddressId defines model for TestAddressId.
 type TestAddressId = string
+
+// AutomationActive defines model for AutomationActive.
+type AutomationActive = Error
+
+// AutomationConflict defines model for AutomationConflict.
+type AutomationConflict = Error
+
+// AutomationRefused defines model for AutomationRefused.
+type AutomationRefused = Error
 
 // BadRequest defines model for BadRequest.
 type BadRequest = Error
@@ -6007,6 +6541,18 @@ type ListApiKeysParams struct {
 
 	// Cursor The `next_cursor` of the previous page. Leave it out for the first page.
 	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// ListAutomationsParams defines parameters for ListAutomations.
+type ListAutomationsParams struct {
+	// Limit Items per page.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The `next_cursor` of the previous page. Leave it out for the first page.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Name Only the automation with this name, ignoring case.
+	Name *string `form:"name,omitempty" json:"name,omitempty"`
 }
 
 // ListCampaignsParams defines parameters for ListCampaigns.
@@ -6381,6 +6927,12 @@ type ApproveImportJSONRequestBody = AdminReasonRequest
 // CreateApiKeyJSONRequestBody defines body for CreateApiKey for application/json ContentType.
 type CreateApiKeyJSONRequestBody = CreateApiKeyRequest
 
+// CreateAutomationJSONRequestBody defines body for CreateAutomation for application/json ContentType.
+type CreateAutomationJSONRequestBody = CreateAutomationRequest
+
+// UpdateAutomationJSONRequestBody defines body for UpdateAutomation for application/json ContentType.
+type UpdateAutomationJSONRequestBody = UpdateAutomationRequest
+
 // CreateCampaignJSONRequestBody defines body for CreateCampaign for application/json ContentType.
 type CreateCampaignJSONRequestBody = CreateCampaignRequest
 
@@ -6515,6 +7067,381 @@ type AddTestAddressJSONRequestBody = AddTestAddressRequest
 
 // ConfirmTestAddressJSONRequestBody defines body for ConfirmTestAddress for application/json ContentType.
 type ConfirmTestAddressJSONRequestBody = ConfirmTestAddressRequest
+
+// AsHasTagCondition returns the union data inside the AutomationCondition as a HasTagCondition
+func (t AutomationCondition) AsHasTagCondition() (HasTagCondition, error) {
+	var body HasTagCondition
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromHasTagCondition overwrites any union data inside the AutomationCondition as the provided HasTagCondition
+func (t *AutomationCondition) FromHasTagCondition(v HasTagCondition) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeHasTagCondition performs a merge with any union data inside the AutomationCondition, using the provided HasTagCondition
+func (t *AutomationCondition) MergeHasTagCondition(v HasTagCondition) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsFieldCondition returns the union data inside the AutomationCondition as a FieldCondition
+func (t AutomationCondition) AsFieldCondition() (FieldCondition, error) {
+	var body FieldCondition
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromFieldCondition overwrites any union data inside the AutomationCondition as the provided FieldCondition
+func (t *AutomationCondition) FromFieldCondition(v FieldCondition) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeFieldCondition performs a merge with any union data inside the AutomationCondition, using the provided FieldCondition
+func (t *AutomationCondition) MergeFieldCondition(v FieldCondition) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsFieldEqualsCondition returns the union data inside the AutomationCondition as a FieldEqualsCondition
+func (t AutomationCondition) AsFieldEqualsCondition() (FieldEqualsCondition, error) {
+	var body FieldEqualsCondition
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromFieldEqualsCondition overwrites any union data inside the AutomationCondition as the provided FieldEqualsCondition
+func (t *AutomationCondition) FromFieldEqualsCondition(v FieldEqualsCondition) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeFieldEqualsCondition performs a merge with any union data inside the AutomationCondition, using the provided FieldEqualsCondition
+func (t *AutomationCondition) MergeFieldEqualsCondition(v FieldEqualsCondition) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsEngagementCondition returns the union data inside the AutomationCondition as a EngagementCondition
+func (t AutomationCondition) AsEngagementCondition() (EngagementCondition, error) {
+	var body EngagementCondition
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromEngagementCondition overwrites any union data inside the AutomationCondition as the provided EngagementCondition
+func (t *AutomationCondition) FromEngagementCondition(v EngagementCondition) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeEngagementCondition performs a merge with any union data inside the AutomationCondition, using the provided EngagementCondition
+func (t *AutomationCondition) MergeEngagementCondition(v EngagementCondition) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t AutomationCondition) Discriminator() (string, error) {
+	var discriminator struct {
+		Discriminator string `json:"type"`
+	}
+	err := json.Unmarshal(t.union, &discriminator)
+	return discriminator.Discriminator, err
+}
+
+func (t AutomationCondition) ValueByDiscriminator() (interface{}, error) {
+	discriminator, err := t.Discriminator()
+	if err != nil {
+		return nil, err
+	}
+	switch discriminator {
+	case "clicked":
+		return t.AsEngagementCondition()
+	case "field_empty":
+		return t.AsFieldCondition()
+	case "field_equals":
+		return t.AsFieldEqualsCondition()
+	case "field_set":
+		return t.AsFieldCondition()
+	case "has_tag":
+		return t.AsHasTagCondition()
+	case "opened":
+		return t.AsEngagementCondition()
+	default:
+		return nil, errors.New("unknown discriminator value: " + discriminator)
+	}
+}
+
+func (t AutomationCondition) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *AutomationCondition) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsSendEmailStep returns the union data inside the AutomationStep as a SendEmailStep
+func (t AutomationStep) AsSendEmailStep() (SendEmailStep, error) {
+	var body SendEmailStep
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromSendEmailStep overwrites any union data inside the AutomationStep as the provided SendEmailStep
+func (t *AutomationStep) FromSendEmailStep(v SendEmailStep) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeSendEmailStep performs a merge with any union data inside the AutomationStep, using the provided SendEmailStep
+func (t *AutomationStep) MergeSendEmailStep(v SendEmailStep) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsWaitStep returns the union data inside the AutomationStep as a WaitStep
+func (t AutomationStep) AsWaitStep() (WaitStep, error) {
+	var body WaitStep
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromWaitStep overwrites any union data inside the AutomationStep as the provided WaitStep
+func (t *AutomationStep) FromWaitStep(v WaitStep) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeWaitStep performs a merge with any union data inside the AutomationStep, using the provided WaitStep
+func (t *AutomationStep) MergeWaitStep(v WaitStep) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsTagStep returns the union data inside the AutomationStep as a TagStep
+func (t AutomationStep) AsTagStep() (TagStep, error) {
+	var body TagStep
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromTagStep overwrites any union data inside the AutomationStep as the provided TagStep
+func (t *AutomationStep) FromTagStep(v TagStep) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeTagStep performs a merge with any union data inside the AutomationStep, using the provided TagStep
+func (t *AutomationStep) MergeTagStep(v TagStep) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsBranchStep returns the union data inside the AutomationStep as a BranchStep
+func (t AutomationStep) AsBranchStep() (BranchStep, error) {
+	var body BranchStep
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromBranchStep overwrites any union data inside the AutomationStep as the provided BranchStep
+func (t *AutomationStep) FromBranchStep(v BranchStep) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeBranchStep performs a merge with any union data inside the AutomationStep, using the provided BranchStep
+func (t *AutomationStep) MergeBranchStep(v BranchStep) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t AutomationStep) Discriminator() (string, error) {
+	var discriminator struct {
+		Discriminator string `json:"type"`
+	}
+	err := json.Unmarshal(t.union, &discriminator)
+	return discriminator.Discriminator, err
+}
+
+func (t AutomationStep) ValueByDiscriminator() (interface{}, error) {
+	discriminator, err := t.Discriminator()
+	if err != nil {
+		return nil, err
+	}
+	switch discriminator {
+	case "add_tag":
+		return t.AsTagStep()
+	case "branch":
+		return t.AsBranchStep()
+	case "remove_tag":
+		return t.AsTagStep()
+	case "send_email":
+		return t.AsSendEmailStep()
+	case "wait":
+		return t.AsWaitStep()
+	default:
+		return nil, errors.New("unknown discriminator value: " + discriminator)
+	}
+}
+
+func (t AutomationStep) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *AutomationStep) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsSignedUpTrigger returns the union data inside the AutomationTrigger as a SignedUpTrigger
+func (t AutomationTrigger) AsSignedUpTrigger() (SignedUpTrigger, error) {
+	var body SignedUpTrigger
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromSignedUpTrigger overwrites any union data inside the AutomationTrigger as the provided SignedUpTrigger
+func (t *AutomationTrigger) FromSignedUpTrigger(v SignedUpTrigger) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeSignedUpTrigger performs a merge with any union data inside the AutomationTrigger, using the provided SignedUpTrigger
+func (t *AutomationTrigger) MergeSignedUpTrigger(v SignedUpTrigger) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsTagTrigger returns the union data inside the AutomationTrigger as a TagTrigger
+func (t AutomationTrigger) AsTagTrigger() (TagTrigger, error) {
+	var body TagTrigger
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromTagTrigger overwrites any union data inside the AutomationTrigger as the provided TagTrigger
+func (t *AutomationTrigger) FromTagTrigger(v TagTrigger) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeTagTrigger performs a merge with any union data inside the AutomationTrigger, using the provided TagTrigger
+func (t *AutomationTrigger) MergeTagTrigger(v TagTrigger) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t AutomationTrigger) Discriminator() (string, error) {
+	var discriminator struct {
+		Discriminator string `json:"type"`
+	}
+	err := json.Unmarshal(t.union, &discriminator)
+	return discriminator.Discriminator, err
+}
+
+func (t AutomationTrigger) ValueByDiscriminator() (interface{}, error) {
+	discriminator, err := t.Discriminator()
+	if err != nil {
+		return nil, err
+	}
+	switch discriminator {
+	case "signed_up":
+		return t.AsSignedUpTrigger()
+	case "tag_added":
+		return t.AsTagTrigger()
+	case "tag_removed":
+		return t.AsTagTrigger()
+	default:
+		return nil, errors.New("unknown discriminator value: " + discriminator)
+	}
+}
+
+func (t AutomationTrigger) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *AutomationTrigger) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
 
 // AsHeadingBlock returns the union data inside the Block as a HeadingBlock
 func (t Block) AsHeadingBlock() (HeadingBlock, error) {
@@ -7301,6 +8228,21 @@ type ServerInterface interface {
 	// RevokeApiKey Revoke an API key
 	// (DELETE /v1/api-keys/{key_id})
 	RevokeApiKey(w http.ResponseWriter, r *http.Request, keyId string)
+	// ListAutomations List automations
+	// (GET /v1/automations)
+	ListAutomations(w http.ResponseWriter, r *http.Request, params ListAutomationsParams)
+	// CreateAutomation Create an automation
+	// (POST /v1/automations)
+	CreateAutomation(w http.ResponseWriter, r *http.Request)
+	// DeleteAutomation Delete an automation
+	// (DELETE /v1/automations/{automation_id})
+	DeleteAutomation(w http.ResponseWriter, r *http.Request, automationId AutomationId)
+	// GetAutomation Get an automation
+	// (GET /v1/automations/{automation_id})
+	GetAutomation(w http.ResponseWriter, r *http.Request, automationId AutomationId)
+	// UpdateAutomation Update an automation
+	// (PATCH /v1/automations/{automation_id})
+	UpdateAutomation(w http.ResponseWriter, r *http.Request, automationId AutomationId)
 	// ListCampaigns List campaigns
 	// (GET /v1/campaigns)
 	ListCampaigns(w http.ResponseWriter, r *http.Request, params ListCampaignsParams)
@@ -8429,6 +9371,157 @@ func (siw *ServerInterfaceWrapper) RevokeApiKey(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RevokeApiKey(w, r, keyId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListAutomations operation middleware
+func (siw *ServerInterfaceWrapper) ListAutomations(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListAutomationsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "name" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "name", r.URL.Query(), &params.Name, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "name"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAutomations(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateAutomation operation middleware
+func (siw *ServerInterfaceWrapper) CreateAutomation(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateAutomation(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteAutomation operation middleware
+func (siw *ServerInterfaceWrapper) DeleteAutomation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "automation_id" -------------
+	var automationId AutomationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "automation_id", r.PathValue("automation_id"), &automationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "automation_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteAutomation(w, r, automationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetAutomation operation middleware
+func (siw *ServerInterfaceWrapper) GetAutomation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "automation_id" -------------
+	var automationId AutomationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "automation_id", r.PathValue("automation_id"), &automationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "automation_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAutomation(w, r, automationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateAutomation operation middleware
+func (siw *ServerInterfaceWrapper) UpdateAutomation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "automation_id" -------------
+	var automationId AutomationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "automation_id", r.PathValue("automation_id"), &automationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "automation_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateAutomation(w, r, automationId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -12052,6 +13145,11 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/campaigns/{campaign_id}/report/recipients", wrapper.ListCampaignReportRecipients)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/campaigns/{campaign_id}/report/recipients/export", wrapper.ExportCampaignReportRecipients)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/campaigns/{campaign_id}/reschedule", wrapper.RescheduleCampaign)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/automations", wrapper.ListAutomations)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/automations", wrapper.CreateAutomation)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/v1/automations/{automation_id}", wrapper.DeleteAutomation)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/automations/{automation_id}", wrapper.GetAutomation)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/v1/automations/{automation_id}", wrapper.UpdateAutomation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/emails", wrapper.ListEmails)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/emails", wrapper.CreateEmail)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/v1/emails/{email_id}", wrapper.DeleteEmail)

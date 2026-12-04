@@ -11,6 +11,7 @@ import (
 
 	"github.com/gremlin-technologies/mailgoose/internal/admin"
 	"github.com/gremlin-technologies/mailgoose/internal/auth"
+	"github.com/gremlin-technologies/mailgoose/internal/automations"
 	"github.com/gremlin-technologies/mailgoose/internal/billing"
 	"github.com/gremlin-technologies/mailgoose/internal/campaigns"
 	"github.com/gremlin-technologies/mailgoose/internal/contacts"
@@ -89,6 +90,7 @@ func authServerTB(t testing.TB) *Server {
 	s.Tracking = &tracking.Service{DB: db, Unsubscribe: s.Unsubscribe}
 	s.Reports = &reports.Service{DB: db}
 	s.Segments = &segments.Service{DB: db, Contacts: s.Contacts}
+	s.Automations = &automations.Service{DB: db}
 	s.Images = &images.Service{DB: db, Store: &images.Memory{}, BaseURL: testImagesURL}
 	s.Mailchimp = &mailchimp.Store{DB: db}
 	s.MailchimpConnections = &mailchimp.Connections{DB: db}

@@ -2157,6 +2157,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/automations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List automations
+         * @description The account's automations by name, each with its draft, its live
+         *     version (null until it's first turned on) and the draft's
+         *     `problems`. An account has at most `automation_limit` of them
+         *     (`getPlan`), in any state.
+         */
+        get: operations["listAutomations"];
+        put?: never;
+        /**
+         * Create an automation
+         * @description Makes a draft automation with a name, optionally its trigger and
+         *     reentry setting, and no steps yet. Nothing runs until it's turned
+         *     on. A draft may be incomplete: a missing trigger, or a tag trigger
+         *     with no tag yet, shows in `problems`. The trigger's tag or form must
+         *     be one of the account's (422 `unknown_tag`, `unknown_form`); a
+         *     malformed trigger is a 422 `invalid_definition` naming the place in
+         *     `details.path`. An account has at most 20 automations, in any
+         *     state; one more is a 409 `automation_limit`.
+         */
+        post: operations["createAutomation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/automations/{automation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an automation
+         * @description The automation's draft, its live version (null until it's first
+         *     turned on) and the draft's `problems`: each gap to fill before it
+         *     can be turned on, on its step (`step_id`, null for the trigger).
+         */
+        get: operations["getAutomation"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete an automation
+         * @description Deletes a draft or paused automation and its published versions,
+         *     which can't be undone. An active one is a 409 `automation_active`:
+         *     pause it first.
+         */
+        delete: operations["deleteAutomation"];
+        options?: never;
+        head?: never;
+        /**
+         * Update an automation
+         * @description Renames the automation, or sets its draft's trigger (null clears
+         *     it) or `reentry`. A change to the trigger or `reentry` counts a new
+         *     `draft_version`; a rename doesn't. On an active or paused automation
+         *     the change is to its draft, which reaches runs only once it's
+         *     published. The trigger follows the same rules as on
+         *     `createAutomation`.
+         */
+        patch: operations["updateAutomation"];
+        trace?: never;
+    };
     "/v1/emails": {
         parameters: {
             query?: never;
@@ -3331,6 +3402,259 @@ export interface components {
             next_cursor: string | null;
             /** @description How many contacts the segment has now, on every page. */
             count: number;
+        };
+        /**
+         * @description `draft`: edited freely, nothing runs. `active`: runs start when the
+         *     trigger fires. `paused`: no new runs, and runs in progress hold
+         *     where they are.
+         * @enum {string}
+         */
+        AutomationStatus: "draft" | "active" | "paused";
+        /**
+         * @description A step's id, made by the server and never reused within the automation.
+         * @example st_8k2m4q
+         */
+        AutomationStepId: string;
+        /** @description A contact becomes subscribed through a signup form. */
+        SignedUpTrigger: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "signed_up";
+            /**
+             * Format: uuid
+             * @description Only signups through this form; null (or left out) for any form.
+             */
+            form_id: string | null;
+        };
+        /** @description A contact gains (`tag_added`) or loses (`tag_removed`) a tag. */
+        TagTrigger: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "tag_added" | "tag_removed";
+            /**
+             * Format: uuid
+             * @description The tag; null (or left out) until it's chosen, which shows as a `missing_tag` problem.
+             */
+            tag_id: string | null;
+        };
+        /** @description What starts a run, by `type`. */
+        AutomationTrigger: components["schemas"]["SignedUpTrigger"] | components["schemas"]["TagTrigger"];
+        /** @description Sends one of the account's emails to the contact. */
+        SendEmailStep: {
+            id: components["schemas"]["AutomationStepId"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "send_email";
+            /**
+             * Format: uuid
+             * @description The email; null until it's chosen.
+             */
+            email_id: string | null;
+            /**
+             * @description Open and click tracking, on by default as for campaigns.
+             * @default true
+             */
+            tracking: boolean;
+        };
+        /** @description Holds the run for 1 minute to 365 days. */
+        WaitStep: {
+            id: components["schemas"]["AutomationStepId"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "wait";
+            /** @description How many units; null until it's chosen. */
+            amount: number | null;
+            /**
+             * @default days
+             * @enum {string}
+             */
+            unit: "minutes" | "hours" | "days";
+        };
+        /** @description Puts a tag on the contact (`add_tag`) or takes it off (`remove_tag`). */
+        TagStep: {
+            id: components["schemas"]["AutomationStepId"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "add_tag" | "remove_tag";
+            /**
+             * Format: uuid
+             * @description The tag; null until it's chosen.
+             */
+            tag_id: string | null;
+        };
+        /**
+         * @description If/else: sends the contact down the `yes` or the `no` path by one
+         *     condition. It's always the last step of its path; each path goes on
+         *     with its own steps and ends on its own. If/else steps nest at most
+         *     5 deep.
+         */
+        BranchStep: {
+            id: components["schemas"]["AutomationStepId"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "branch";
+            /** @description What it checks; null until it's chosen. */
+            condition: components["schemas"]["AutomationCondition"] | null;
+            /** @description The steps for a contact that matches. */
+            yes: components["schemas"]["AutomationStep"][];
+            /** @description The steps for a contact that doesn't. */
+            no: components["schemas"]["AutomationStep"][];
+        };
+        /** @description One step, by `type`. */
+        AutomationStep: components["schemas"]["SendEmailStep"] | components["schemas"]["WaitStep"] | components["schemas"]["TagStep"] | components["schemas"]["BranchStep"];
+        /** @description The contact has the tag. */
+        HasTagCondition: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "has_tag";
+            /** Format: uuid */
+            tag_id: string | null;
+        };
+        /** @description The contact field is set (`field_set`) or empty (`field_empty`) on the contact. */
+        FieldCondition: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "field_set" | "field_empty";
+            /**
+             * Format: uuid
+             * @description The contact field's `id`.
+             */
+            field_id: string | null;
+        };
+        /** @description The contact field's value equals `value`, ignoring case and surrounding spaces. */
+        FieldEqualsCondition: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "field_equals";
+            /** Format: uuid */
+            field_id: string | null;
+            /** @description Kept trimmed; empty is no value yet. */
+            value: string | null;
+        };
+        /**
+         * @description The contact opened (`opened`) or clicked (`clicked`) the email of
+         *     an earlier send step on the same path. Only tracked opens and
+         *     clicks count, so that step needs tracking on.
+         */
+        EngagementCondition: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "opened" | "clicked";
+            step_id: components["schemas"]["AutomationStepId"] | null;
+        };
+        /**
+         * @description What an if/else checks, by `type`. There are no negated conditions:
+         *     the `no` path is the negation.
+         */
+        AutomationCondition: components["schemas"]["HasTagCondition"] | components["schemas"]["FieldCondition"] | components["schemas"]["FieldEqualsCondition"] | components["schemas"]["EngagementCondition"];
+        /**
+         * @description An automation's definition document: its trigger, whether a contact
+         *     may go through it more than once, and its steps, at most 50
+         *     counting those on if/else paths. Every setting is shown, with null
+         *     for one not chosen yet; the draft's `problems` list those gaps.
+         */
+        AutomationDefinition: {
+            /** @description Null until a trigger is chosen. */
+            trigger: components["schemas"]["AutomationTrigger"] | null;
+            /**
+             * @description Whether a contact can go through it more than once, starting
+             *     again once its earlier run has ended. Off by default.
+             */
+            reentry: boolean;
+            steps: components["schemas"]["AutomationStep"][];
+        };
+        /** @description A gap in the draft to fill before it can be turned on. */
+        AutomationProblem: {
+            /** @description The step it's on; null for the trigger. */
+            step_id: components["schemas"]["AutomationStepId"] | null;
+            /**
+             * @description `no_trigger`: no trigger yet. `missing_tag`, `missing_email`,
+             *     `missing_wait`, `missing_condition`, `missing_field`,
+             *     `missing_value`, `missing_step`: that setting isn't chosen yet.
+             *     `step_not_before`: an `opened` or `clicked` condition names a
+             *     step that isn't a send step earlier on the same path.
+             *     `tracking_off`: it names a send step with tracking off.
+             * @enum {string}
+             */
+            code: "no_trigger" | "missing_tag" | "missing_email" | "missing_wait" | "missing_condition" | "missing_field" | "missing_value" | "missing_step" | "step_not_before" | "tracking_off";
+            /** @description What to fix, for a person. */
+            message: string;
+        };
+        Automation: {
+            /** Format: uuid */
+            id: string;
+            /** @example Welcome series */
+            name: string;
+            status: components["schemas"]["AutomationStatus"];
+            /** @description Why a paused automation is paused; null otherwise. */
+            paused_reason: string | null;
+            draft: components["schemas"]["AutomationDefinition"];
+            /** @description Counts the draft's changes; a rename doesn't count. */
+            draft_version: number;
+            /** @description The published definition runs use; null until the automation is first turned on. */
+            live: components["schemas"]["AutomationDefinition"] | null;
+            /** @description The live version's number; null until the automation is first turned on. */
+            live_version: number | null;
+            /** @description The draft's gaps, the trigger's first, then each step's in path order. Empty when it's complete. */
+            problems: components["schemas"]["AutomationProblem"][];
+            /**
+             * Format: date-time
+             * @description When it was first turned on; null until then.
+             */
+            activated_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        AutomationList: {
+            data: components["schemas"]["Automation"][];
+            next_cursor: string | null;
+        };
+        CreateAutomationRequest: {
+            /**
+             * @description Unique in the account, ignoring case; one line.
+             * @example Welcome series
+             */
+            name: string;
+            /**
+             * @description The trigger, or null (or left out) to choose it later. A tag
+             *     trigger's `tag_id` and a signup trigger's `form_id` may be left
+             *     out.
+             */
+            trigger?: components["schemas"]["AutomationTrigger"] | null;
+            /**
+             * @description Whether a contact can go through it more than once.
+             * @default false
+             */
+            reentry: boolean;
+        };
+        /** @description Give at least one field. */
+        UpdateAutomationRequest: {
+            name?: string;
+            /** @description The new trigger, or null to clear it. */
+            trigger?: components["schemas"]["AutomationTrigger"] | null;
+            reentry?: boolean;
         };
         /**
          * @description The column each field comes from: its header, or its position as
@@ -4844,6 +5168,11 @@ export interface components {
              *     allows: 20 on every plan today.
              */
             contact_field_limit: number;
+            /**
+             * @description The most automations (`listAutomations`), in any state, this
+             *     account's plan allows: 20 on every plan today.
+             */
+            automation_limit: number;
         };
         CreditCheckoutRequest: {
             /** @description The pack's name, such as `10k`; case doesn't matter. */
@@ -6604,6 +6933,48 @@ export interface components {
             };
         };
         /**
+         * @description `automation_exists`: the account already has an automation with
+         *     that name, ignoring case. `automation_limit`: the account has as
+         *     many automations as its plan allows; `details.limit` is the limit
+         *     and `details.count` the automations now.
+         */
+        AutomationConflict: {
+            headers: {
+                "X-Request-Id": components["headers"]["X-Request-Id"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description `automation_active`: the automation is on; pause it before deleting it. */
+        AutomationActive: {
+            headers: {
+                "X-Request-Id": components["headers"]["X-Request-Id"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /**
+         * @description The automation can't be saved: `invalid_automation_name`,
+         *     `invalid_definition` (the document or trigger is malformed;
+         *     `message` names the place, such as `trigger.tag_id`, and
+         *     `details.path` holds it), or a trigger naming a tag or form that
+         *     isn't one of the account's: `unknown_tag` or `unknown_form`, with
+         *     `details.field` and `details.id`.
+         */
+        AutomationRefused: {
+            headers: {
+                "X-Request-Id": components["headers"]["X-Request-Id"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /**
          * @description `contact_limit`: a free account, or a tester account (MG-86) on any
          *     plan, holds at most 1,000 counted contacts (unconfirmed and
          *     subscribed), and a tester account 500. `details.limit` is the limit
@@ -7407,6 +7778,8 @@ export interface components {
         FieldId: string;
         /** @description The segment's `id`. */
         SegmentId: string;
+        /** @description The automation's `id`. */
+        AutomationId: string;
         /** @description The account's `id`. */
         AccountId: string;
         /** @description The test address's `id`. */
@@ -10769,6 +11142,162 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["CampaignConflict"];
             422: components["responses"]["InvalidCampaign"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listAutomations: {
+        parameters: {
+            query?: {
+                /** @description Items per page. */
+                limit?: components["parameters"]["Limit"];
+                /** @description The `next_cursor` of the previous page. Leave it out for the first page. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Only the automation with this name, ignoring case. */
+                name?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of automations. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    createAutomation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAutomationRequest"];
+            };
+        };
+        responses: {
+            /** @description The new automation. */
+            201: {
+                headers: {
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Automation"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CrossOrigin"];
+            409: components["responses"]["AutomationConflict"];
+            422: components["responses"]["AutomationRefused"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getAutomation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The automation's `id`. */
+                automation_id: components["parameters"]["AutomationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The automation. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Automation"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    deleteAutomation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The automation's `id`. */
+                automation_id: components["parameters"]["AutomationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CrossOrigin"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["AutomationActive"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    updateAutomation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The automation's `id`. */
+                automation_id: components["parameters"]["AutomationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateAutomationRequest"];
+            };
+        };
+        responses: {
+            /** @description The automation as it now is. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Automation"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CrossOrigin"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["AutomationConflict"];
+            422: components["responses"]["AutomationRefused"];
             429: components["responses"]["TooManyRequests"];
             503: components["responses"]["ServiceUnavailable"];
         };
