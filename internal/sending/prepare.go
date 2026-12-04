@@ -174,12 +174,24 @@ func (s *Service) Prepare(ctx context.Context, accountID, campaignID string) (*P
 	if err != nil {
 		return nil, err
 	}
+	p, err := s.prepareEmail(ctx, accountID, e)
+	if p != nil {
+		p.Campaign = c
+	}
+	return p, err
+}
+
+// prepareEmail is Prepare's work on the email: it works out the From,
+// checks it may be used, and compiles the email, or returns a
+// *NotReadyError with every problem found. The Prepared it returns has no
+// Campaign; an automation's backing campaign (MG-138) is made from it.
+func (s *Service) prepareEmail(ctx context.Context, accountID string, e *emails.Email) (*Prepared, error) {
 	st, err := s.Settings.AccountSettings(ctx, accountID)
 	if err != nil {
 		return nil, err
 	}
 
-	p := &Prepared{Campaign: c, Email: e}
+	p := &Prepared{Email: e}
 	var problems []Problem
 	doc := e.Document
 

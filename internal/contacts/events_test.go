@@ -3,6 +3,7 @@ package contacts
 import (
 	"context"
 	"fmt"
+	"sort"
 	"testing"
 	"time"
 
@@ -89,6 +90,14 @@ func (h *harness) takeEvents(t *testing.T) []event {
 func (h *harness) wantEvents(t *testing.T, what string, want ...event) {
 	t.Helper()
 	got := h.takeEvents(t)
+	// A bulk change records its events in contact_id (uuid) order, which is
+	// random from run to run, so compare them by email. The sort is stable,
+	// so one contact's events keep the order they were recorded in.
+	byEmail := func(es []event) {
+		sort.SliceStable(es, func(i, j int) bool { return es[i].Email < es[j].Email })
+	}
+	byEmail(got)
+	byEmail(want)
 	if len(got) != len(want) {
 		t.Errorf("%s: events %+v, want %+v", what, got, want)
 		return

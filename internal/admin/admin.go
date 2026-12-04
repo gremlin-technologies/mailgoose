@@ -454,7 +454,7 @@ func (s *Service) GetAccount(ctx context.Context, id string) (*Account, error) {
 
 	rows, err = s.DB.Query(ctx, `
 		SELECT id, name, status, send_at, coalesce(recipient_total, 0) FROM campaigns
-		WHERE account_id = $1 AND status IN ('scheduled', 'sending', 'paused') ORDER BY created_at`, id)
+		WHERE account_id = $1 AND kind = 'campaign' AND status IN ('scheduled', 'sending', 'paused') ORDER BY created_at`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -466,7 +466,7 @@ func (s *Service) GetAccount(ctx context.Context, id string) (*Account, error) {
 		return nil, err
 	}
 	for i := range a.LiveCampaigns {
-		if a.LiveCampaigns[i].Rates, err = sending.CampaignRates(ctx, s.DB, a.LiveCampaigns[i].ID); err != nil {
+		if a.LiveCampaigns[i].Rates, err = sending.CampaignRates(ctx, s.DB, a.LiveCampaigns[i].ID, s.now()); err != nil {
 			return nil, err
 		}
 	}

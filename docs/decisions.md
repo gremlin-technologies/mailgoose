@@ -4,6 +4,70 @@ Newest first. Each entry says who decided and whether it's confirmed. Anything
 marked **recommended** is a proposal the owner hasn't confirmed yet; treat it as
 the default until the owner does, but don't build anything hard to undo on it.
 
+## 2026-12-04: CI test limit raised to 40 minutes (MG-156, part 1; owner approved)
+
+The Build and test job's `go test` ran into its 20-minute limit on main
+(fa2474a, 19d55fa) and on PR #336: the `internal/api` package alone takes
+about 9.5 to 14 minutes under `-race` on a hosted runner, and more than 20 on
+slow ones. Nothing hung. The limit is now `-timeout 40m`, with
+`timeout-minutes: 45` on the job, shipped inside the MG-138 PR on the owner's
+word ("Add it to MG-138"; the reviewer merges it, owner approved). Speeding up
+`internal/api`'s tests is MG-156's second part, still queued.
+
+Also fixed in the same PR: `TestTagEventsOnlyForAMatchingActiveAutomation`
+(MG-137) compared a bulk change's events in a fixed order, but they're
+recorded in contact uuid order, so it failed at random; the test now compares
+them by email.
+
+## 2026-12-04: Backing campaigns, as built (MG-138; reversible defaults)
+
+MG-138 sends automation copies through the campaign send pipeline: each send
+step gets a backing campaign (`campaigns.kind = 'automation'`), a copy for a
+run is a `campaign_recipients` row with its `run_id`, and
+`automation_send_steps` links a step to its campaign.
+`sending.BackingCampaign` makes or refreshes one from the step's email, and
+`sending.QueueCopy` queues a copy for a run, debiting one credit and waking
+the campaign's queue row. Where the ticket and `docs/automations.md` left a
+choice, this is what was built:
+
+- **`run_id` is a plain `bigint` with no foreign key yet.** The runner
+  (MG-140) adds `automation_runs` (its id a `bigserial`) and the foreign
+  key. The run's unique index on `(campaign_id, run_id)` isn't partial:
+  run_id is null on every campaign row and nulls never clash, so it binds
+  only automation rows and keeps an index leading with `campaign_id`.
+- **A backing campaign is invisible to the campaign endpoints.** `GET`,
+  `PATCH`, `DELETE`, launch, test send, schedule, cancel and stop on its id
+  answer 404 `not_found`, as for a campaign that doesn't exist, and lists
+  and counts leave it out. The reports endpoints still read it by id, as
+  MG-142 will. `admin campaigns` (live campaigns) leaves it out too. Other
+  option: a 404 with its own code naming the automation.
+- **A suspension holds backing campaigns' copies, it doesn't cancel them**
+  (`accountHalted` holds them as for a pause); what a suspension does to
+  the automations themselves is MG-139/140's.
+- **`waited_too_long` applies whatever held the copy**, including a paused
+  backing campaign or a held account: a copy queued over 7 days ago is
+  skipped with its credit back.
+- **A backing campaign with nothing queued parks its `send_queue` row an
+  hour ahead**; queuing a copy brings it back to now.
+- **A new backing campaign is `sending`**, launched when made; pausing and
+  resuming it are the caller's (MG-139).
+- **Tester accounts' copies use tester credits.** With none left, the copy
+  isn't queued and the answer is `tester_limit`; an ended tester's copies
+  are queued and held, as campaign copies are.
+- **A backing campaign throttles or pauses again only on new copies.**
+  Its check looks at the last 30 days of copies (500 minimum), and after it
+  has throttled or paused the account it counts only copies sent since, so
+  the same copies never act twice. Other option: once per backing campaign
+  for ever, as a campaign's "throttles once".
+- **Backing campaigns don't count toward slicing's 3 launched campaigns.**
+  Throughput and deliverability are account and platform totals, not by
+  campaign, so automation copies count there.
+- **`sending.EndBackingCampaigns`** skips an automation's queued copies,
+  with credits back, and cancels its backing campaigns, for MG-139 to call
+  before deleting an automation.
+- **Open:** the hourly pruner (`reports.Prune`) never archives the events
+  of a campaign still `sending` or `paused`, so a backing campaign's events
+  are kept until it ends. MG-142 (automation reports) decides how long.
 ## 2026-12-04: A hosted page for each signup form (owner decision; details are reversible defaults)
 
 The owner, on the form builder's open questions: "Add the hosted page".

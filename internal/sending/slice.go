@@ -97,7 +97,7 @@ func (s *Service) sliceLaunch(ctx context.Context, tx pgx.Tx, accountID, campaig
 	var launched int
 	if err := tx.QueryRow(ctx, `
 		SELECT coalesce(a.activated_at, a.created_at),
-			(SELECT count(*) FROM campaigns c WHERE c.account_id = a.id AND c.launched_at IS NOT NULL AND c.id <> $2)
+			(SELECT count(*) FROM campaigns c WHERE c.account_id = a.id AND c.kind = 'campaign' AND c.launched_at IS NOT NULL AND c.id <> $2)
 		FROM accounts a WHERE a.id = $1`, accountID, campaignID).Scan(&since, &launched); err != nil {
 		return 0, err
 	}
@@ -171,13 +171,13 @@ func (p *Pipeline) releaseSlice(ctx context.Context, tx pgx.Tx, rowID int64, acc
 	}
 	switch {
 	case paused || r.overPause():
-		h, err := autoPause(ctx, tx, campaignID, r, now, pauseReason)
+		h, err := autoPause(ctx, tx, campaignID, r, now, campaignMarks{}, pauseReason)
 		if err != nil {
 			return false, Health{}, err
 		}
 		return false, h, p.stopSlice(ctx, tx, rowID, accountID, campaignID, r, now)
 	case state == SliceHold && r.overWarning(p.Warning):
-		h, err := throttle(ctx, tx, campaignID, r, now, p.Warning)
+		h, err := throttle(ctx, tx, campaignID, r, now, campaignMarks{}, p.Warning)
 		if err != nil {
 			return false, Health{}, err
 		}

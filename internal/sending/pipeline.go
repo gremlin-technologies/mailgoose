@@ -30,7 +30,9 @@ import (
 // scheduled campaigns, puts the recipients in batches on the send queue
 // (SQS in AWS, in memory locally) within each account's daily limit, and
 // finishes campaigns whose recipients are all done. Workers take batches
-// and send each recipient's copy at the configured rate.
+// and send each recipient's copy at the configured rate. An automation's
+// send steps go through the same pipeline (MG-138, automation.go): each
+// has a backing campaign that never finishes, with one row per copy.
 //
 // Each recipient row is its send record. A worker claims the row (status
 // sending) in its own transaction before sending and marks it sent after,
@@ -225,20 +227,20 @@ func (p *Pipeline) dispatchOne(ctx context.Context, q Queue, after int64) (int64
 	defer func() { _ = tx.Rollback(ctx) }()
 	now := p.now()
 	var rowID int64
-	var accountID, campaignID, status string
+	var accountID, campaignID, status, kind string
 	var slice *string
 	var paused bool
 	var limit *int
 	var since time.Time
 	err = tx.QueryRow(ctx, `
-		SELECT q.id, q.account_id, q.campaign_id, c.status, c.slice_state,
+		SELECT q.id, q.account_id, q.campaign_id, c.status, c.kind, c.slice_state,
 			`+accountHalted("$1")+`,
 			`+ownLimitSQL+`, coalesce(a.activated_at, a.created_at)
 		FROM send_queue q JOIN campaigns c ON c.id = q.campaign_id JOIN accounts a ON a.id = q.account_id
 		WHERE q.done_at IS NULL AND q.run_at <= $1 AND q.id > $2
 		ORDER BY q.id LIMIT 1
 		FOR UPDATE OF q SKIP LOCKED`, now, after).
-		Scan(&rowID, &accountID, &campaignID, &status, &slice, &paused, &limit, &since)
+		Scan(&rowID, &accountID, &campaignID, &status, &kind, &slice, &paused, &limit, &since)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, nil
 	}
@@ -260,7 +262,17 @@ func (p *Pipeline) dispatchOne(ctx context.Context, q Queue, after int64) (int64
 		}
 	case campaigns.StatusSending:
 	case campaigns.StatusPaused:
-		// Held until it's resumed or stopped (CMP-8).
+		// Held until it's resumed or stopped (CMP-8). A paused
+		// automation's copies still run out of time (MG-138), and with
+		// none left it idles.
+		if kind == campaigns.KindAutomation {
+			if err := p.skipWaitedTooLong(ctx, tx, accountID, campaignID, now); err != nil {
+				return 0, err
+			}
+			if err := p.idle(ctx, tx, rowID, campaignID, now); err != nil {
+				return 0, err
+			}
+		}
 		return rowID, tx.Commit(ctx)
 	default:
 		// Cancelled or failed: nothing more to send. Cancelling gives the
@@ -273,6 +285,11 @@ func (p *Pipeline) dispatchOne(ctx context.Context, q Queue, after int64) (int64
 
 	if err := p.failStaleClaims(ctx, tx, accountID, campaignID, now); err != nil {
 		return 0, err
+	}
+	if kind == campaigns.KindAutomation {
+		if err := p.skipWaitedTooLong(ctx, tx, accountID, campaignID, now); err != nil {
+			return 0, err
+		}
 	}
 	// A sliced campaign (MG-62) whose wait is over is checked, and the
 	// rest released, held or stopped.
@@ -305,6 +322,14 @@ func (p *Pipeline) dispatchOne(ctx context.Context, q Queue, after int64) (int64
 		if state == SliceSending {
 			// The rest waits while the slice is out, and after.
 			if _, err := p.sliceSent(ctx, tx, rowID, campaignID, now); err != nil {
+				return 0, err
+			}
+			return rowID, tx.Commit(ctx)
+		}
+		if kind == campaigns.KindAutomation {
+			// A backing campaign never finishes (MG-138): with nothing
+			// left on its way, it waits for its next copy.
+			if err := p.idle(ctx, tx, rowID, campaignID, now); err != nil {
 				return 0, err
 			}
 			return rowID, tx.Commit(ctx)
@@ -492,7 +517,9 @@ func FailStoppedClaims(ctx context.Context, db *pgxpool.Pool, now time.Time) (in
 }
 
 // finishIfDone ends a campaign whose rows are all done: sent, or failed
-// when none went out.
+// when none went out. It's never called for an automation's backing
+// campaign, which never finishes (MG-138): the dispatcher idles one
+// instead.
 func (p *Pipeline) finishIfDone(ctx context.Context, tx pgx.Tx, rowID int64, accountID, campaignID string, now time.Time) error {
 	var open, sent int
 	if err := tx.QueryRow(ctx, `

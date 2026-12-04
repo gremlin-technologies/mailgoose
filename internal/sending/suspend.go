@@ -92,7 +92,7 @@ func (s Suspension) ExportUntil() time.Time { return s.At.Add(SuspensionExport) 
 func Suspend(ctx context.Context, tx pgx.Tx, accountID string, by Suspender, reason string, details map[string]any, now time.Time) (*Suspension, error) {
 	s := &Suspension{AccountID: accountID, Reason: reason, By: by.Email, At: now}
 	rows, err := tx.Query(ctx, `
-		SELECT id FROM campaigns WHERE account_id = $1 AND status IN ('scheduled', 'sending', 'paused') ORDER BY id`, accountID)
+		SELECT id FROM campaigns WHERE account_id = $1 AND kind = 'campaign' AND status IN ('scheduled', 'sending', 'paused') ORDER BY id`, accountID)
 	if err != nil {
 		return nil, err
 	}

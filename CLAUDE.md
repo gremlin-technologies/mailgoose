@@ -66,6 +66,11 @@ scope; they only show where an idea came from.
   subscribed contacts and only when an active automation's live trigger
   matches (type and tag, or form); confirming fires `signed_up` and the
   held tags.
+  MG-138 (Dec 4): backing campaigns (`campaigns.kind = 'automation'`) never
+  finish and are left out of campaign lists, counts, slicing and the
+  campaign endpoints (404); `sending.QueueCopy` queues one copy and one
+  credit per run, and a copy queued over 7 days is skipped
+  (`waited_too_long`) with its credit back.
 - Form builder (Dec 4, owner ask; spec proposed): signup forms become a
   list of blocks edited by drag and drop with the email designer's shared
   parts (`web/src/builder/`): email, names, contact fields (text or

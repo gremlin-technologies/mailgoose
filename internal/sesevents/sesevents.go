@@ -309,12 +309,14 @@ func (s *Service) store(ctx context.Context, e *event, p *parsed, key string) (O
 		// A campaign copy whose message id wasn't recorded (the send
 		// went out but the update failed, which MG-31 logs), or whose
 		// event came first: match it by its campaign and the address,
-		// so a bounce or complaint still reaches the contact.
+		// so a bounce or complaint still reaches the contact. An
+		// automation's backing campaign (MG-138) can hold several copies
+		// for one address, one per run; the latest is taken.
 		if c := e.tag(mail.TagCampaign); uuidPattern.MatchString(c) && len(p.addresses) > 0 {
 			err := tx.QueryRow(ctx, `
 				SELECT r.id, r.campaign_id, r.contact_id, r.simulated FROM campaign_recipients r
 				JOIN contacts ct ON ct.id = r.contact_id
-				WHERE r.account_id = $1 AND r.campaign_id = $2 AND ct.email = ANY($3) LIMIT 1`,
+				WHERE r.account_id = $1 AND r.campaign_id = $2 AND ct.email = ANY($3) ORDER BY r.id DESC LIMIT 1`,
 				*accountID, c, normalize(p.addresses)).Scan(&recipientID, &campaignID, &contactID, &simulated)
 			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return "", err
