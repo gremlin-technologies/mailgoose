@@ -255,6 +255,22 @@ What changes in the pipeline:
   daily room in the order the dispatcher reaches them, so a big campaign can
   hold a welcome email until the next day's room. Other option: batch
   automation copies first.
+- **As built (MG-138):** `sending.BackingCampaign` makes or refreshes a send
+  step's backing campaign from its email (status `sending`, with the name
+  the caller gives, which notices quote, linked in
+  `automation_send_steps`), and
+  `sending.QueueCopy` queues one copy for a run: one row and one credit per
+  `(campaign_id, run_id)`, answering `queued`, `already_queued`,
+  `no_credits` or `tester_limit`. `run_id` is a plain `bigint` until the
+  runner (MG-140) adds `automation_runs` and its foreign key; the run index
+  isn't partial, as nulls never clash. A backing campaign with nothing
+  queued parks its `send_queue` row an hour ahead. `GET`, `PATCH`,
+  `DELETE`, launch, test, schedule, cancel and stop on a backing campaign's
+  id answer 404, as for a campaign that doesn't exist; the reports endpoints
+  still read it by id, for MG-142. `admin campaigns` leaves backing
+  campaigns out, and a suspension holds their copies rather than cancelling
+  them. `sending.EndBackingCampaigns` skips an automation's queued copies
+  and cancels its backing campaigns, for MG-139 to call before deleting it.
 
 ### When a copy can't go out
 
@@ -266,6 +282,8 @@ What changes in the pipeline:
   as a campaign copy does. **Default:** a copy still queued 7 days after it
   was queued is skipped (`waited_too_long`) and the run moves on, so nobody
   gets a "welcome" weeks late.
+  **As built (MG-138):** the dispatcher skips it with its credit back, also
+  while the backing campaign is paused or the account held.
 - **Failed** (the send pipeline's last attempt failed): recorded on the run,
   and the run moves on.
 

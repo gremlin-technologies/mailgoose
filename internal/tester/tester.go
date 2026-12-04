@@ -95,15 +95,17 @@ func Load(ctx context.Context, q Querier, accountID string, now time.Time, lock 
 }
 
 // Used counts the account's tester credits used since since: campaign
-// copies of campaigns launched since then that are queued, sending or
-// sent, and test sends, leaving out simulator addresses. A copy skipped or
+// copies of campaigns launched since then, and automation copies (MG-138)
+// queued since then, that are queued, sending or sent, and test sends,
+// leaving out simulator addresses. A copy skipped or
 // failed gives its credit back, as it gives the account's own credit back.
 func Used(ctx context.Context, q Querier, accountID string, since time.Time) (int, error) {
 	var n int
 	err := q.QueryRow(ctx, `
 		SELECT
 			(SELECT count(*) FROM campaign_recipients r JOIN campaigns c ON c.id = r.campaign_id
-				WHERE r.account_id = $1 AND c.launched_at >= $2 AND r.status IN ('queued', 'sending', 'sent')
+				WHERE r.account_id = $1 AND r.status IN ('queued', 'sending', 'sent')
+				AND CASE WHEN c.kind = 'automation' THEN r.created_at ELSE c.launched_at END >= $2
 				AND NOT r.simulated)
 			+ (SELECT count(*) FROM test_sends WHERE account_id = $1 AND sent_at >= $2 AND NOT simulated)`,
 		accountID, since).Scan(&n)

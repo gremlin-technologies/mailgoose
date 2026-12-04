@@ -63,6 +63,11 @@ scope; they only show where an idea came from.
   subscribed contacts and only when an active automation's live trigger
   matches (type and tag, or form); confirming fires `signed_up` and the
   held tags.
+  MG-138 (Dec 4): backing campaigns (`campaigns.kind = 'automation'`) never
+  finish and are left out of campaign lists, counts, slicing and the
+  campaign endpoints (404); `sending.QueueCopy` queues one copy and one
+  credit per run, and a copy queued over 7 days is skipped
+  (`waited_too_long`) with its credit back.
 - Import from Mailchimp (Nov 20): customers can bring their audiences, tags and
   email HTML over from Mailchimp, by uploading Mailchimp's export or (later)
   connecting with OAuth, in the web app, API and CLI. Tickets MG-69 to MG-78

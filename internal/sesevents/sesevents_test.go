@@ -643,3 +643,61 @@ func TestSimulatorCopiesDontPause(t *testing.T) {
 		t.Errorf("%d events marked simulated, %v", marked, err)
 	}
 }
+
+// TestBackingCampaignEvents: SES events on an automation's copies (MG-138)
+// land on its backing campaign and count toward the account's health, on
+// the backing campaign's last 30 days of copies.
+func TestBackingCampaignEvents(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	var backing string
+	if err := h.db.QueryRow(ctx, `
+		INSERT INTO campaigns (account_id, name, all_contacts, status, kind) VALUES ($1, 'Welcome series: Hello', false, 'sending', 'automation')
+		RETURNING id`, h.acc).Scan(&backing); err != nil {
+		t.Fatal(err)
+	}
+	// 1,000 copies 40 days ago and 600 an hour ago, one per run.
+	if _, err := h.db.Exec(ctx, `
+		INSERT INTO campaign_recipients (account_id, campaign_id, run_id, status, sent_at, message_id)
+		SELECT $1, $2, i, 'sent', CASE WHEN i <= 1000 THEN $3::timestamptz ELSE $4::timestamptz END,
+			CASE WHEN i <= 1000 THEN 'old-' || i ELSE 'auto-' || (i - 1000) END
+		FROM generate_series(1, 1600) i`, h.acc, backing, h.now.AddDate(0, 0, -40), h.now.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	var alerts []sending.AutoPause
+	h.svc.Alert = func(_ context.Context, p sending.AutoPause) { alerts = append(alerts, p) }
+	complain := func(id string) {
+		t.Helper()
+		if got := h.handle(t, h.payload(t, "complaint", "{{MESSAGE_ID}}", id, "{{CAMPAIGN_ID}}", backing)); got != Stored {
+			t.Fatalf("complaint on %s: %s", id, got)
+		}
+	}
+	// Complaints on 5 of the old copies, made back then: with the new ones
+	// below they'd pause a campaign judged on all 1,600 copies, but they're
+	// outside the backing campaign's 30 days.
+	if _, err := h.db.Exec(ctx, `
+		INSERT INTO send_events (event_key, account_id, campaign_id, recipient_id, message_id, kind, type, occurred_at)
+		SELECT 'old-complaint-' || r.id, r.account_id, r.campaign_id, r.id, r.message_id, 'campaign', 'complaint', $2
+		FROM campaign_recipients r WHERE r.campaign_id = $1 AND r.run_id <= 5`, backing, h.now.AddDate(0, 0, -39)); err != nil {
+		t.Fatal(err)
+	}
+	complain("auto-1")
+	if len(alerts) != 0 {
+		t.Fatalf("paused on copies over 30 days old: %+v", alerts)
+	}
+	var campaignID string
+	var recipient int64
+	if err := h.db.QueryRow(ctx, `SELECT campaign_id, recipient_id FROM send_events WHERE message_id = 'auto-1'`).
+		Scan(&campaignID, &recipient); err != nil || campaignID != backing || recipient == 0 {
+		t.Fatalf("event landed on %s, %d: %v", campaignID, recipient, err)
+	}
+	// Two of the 600 recent copies, 0.33%: over the 0.1% limit.
+	complain("auto-2")
+	if len(alerts) != 1 || alerts[0].Account || alerts[0].CampaignID != backing || alerts[0].Rates.Sent != 600 || alerts[0].Rates.Complaints != 2 {
+		t.Fatalf("alerts = %+v", alerts)
+	}
+	var paused bool
+	if err := h.db.QueryRow(ctx, `SELECT sending_paused_at IS NOT NULL FROM accounts WHERE id = $1`, h.acc).Scan(&paused); err != nil || !paused {
+		t.Errorf("account paused = %v, %v", paused, err)
+	}
+}

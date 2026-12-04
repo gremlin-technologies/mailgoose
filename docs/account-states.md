@@ -146,6 +146,22 @@ never refuses a launch: copies over it wait for the next day's room.
 - Late bounces and complaints can still pause a suspended account; it isn't
   suspended twice.
 
+**Automation copies (MG-138)**
+- An automation's send steps send through backing campaigns (kind
+  `automation`, `docs/automations.md`), so every hold above applies to their
+  copies as to a campaign's: the daily limits, a throttle, a pause, an ended
+  tester, the contact limit, test mode and suppression.
+- A suspension doesn't cancel backing campaigns: their queued copies are
+  held, as for a pause. A copy still queued 7 days after it was queued is
+  skipped (`waited_too_long`) and its credit given back, whatever held it.
+- A backing campaign is never sliced, and doesn't count toward the 3
+  launched campaigns that end slicing.
+- The per-campaign throttle and pause checks judge a backing campaign on its
+  copies of the last 30 days, with the same 500-copy minimum. After it has
+  throttled or paused the account, it does so again only on copies sent
+  since, so the same copies never act twice. A tester's copies use tester
+  credits, and once those are gone a copy isn't queued (`tester_limit`).
+
 ## Known gaps
 
 None found while checking this page against the code is still open. Add any

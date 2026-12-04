@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/gremlin-technologies/mailgoose/internal/campaigns"
 	"github.com/gremlin-technologies/mailgoose/internal/mail"
 )
 
@@ -209,16 +210,39 @@ type AutoPause struct {
 }
 
 // CampaignRates counts a campaign's copies sent, hard bounces and
-// complaints, leaving out SES mailbox simulator addresses (MG-86).
-func CampaignRates(ctx context.Context, q querier, campaignID string) (Rates, error) {
+// complaints, leaving out SES mailbox simulator addresses (MG-86). An
+// automation's backing campaign (MG-138) never finishes, so for one only
+// the copies sent in the HealthWindow up to now count, and the bounces and
+// complaints on them.
+func CampaignRates(ctx context.Context, q querier, campaignID string, now time.Time) (Rates, error) {
+	var kind string
+	if err := q.QueryRow(ctx, `SELECT kind FROM campaigns WHERE id = $1`, campaignID).Scan(&kind); err != nil {
+		return Rates{}, err
+	}
+	if kind == campaigns.KindAutomation {
+		since := now.Add(-HealthWindow)
+		return campaignRates(ctx, q, campaignID, &since)
+	}
+	return campaignRates(ctx, q, campaignID, nil)
+}
+
+// campaignRates is CampaignRates over every copy of the campaign, or with
+// since only the copies sent after since and the bounces and complaints on
+// them.
+func campaignRates(ctx context.Context, q querier, campaignID string, since *time.Time) (Rates, error) {
 	var r Rates
 	err := q.QueryRow(ctx, `
 		SELECT
-			(SELECT count(*) FROM campaign_recipients WHERE campaign_id = $1 AND status = 'sent' AND NOT simulated),
+			(SELECT count(*) FROM campaign_recipients WHERE campaign_id = $1 AND status = 'sent' AND NOT simulated
+				AND ($2::timestamptz IS NULL OR sent_at > $2)),
 			(SELECT count(DISTINCT recipient_id) FROM send_events
-				WHERE campaign_id = $1 AND NOT simulated AND type = 'bounce' AND subtype LIKE 'permanent/%'),
-			(SELECT count(DISTINCT recipient_id) FROM send_events WHERE campaign_id = $1 AND NOT simulated AND type = 'complaint')`,
-		campaignID).Scan(&r.Sent, &r.HardBounces, &r.Complaints)
+				WHERE campaign_id = $1 AND NOT simulated AND type = 'bounce' AND subtype LIKE 'permanent/%'
+					AND ($2::timestamptz IS NULL OR recipient_id IN (
+						SELECT id FROM campaign_recipients WHERE campaign_id = $1 AND sent_at > $2))),
+			(SELECT count(DISTINCT recipient_id) FROM send_events WHERE campaign_id = $1 AND NOT simulated AND type = 'complaint'
+				AND ($2::timestamptz IS NULL OR recipient_id IN (
+					SELECT id FROM campaign_recipients WHERE campaign_id = $1 AND sent_at > $2)))`,
+		campaignID, since).Scan(&r.Sent, &r.HardBounces, &r.Complaints)
 	return r, err
 }
 
@@ -254,26 +278,70 @@ func CheckCampaign(ctx context.Context, tx pgx.Tx, campaignID string, now time.T
 }
 
 // checkCampaign is CheckCampaign's check of the campaign alone.
+//
+// A campaign pauses its account once and throttles it once, judged on all
+// its copies. An automation's backing campaign (MG-138) never finishes, so
+// it's judged on its copies sent in the last HealthWindow, with the same
+// 500-copy minimum, and only on copies sent since it last paused the
+// account, or for a throttle since it last throttled or paused it: it can
+// pause or throttle again, but only on new evidence, as the account's own
+// check (MG-88) works.
 func checkCampaign(ctx context.Context, tx pgx.Tx, campaignID string, now time.Time, warn Warning) (Health, error) {
-	r, err := CampaignRates(ctx, tx, campaignID)
-	if err != nil {
+	var isTester bool
+	var kind string
+	var marks campaignMarks
+	if err := tx.QueryRow(ctx, `
+		SELECT a.tester_started_at IS NOT NULL, c.kind, c.auto_paused_at, c.throttled_at
+		FROM campaigns c JOIN accounts a ON a.id = c.account_id WHERE c.id = $1`,
+		campaignID).Scan(&isTester, &kind, &marks.pausedAt, &marks.throttledAt); err != nil {
 		return Health{}, err
 	}
-	var isTester bool
-	if err := tx.QueryRow(ctx, `
-		SELECT a.tester_started_at IS NOT NULL FROM campaigns c JOIN accounts a ON a.id = c.account_id WHERE c.id = $1`,
-		campaignID).Scan(&isTester); err != nil {
-		return Health{}, err
+	var r, warnRates Rates
+	var err error
+	if kind == campaigns.KindAutomation {
+		pauseSince := latest(now.Add(-HealthWindow), marks.pausedAt)
+		if r, err = campaignRates(ctx, tx, campaignID, &pauseSince); err != nil {
+			return Health{}, err
+		}
+		warnSince := latest(pauseSince, marks.throttledAt)
+		if warnRates, err = campaignRates(ctx, tx, campaignID, &warnSince); err != nil {
+			return Health{}, err
+		}
+	} else {
+		// A campaign is marked once: the updates take only one not marked
+		// yet.
+		marks = campaignMarks{}
+		if r, err = campaignRates(ctx, tx, campaignID, nil); err != nil {
+			return Health{}, err
+		}
+		warnRates = r
 	}
 	switch {
 	case isTester && r.TesterUnhealthy():
-		return autoPause(ctx, tx, campaignID, r, now, testerPauseReason)
+		return autoPause(ctx, tx, campaignID, r, now, marks, testerPauseReason)
 	case r.Unhealthy():
-		return autoPause(ctx, tx, campaignID, r, now, pauseReason)
-	case r.OverWarning(warn):
-		return throttle(ctx, tx, campaignID, r, now, warn)
+		return autoPause(ctx, tx, campaignID, r, now, marks, pauseReason)
+	case warnRates.OverWarning(warn):
+		return throttle(ctx, tx, campaignID, warnRates, now, marks, warn)
 	}
 	return Health{}, nil
+}
+
+// campaignMarks are when a campaign last paused and throttled its account,
+// as read before judging it. autoPause and throttle mark the campaign only
+// while it still has these marks, so two events judged at once can't both
+// pause or throttle on the same evidence. A campaign's are always nil: it
+// pauses and throttles once.
+type campaignMarks struct {
+	pausedAt, throttledAt *time.Time
+}
+
+// latest is the later of t and u, or t when u is nil.
+func latest(t time.Time, u *time.Time) time.Time {
+	if u != nil && u.After(t) {
+		return *u
+	}
+	return t
 }
 
 // checkAccount pauses the campaign's account, inside tx, if the account's
@@ -348,13 +416,14 @@ func judgeAccount(ctx context.Context, tx pgx.Tx, accountID string, now time.Tim
 	return ap, nil
 }
 
-// autoPause marks the campaign as having paused its account, once, and
-// pauses the account with its rates r, inside tx.
-func autoPause(ctx context.Context, tx pgx.Tx, campaignID string, r Rates, now time.Time, why func(*AutoPause) string) (Health, error) {
+// autoPause marks the campaign as having paused its account, if it still
+// has marks (once for a campaign), and pauses the account with its rates r,
+// inside tx.
+func autoPause(ctx context.Context, tx pgx.Tx, campaignID string, r Rates, now time.Time, marks campaignMarks, why func(*AutoPause) string) (Health, error) {
 	ap := &AutoPause{CampaignID: campaignID, Rates: r, At: now}
 	err := tx.QueryRow(ctx, `
-		UPDATE campaigns SET auto_paused_at = $2 WHERE id = $1 AND auto_paused_at IS NULL
-		RETURNING account_id, name`, campaignID, now).Scan(&ap.AccountID, &ap.CampaignName)
+		UPDATE campaigns SET auto_paused_at = $2 WHERE id = $1 AND auto_paused_at IS NOT DISTINCT FROM $3
+		RETURNING account_id, name`, campaignID, now, marks.pausedAt).Scan(&ap.AccountID, &ap.CampaignName)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Health{}, nil
 	}

@@ -101,12 +101,14 @@ func throttleReason(t *Throttle) string {
 
 // throttle throttles the campaign's account, or pauses it on its third
 // throttle in ThrottleWindow, inside tx. A campaign that throttled or paused
-// its account already does nothing.
-func throttle(ctx context.Context, tx pgx.Tx, campaignID string, r Rates, now time.Time, warn Warning) (Health, error) {
+// its account already does nothing, unless it's a backing campaign whose
+// marks are still those it was judged with (see checkCampaign).
+func throttle(ctx context.Context, tx pgx.Tx, campaignID string, r Rates, now time.Time, marks campaignMarks, warn Warning) (Health, error) {
 	t := &Throttle{CampaignID: campaignID, Rates: r, Warning: warn.orDefault(), At: now, Until: now.Add(ThrottleFor)}
 	err := tx.QueryRow(ctx, `
-		UPDATE campaigns SET throttled_at = $2 WHERE id = $1 AND throttled_at IS NULL AND auto_paused_at IS NULL
-		RETURNING account_id, name`, campaignID, now).Scan(&t.AccountID, &t.CampaignName)
+		UPDATE campaigns SET throttled_at = $2
+		WHERE id = $1 AND throttled_at IS NOT DISTINCT FROM $3 AND auto_paused_at IS NOT DISTINCT FROM $4
+		RETURNING account_id, name`, campaignID, now, marks.throttledAt, marks.pausedAt).Scan(&t.AccountID, &t.CampaignName)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Health{}, nil
 	}

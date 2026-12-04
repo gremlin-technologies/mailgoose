@@ -17,6 +17,19 @@ import (
 	"github.com/gremlin-technologies/mailgoose/internal/contacts"
 )
 
+// Kinds of campaigns row (MG-138). Every campaign a customer makes is a
+// KindCampaign; a KindAutomation row is an automation send step's backing
+// campaign, which carries its copies through the send pipeline. This
+// package only ever reads and changes KindCampaign rows, so backing
+// campaigns are left out of lists, gets, updates and deletes: to the
+// customer they aren't campaigns.
+const (
+	// KindCampaign is a campaign the customer made.
+	KindCampaign = "campaign"
+	// KindAutomation is an automation send step's backing campaign.
+	KindAutomation = "automation"
+)
+
 // Limits on a campaign.
 const (
 	MaxNameChars = 200
@@ -262,7 +275,7 @@ func scan(row pgx.Row) (*Campaign, error) {
 func (s *Service) RecordTest(ctx context.Context, accountID, id string, t Test) error {
 	tag, err := s.DB.Exec(ctx, `
 		UPDATE campaigns SET last_test_at = $3, last_test_version = $4, last_test_email_version = $5
-		WHERE account_id = $1 AND id = $2`, accountID, id, t.At, t.Version, t.EmailVersion)
+		WHERE account_id = $1 AND id = $2 AND kind = 'campaign'`, accountID, id, t.At, t.Version, t.EmailVersion)
 	if err != nil {
 		return err
 	}
@@ -411,7 +424,7 @@ func (s *Service) Create(ctx context.Context, accountID string, ch Changes) (*Ca
 // is unscheduled back to a draft first (MG-32).
 func (s *Service) Update(ctx context.Context, accountID, id string, ch Changes) (*Campaign, error) {
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
-		c, err := scan(tx.QueryRow(ctx, `SELECT `+columns+` FROM campaigns WHERE account_id = $1 AND id = $2 FOR UPDATE`, accountID, id))
+		c, err := scan(tx.QueryRow(ctx, `SELECT `+columns+` FROM campaigns WHERE account_id = $1 AND id = $2 AND kind = 'campaign' FOR UPDATE`, accountID, id))
 		if err != nil {
 			return err
 		}
@@ -461,7 +474,7 @@ func (s *Service) Update(ctx context.Context, accountID, id string, ch Changes) 
 // here.
 func (s *Service) SetStatus(ctx context.Context, accountID, id, to string) (*Campaign, error) {
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
-		c, err := scan(tx.QueryRow(ctx, `SELECT `+columns+` FROM campaigns WHERE account_id = $1 AND id = $2 FOR UPDATE`, accountID, id))
+		c, err := scan(tx.QueryRow(ctx, `SELECT `+columns+` FROM campaigns WHERE account_id = $1 AND id = $2 AND kind = 'campaign' FOR UPDATE`, accountID, id))
 		if err != nil {
 			return err
 		}
@@ -480,7 +493,7 @@ func (s *Service) SetStatus(ctx context.Context, accountID, id, to string) (*Cam
 
 // Get returns one campaign with its tags.
 func (s *Service) Get(ctx context.Context, accountID, id string) (*Campaign, error) {
-	c, err := scan(s.DB.QueryRow(ctx, `SELECT `+columns+` FROM campaigns WHERE account_id = $1 AND id = $2`, accountID, id))
+	c, err := scan(s.DB.QueryRow(ctx, `SELECT `+columns+` FROM campaigns WHERE account_id = $1 AND id = $2 AND kind = 'campaign'`, accountID, id))
 	if err != nil {
 		return nil, err
 	}
@@ -493,7 +506,7 @@ func (s *Service) Get(ctx context.Context, accountID, id string) (*Campaign, err
 // List returns up to limit campaigns, newest first, after the cursor, with
 // the given status when one is set.
 func (s *Service) List(ctx context.Context, accountID, status string, after *Cursor, limit int) ([]*Campaign, error) {
-	q := `SELECT ` + columns + ` FROM campaigns WHERE account_id = $1`
+	q := `SELECT ` + columns + ` FROM campaigns WHERE account_id = $1 AND kind = 'campaign'`
 	args := []any{accountID}
 	if status != "" {
 		args = append(args, status)
@@ -592,7 +605,7 @@ func (s *Service) loadSegments(ctx context.Context, cs []*Campaign) error {
 // record: a scheduled one is cancelled instead (MG-32).
 func (s *Service) Delete(ctx context.Context, accountID, id string) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
-		c, err := scan(tx.QueryRow(ctx, `SELECT `+columns+` FROM campaigns WHERE account_id = $1 AND id = $2 FOR UPDATE`, accountID, id))
+		c, err := scan(tx.QueryRow(ctx, `SELECT `+columns+` FROM campaigns WHERE account_id = $1 AND id = $2 AND kind = 'campaign' FOR UPDATE`, accountID, id))
 		if err != nil {
 			return err
 		}
