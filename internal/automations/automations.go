@@ -36,6 +36,7 @@ const (
 	// feature is free; a higher paid limit can become an upgrade later.
 	// Limit picks between them.
 	FreeLimit = 20
+	// PaidLimit is FreeLimit's counterpart for paid accounts.
 	PaidLimit = 20
 )
 

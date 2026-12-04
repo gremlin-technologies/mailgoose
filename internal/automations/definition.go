@@ -52,8 +52,9 @@ const (
 	// MaxBranchDepth is how deep if/else steps may nest: an if/else on a
 	// top-level path is 1 deep, one on its Yes or No path 2, and so on.
 	MaxBranchDepth = 5
-	// MinWait and MaxWait bound a wait step.
+	// MinWait is the shortest a wait step may be.
 	MinWait = time.Minute
+	// MaxWait is the longest a wait step may be.
 	MaxWait = 365 * 24 * time.Hour
 	// MaxValueLen is the most characters a field_equals value may have, the
 	// same as a contact field's value.
