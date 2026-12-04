@@ -24,6 +24,9 @@ already use.
   own public repository, gremlin-technologies/mailgoose-public (moved Nov 21).
 - `docs/releasing.md`: how the CLI is released (GoReleaser, to GitHub Releases
   on mailgoose-public, Homebrew, the AUR and .deb/.rpm).
+- `docs/automations.md`: automations (triggers, steps, runs, how copies go
+  through the send pipeline, the API and CLI, and the flowchart builder).
+  Proposed Dec 4; its defaults are open for the owner.
 - `docs/account-states.md`: the states that hold back an account's sending
   (sign-up review, test mode, tester accounts, slices, throttles, pauses,
   suspensions), who sets and clears each, the admin commands, and the rules
@@ -42,6 +45,13 @@ scope; they only show where an idea came from.
 - v1 is five things: designer, contacts with basic tags, campaign sending,
   signup forms, basic reports. Everything else is out of scope at first, except
   maybe very simple automations later.
+- Automations (Dec 4, owner ask; spec proposed): one trigger (signs up
+  through a form, tag added, tag removed) and five steps (send email, wait,
+  add or remove a tag, if/else), shown as a vertical flowchart built from
+  React DOM cards and SVG connectors. Send steps use backing campaigns, so
+  copies go through the campaign pipeline and its limits. Turning on needs a
+  confirm (agents: a one-time code). Tickets MG-135 to MG-148; defaults in
+  `docs/automations.md`.
 - Import from Mailchimp (Nov 20): customers can bring their audiences, tags and
   email HTML over from Mailchimp, by uploading Mailchimp's export or (later)
   connecting with OAuth, in the web app, API and CLI. Tickets MG-69 to MG-78
