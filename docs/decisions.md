@@ -4,6 +4,51 @@ Newest first. Each entry says who decided and whether it's confirmed. Anything
 marked **recommended** is a proposal the owner hasn't confirmed yet; treat it as
 the default until the owner does, but don't build anything hard to undo on it.
 
+## 2026-12-04: Automation trigger events, as built (MG-137; reversible defaults)
+
+MG-137 adds the `automation_events` table (the outbox the runner, MG-140,
+reads) and records an event wherever a contact gains or loses a tag or
+signs up through a form, in the same transaction as the change. Every write
+to `contact_tags` goes through one helper, `contacts.writeTags`, which
+changes the tags and records their events in one statement (a bulk change
+of 10,000 contacts is one statement); `contacts.SetTag` wraps it for
+MG-140's add and remove tag steps, taking the source `automation` and a
+depth. A test scans the Go source for SQL that writes `contact_tags` and
+fails on any write outside the helper, except deleting a tag (allowlisted:
+a deleted tag fires nothing). Where the ticket and `docs/automations.md`
+left a choice, this is what was built:
+
+- **Events are written for subscribed contacts only.** The spec says an
+  unconfirmed contact never starts a run, a tag removed while unconfirmed
+  fires nothing, and tags gained while unconfirmed count at confirmation;
+  so a tag change on an unconfirmed, unsubscribed, bounced or complained
+  contact records nothing at the time, and confirming records `tag_added`
+  (source `confirm`) for every tag the contact then has, after its
+  `signed_up`. Other option: record every change and let the runner skip
+  them, which would fire a confirmed contact's tags twice.
+- **Moving an unconfirmed contact to subscribed in the web app or API
+  counts its tags too** (`tag_added`, source `app` or `api`), as a
+  confirmation does, but isn't a `signed_up`: only forms fire that.
+- **The matching check is on the live trigger's type and its tag** (for
+  `signed_up`, any form or the same form), not the type alone, so a bulk
+  change of an unrelated tag writes no events. Only `active` automations
+  with a live version count; a draft's trigger and paused automations
+  don't. Other option: the type alone, as the ticket's minimum.
+- **`signed_up` at confirmation is source `confirm`**, with the form the
+  consent record names (none when the form was deleted since). An
+  unsubscribed contact that signs up again through any form confirms, and
+  that is a `signed_up`. Tag events a form makes carry its `form_id` too.
+- **`app` is a web session; `api` is an API key or a CLI token.**
+- **Import events are recorded with source `import`**, as the spec says
+  ("stored for the record"), under the same matching check; the runner
+  starts nothing for them.
+- **A deleted contact or tag takes its events with it** (foreign keys with
+  `ON DELETE CASCADE`), so it fires nothing even before the runner gets to
+  it. `form_id` isn't a foreign key. Account deletion empties the table
+  with the others.
+- **Processed events are deleted 7 days after `processed_at`** by the
+  hourly pruner (`reports.Prune`); unprocessed ones are kept however old.
+
 ## 2026-12-04: Automation steps, as built (MG-136; reversible defaults)
 
 MG-136 adds the step operations (`POST /v1/automations/{id}/steps`,

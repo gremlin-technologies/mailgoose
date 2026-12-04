@@ -48,7 +48,7 @@ func (h *harness) contact(t *testing.T, name, status string, tags ...string) *co
 		t.Fatal(err)
 	}
 	for _, tag := range tags {
-		if _, err := h.svc.Contacts.TagContacts(context.Background(), h.acc, tag, contacts.Selection{IDs: []string{c.ID}}); err != nil {
+		if _, err := h.svc.Contacts.TagContacts(context.Background(), h.acc, tag, contacts.Selection{IDs: []string{c.ID}}, contacts.FromAPI); err != nil {
 			t.Fatal(err)
 		}
 	}

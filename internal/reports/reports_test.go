@@ -321,3 +321,47 @@ func newHarnessIn(t *testing.T, h *harness, launched time.Time) *harness {
 	}
 	return o
 }
+
+// Automation events go a week after they're processed; unprocessed ones
+// stay however old (MG-137).
+func TestPruneAutomationEvents(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t, time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC), true)
+	h.exec(t, `INSERT INTO contacts (account_id, email, status, source) VALUES ($1, 'automated@example.com', 'subscribed', 'manual')`, h.acc)
+	week := 7 * 24 * time.Hour
+	// The source tells the events apart.
+	for _, e := range []struct {
+		source    string
+		processed *time.Time
+	}{
+		{"form", ptr(h.now.Add(-week - time.Minute))},
+		{"confirm", ptr(h.now.Add(-week + time.Minute))},
+		{"app", nil},
+	} {
+		h.exec(t, `INSERT INTO automation_events (account_id, contact_id, type, source, created_at, processed_at)
+			SELECT $1, id, 'signed_up', $2, $3, $4 FROM contacts WHERE account_id = $1 AND email = 'automated@example.com'`,
+			h.acc, e.source, h.now.AddDate(0, -1, 0), e.processed)
+	}
+	p, err := h.svc.Prune(ctx)
+	if err != nil || p.AutomationEvents != 1 {
+		t.Fatalf("pruned %+v %v", p, err)
+	}
+	var left []string
+	rows, err := h.db.Query(ctx, `SELECT source FROM automation_events ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		left = append(left, s)
+	}
+	if len(left) != 2 || left[0] != "confirm" || left[1] != "app" {
+		t.Errorf("left %v, want the recent and the unprocessed ones", left)
+	}
+}
+
+func ptr[T any](v T) *T { return &v }

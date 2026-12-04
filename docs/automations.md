@@ -81,6 +81,18 @@ To keep the outbox small, an event is only written when the account has an
 active automation with a matching trigger type; processed events are pruned
 after 7 days.
 
+**As built (MG-137):** create and update contact don't write tags; every
+writer that does (bulk tag and untag, form signup, CSV, paste and Mailchimp
+imports, and MG-140's tag steps through `contacts.SetTag`) goes through
+`contacts.writeTags`, which changes the tags and records their events in
+one statement; deleting a tag is the one allowlisted writer. Events are
+written only for subscribed contacts: confirming records `signed_up`, then
+`tag_added` (source `confirm`) for each tag the contact has, and moving an
+unconfirmed contact to subscribed in the web app or API records its tags
+the same way (no `signed_up`). The match is on the live trigger's type and
+its tag, or for `signed_up` any form or the same form. A deleted contact or
+tag takes its events with it.
+
 ## Steps
 
 | Step | What it does | Settings |
@@ -547,3 +559,6 @@ Every **Default** above, in one list:
 13. 20 automations, 50 steps, if/else 5 deep, waits up to 365 days.
 14. No extra gate on bulk tag changes; turning on and publishing need the
     confirm (agents use the code).
+15. Tag changes on contacts that aren't subscribed record no event; moving
+    an unconfirmed contact to subscribed in the web app or API counts its
+    tags, as a confirmation does (MG-137).

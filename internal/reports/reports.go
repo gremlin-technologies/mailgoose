@@ -8,6 +8,8 @@
 // are kept 12 months. Prune runs in the worker: a campaign launched more
 // than 12 months ago has its report saved to campaign_reports and its
 // events deleted, and any other event older than 12 months is deleted.
+// Prune also deletes automation events processed more than 7 days ago
+// (contacts.AutomationEventRetention).
 package reports
 
 import (
@@ -23,6 +25,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/gremlin-technologies/mailgoose/internal/campaigns"
+	"github.com/gremlin-technologies/mailgoose/internal/contacts"
 )
 
 // Report is one campaign's numbers. Counts of people count each copy once,
@@ -206,6 +209,9 @@ func site(raw string) string {
 type Pruned struct {
 	Archived int   // campaigns whose report was saved
 	Events   int64 // raw events deleted
+	// AutomationEvents is how many processed automation events were
+	// deleted.
+	AutomationEvents int64
 }
 
 // pruneBatch is how many rows one DELETE takes, so pruning never holds
@@ -256,6 +262,20 @@ func (s *Service) Prune(ctx context.Context) (Pruned, error) {
 			if tag.RowsAffected() < pruneBatch {
 				break
 			}
+		}
+	}
+	// Automation events are kept a week after the runner processed them;
+	// unprocessed ones wait for it however old.
+	eventCutoff := s.now().Add(-contacts.AutomationEventRetention)
+	for {
+		tag, err := s.DB.Exec(ctx, `DELETE FROM automation_events WHERE id IN (
+			SELECT id FROM automation_events WHERE processed_at < $1 LIMIT $2)`, eventCutoff, pruneBatch)
+		if err != nil {
+			return p, fmt.Errorf("prune automation_events: %w", err)
+		}
+		p.AutomationEvents += tag.RowsAffected()
+		if tag.RowsAffected() < pruneBatch {
+			break
 		}
 	}
 	return p, nil
@@ -309,8 +329,9 @@ func (s *Service) RunPruner(ctx context.Context, interval time.Duration, log *sl
 		switch {
 		case err != nil && ctx.Err() == nil:
 			log.ErrorContext(ctx, "prune old events", "err", err)
-		case p.Archived > 0 || p.Events > 0:
-			log.InfoContext(ctx, "old events pruned", "campaigns_archived", p.Archived, "events_deleted", p.Events)
+		case p.Archived > 0 || p.Events > 0 || p.AutomationEvents > 0:
+			log.InfoContext(ctx, "old events pruned", "campaigns_archived", p.Archived, "events_deleted", p.Events,
+				"automation_events_deleted", p.AutomationEvents)
 		}
 		select {
 		case <-ctx.Done():

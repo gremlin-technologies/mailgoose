@@ -6,6 +6,9 @@ import (
 	"net/http/httptest"
 	"sync"
 	"testing"
+
+	"github.com/gremlin-technologies/mailgoose/internal/auth"
+	"github.com/gremlin-technologies/mailgoose/internal/contacts"
 )
 
 var addedTags sync.Map // *testing.T -> tag id
@@ -130,5 +133,19 @@ func TestTagListPages(t *testing.T) {
 	}
 	if len(names) != 3 || names[0] != "A" || names[2] != "c" {
 		t.Errorf("names = %v", names)
+	}
+}
+
+// Tag and contact changes from the web app record automation events as
+// app; from a key or a CLI token, as api (MG-137).
+func TestEventSource(t *testing.T) {
+	for kind, want := range map[string]contacts.EventSource{
+		KindSession:       contacts.FromApp,
+		auth.KindAPIKey:   contacts.FromAPI,
+		auth.KindCLIToken: contacts.FromAPI,
+	} {
+		if got := eventSource(&Caller{Kind: kind}); got != want {
+			t.Errorf("%s: %s, want %s", kind, got, want)
+		}
 	}
 }

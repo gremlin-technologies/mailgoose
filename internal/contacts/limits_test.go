@@ -162,7 +162,7 @@ func TestFormsTakeSignupsPastTheFreeLimit(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer func() { _ = tx.Rollback(ctx) }()
-		if _, err := Confirm(ctx, tx, h.acc, id, h.now); err != nil {
+		if _, err := Confirm(ctx, tx, h.acc, id, "", h.now); err != nil {
 			return err
 		}
 		return tx.Commit(ctx)

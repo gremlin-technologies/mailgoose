@@ -70,7 +70,7 @@ func TestExportImportsBackAsTheSameContacts(t *testing.T) {
 		tag string
 		ids []string
 	}{{vip.ID, []string{pat.ID, sam.ID}}, {plus.ID, []string{sam.ID, bo.ID}}} {
-		if _, err := h.svc.TagContacts(ctx, h.acc, tc.tag, Selection{IDs: tc.ids}); err != nil {
+		if _, err := h.svc.TagContacts(ctx, h.acc, tc.tag, Selection{IDs: tc.ids}, FromAPI); err != nil {
 			t.Fatal(err)
 		}
 	}
