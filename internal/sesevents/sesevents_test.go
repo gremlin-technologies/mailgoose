@@ -658,6 +658,11 @@ func TestBackingCampaignEvents(t *testing.T) {
 	}
 	// 1,000 copies 40 days ago and 600 an hour ago, one per run.
 	if _, err := h.db.Exec(ctx, `
+		INSERT INTO automation_runs (id, account_id, automation_id, version, status, started_at, ended_at)
+		SELECT i, $1, gen_random_uuid(), 1, 'completed', now(), now() FROM generate_series(1, 1600) i`, h.acc); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.db.Exec(ctx, `
 		INSERT INTO campaign_recipients (account_id, campaign_id, run_id, status, sent_at, message_id)
 		SELECT $1, $2, i, 'sent', CASE WHEN i <= 1000 THEN $3::timestamptz ELSE $4::timestamptz END,
 			CASE WHEN i <= 1000 THEN 'old-' || i ELSE 'auto-' || (i - 1000) END

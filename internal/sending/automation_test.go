@@ -48,7 +48,20 @@ func automationHarness(t *testing.T, credits int) *backed {
 		t.Fatalf("not created: %+v", got)
 	}
 	b.backing = got.CampaignID
+	b.runs(t, 0, 500)
 	return b
+}
+
+// runs adds the automation's runs from+1 to from+n (MG-139's table, which
+// each copy's run_id points at), finished, with no contact.
+func (b *backed) runs(t *testing.T, from int64, n int) {
+	t.Helper()
+	if _, err := b.db.Exec(context.Background(), `
+		INSERT INTO automation_runs (id, account_id, automation_id, version, status, started_at, ended_at)
+		SELECT $3 + i, $1, $2, 1, 'completed', now(), now() FROM generate_series(1, $4) i
+		ON CONFLICT (id) DO NOTHING`, b.acc, b.automation, from, n); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func (b *backed) backingCampaign(t *testing.T, step string, track bool) *Backing {
@@ -606,6 +619,7 @@ func TestEndBackingCampaigns(t *testing.T) {
 // from+1 to from+n.
 func (b *backed) sentCopies(t *testing.T, from int64, n int, at time.Time) {
 	t.Helper()
+	b.runs(t, from, n)
 	if _, err := b.db.Exec(context.Background(), `
 		INSERT INTO campaign_recipients (account_id, campaign_id, run_id, status, sent_at, message_id, created_at)
 		SELECT $1, $2, $3 + i, 'sent', $4, 'auto-' || ($3 + i), $4 FROM generate_series(1, $5) i`,

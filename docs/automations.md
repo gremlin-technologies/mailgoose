@@ -270,7 +270,11 @@ What changes in the pipeline:
   still read it by id, for MG-142. `admin campaigns` leaves backing
   campaigns out, and a suspension holds their copies rather than cancelling
   them. `sending.EndBackingCampaigns` skips an automation's queued copies
-  and cancels its backing campaigns, for MG-139 to call before deleting it.
+  and cancels its backing campaigns; deleting an automation calls it.
+  **As built (MG-139):** MG-139, not MG-140, added `automation_runs` and the
+  foreign key from `campaign_recipients.run_id`; turning on, publishing,
+  pausing, resuming and discarding changes are as above, with the defaults
+  listed in `docs/decisions.md` (Dec 4, MG-139).
 
 ### When a copy can't go out
 

@@ -4359,8 +4359,10 @@ paths:
       summary: Delete an automation
       description: |
         Deletes a draft or paused automation and its published versions,
-        which can't be undone. An active one is a 409 `automation_active`:
-        pause it first.
+        which can't be undone. Its runs in progress end
+        (`automation_deleted`), and its copies still queued are skipped,
+        with their credits back. An active one is a 409
+        `automation_active`: pause it first.
       tags: [automations]
       security:
         - apiKey: []
@@ -4667,6 +4669,269 @@ paths:
           $ref: "#/components/responses/AutomationVersionConflict"
         "422":
           $ref: "#/components/responses/InvalidAutomationStep"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /v1/automations/{automation_id}/activate:
+    post:
+      operationId: activateAutomation
+      summary: Turn an automation on, after confirmation
+      description: |
+        Turning on takes two calls, as a campaign launch does.
+
+        1. Without `confirm`, nothing changes. The automation is checked
+           the way a launch checks a campaign: its draft has no
+           `problems`, each send step's email passes the launch's email
+           checks and the link check, and the account may launch. If it
+           can, the answer is a 409 `confirmation_required` whose
+           `details.summary` has the trigger, the emails, the longest path
+           and any warnings, and `details.code` a one-time code. If it
+           can't, a 422 `not_ready` lists every reason, each with the
+           `step_id` it's on where it's on one.
+        2. Show the summary to the person. Only after they say yes, call
+           again with `confirm` set to the code. In one transaction the
+           draft becomes version 1, each send step's email is copied into
+           its backing campaign (later edits to the email change nothing
+           sent until the automation is published again) and the
+           automation becomes `active`. Runs start from the next trigger;
+           contacts that already match don't start one.
+
+        The code lasts 15 minutes, works once, allows 5 wrong tries, and
+        stops working if the draft or one of its emails changes. Only a
+        draft automation can be turned on (409 `automation_status`); an
+        active or paused one publishes its changes instead. An account in
+        test mode can turn automations on: their copies go only to its test
+        addresses and its owner, and the rest are skipped. A draft-scope
+        key gets a 403.
+      tags: [automations]
+      x-required-scope: full
+      security:
+        - apiKey: []
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/AutomationId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfirmAutomationRequest"
+      responses:
+        "200":
+          description: Turned on.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomationPublished"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/AutomationConfirmation"
+        "422":
+          $ref: "#/components/responses/AutomationNotReady"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /v1/automations/{automation_id}/publish:
+    post:
+      operationId: publishAutomation
+      summary: Publish an automation's changes, after confirmation
+      description: |
+        Publishes an active or paused automation's draft as a new version,
+        in the same two calls, with the same checks and code, as
+        activateAutomation. The summary also says which live steps the
+        draft removes (`removed_steps`) and how many runs sit on them
+        (`runs_ending`): publishing ends those runs (`step_removed`). Every
+        other run carries on in the new version from the step it's on, and
+        a wait keeps the due time it had. Each send step's email is copied
+        again, so an email edited since the last publish
+        (`email_changed_since_publish`) goes out as it is now. A paused
+        automation stays paused.
+
+        Nothing to publish (the draft is the live version and no email
+        changed) is a 409 `no_changes`; a draft automation is a 409
+        `automation_status` (turn it on instead). A draft-scope key gets a
+        403.
+      tags: [automations]
+      x-required-scope: full
+      security:
+        - apiKey: []
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/AutomationId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfirmAutomationRequest"
+      responses:
+        "200":
+          description: Published.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomationPublished"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/AutomationConfirmation"
+        "422":
+          $ref: "#/components/responses/AutomationNotReady"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /v1/automations/{automation_id}/pause:
+    post:
+      operationId: pauseAutomation
+      summary: Pause an automation
+      description: |
+        Pauses an active automation: no new runs start (triggers while it's
+        paused are dropped, not kept for later), runs in progress hold where
+        they are, and copies already queued wait, then are skipped if still
+        waiting 7 days after they were queued. Waits keep counting. A paused
+        automation is answered as it is; a draft is a 409
+        `automation_status`. Its draft can still be edited, and
+        resumeAutomation turns it back on.
+      tags: [automations]
+      security:
+        - apiKey: []
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/AutomationId"
+      responses:
+        "200":
+          description: The automation, paused.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Automation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/AutomationStatusConflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /v1/automations/{automation_id}/resume:
+    post:
+      operationId: resumeAutomation
+      summary: Resume a paused automation
+      description: |
+        Turns a paused automation back on. When it has changes waiting (its
+        draft differs from the live version, or a send step's email changed
+        since it was published), resuming publishes them, in the same two
+        calls, with the same checks and code, as publishAutomation. Without
+        changes it needs no code: the draft and the account are checked,
+        and it's `active` at once. Steps that came due while it was paused
+        run straight away. An automation paused by a suspension
+        (`paused_reason` `suspended`) stays paused once the suspension is
+        lifted, until it's resumed. An active automation is answered as it
+        is (`published` false); a draft is a 409 `automation_status`. A
+        draft-scope key gets a 403.
+      tags: [automations]
+      x-required-scope: full
+      security:
+        - apiKey: []
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/AutomationId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfirmAutomationRequest"
+      responses:
+        "200":
+          description: Resumed, now or before.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomationPublished"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/AutomationConfirmation"
+        "422":
+          $ref: "#/components/responses/AutomationNotReady"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /v1/automations/{automation_id}/discard-changes:
+    post:
+      operationId: discardAutomationChanges
+      summary: Discard an automation's unpublished changes
+      description: |
+        Sets an active or paused automation's draft back to its live
+        version, counting a new `draft_version`. A draft with no changes is
+        left as it is. A draft automation, never turned on, has nothing to
+        go back to: 409 `automation_status`. Emails edited since they were
+        published aren't changed back; publishing sends them as they are
+        now.
+      tags: [automations]
+      security:
+        - apiKey: []
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/AutomationId"
+      responses:
+        "200":
+          description: The automation, its draft now the live version.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Automation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/AutomationStatusConflict"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "503":
@@ -7161,8 +7426,8 @@ components:
           description: What to fix, for a person.
     Automation:
       type: object
-      required: [id, name, status, paused_reason, draft, draft_version, live, live_version, problems, activated_at,
-        created_at, updated_at]
+      required: [id, name, status, paused_reason, draft, draft_version, live, live_version, has_unpublished_changes,
+        send_steps, problems, activated_at, created_at, updated_at]
       properties:
         id:
           type: string
@@ -7174,7 +7439,11 @@ components:
           $ref: "#/components/schemas/AutomationStatus"
         paused_reason:
           type: [string, "null"]
-          description: Why a paused automation is paused; null otherwise.
+          description: |
+            Why a paused automation is paused: `suspended` when the
+            account's suspension paused it (it stays paused once the
+            suspension is lifted, until it's resumed); null when its owner
+            paused it, and when it isn't paused.
         draft:
           $ref: "#/components/schemas/AutomationDefinition"
         draft_version:
@@ -7190,6 +7459,21 @@ components:
           type: [integer, "null"]
           minimum: 1
           description: The live version's number; null until the automation is first turned on.
+        has_unpublished_changes:
+          type: boolean
+          description: |
+            The draft differs from the live version, so its changes reach
+            runs only once published. False for a draft automation, which
+            has no live version yet.
+        send_steps:
+          type: array
+          description: |
+            The live version's send steps, in path order, each with the
+            email it sends as published and whether that email changed
+            since (`email_changed_since_publish`). Empty until the
+            automation is first turned on.
+          items:
+            $ref: "#/components/schemas/AutomationSendStep"
         problems:
           type: array
           description: The draft's gaps, the trigger's first, then each step's in path order. Empty when it's complete.
@@ -7254,6 +7538,57 @@ components:
             - type: "null"
         reentry:
           type: boolean
+    AutomationSendStep:
+      type: object
+      additionalProperties: false
+      required: [step_id, campaign_id, email_id, email_version, email_changed_since_publish]
+      description: A send step of the live version and the email it sends, as published.
+      properties:
+        step_id:
+          $ref: "#/components/schemas/AutomationStepId"
+        campaign_id:
+          type: string
+          format: uuid
+          description: The step's backing campaign, whose report has its numbers.
+        email_id:
+          type: string
+          format: uuid
+        email_version:
+          type: integer
+          description: The email's version as published.
+        email_changed_since_publish:
+          type: boolean
+          description: |
+            The email was edited since it was published. What's sent is the
+            email as published until the automation is published again.
+    ConfirmAutomationRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        confirm:
+          type: string
+          maxLength: 20
+          description: |
+            The code from the summary, given only after the person said yes
+            to it. Any case; the dash is optional.
+    AutomationPublished:
+      type: object
+      additionalProperties: false
+      required: [automation, published, version, runs_ended]
+      properties:
+        automation:
+          $ref: "#/components/schemas/Automation"
+        published:
+          type: boolean
+          description: |
+            Whether a version was published now. False for a resume with no
+            changes, or one of an automation that was already active.
+        version:
+          type: [integer, "null"]
+          description: The version published now; null when none was.
+        runs_ended:
+          type: integer
+          description: Runs ended because their step isn't in the version published (`step_removed`).
     AutomationRef:
       type: object
       additionalProperties: false
@@ -12333,6 +12668,68 @@ components:
         that name, ignoring case. `automation_limit`: the account has as
         many automations as its plan allows; `details.limit` is the limit
         and `details.count` the automations now.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/X-Request-Id"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    AutomationConfirmation:
+      description: |
+        `confirmation_required`: nothing changed. `details.summary` is what
+        the person confirms: `automation_id`, `name`, `action` (`activate`,
+        `publish` or `resume`), `trigger`, `steps` (how many), `emails`
+        (each send step's `step_id`, `email_id`, `name`, `subject`,
+        `email_version`, `from`, `reply_to`, `shared_domain`, `sender`,
+        `tracking`, and `changed`: true when the step was published before
+        with another email or version), `longest_path` (the way through
+        that takes longest: its `steps`, `emails` and `wait_minutes`),
+        `draft_version`, `live_version`, `removed_steps` and `runs_ending`
+        (live steps the draft removes, and the runs on them that would
+        end), `runs_active`, `test_mode` (only test addresses and the owner
+        get the emails) and `warnings` (the email check's warnings, each
+        with its `step_id`). `details.code` is the code that goes ahead
+        once they say yes, and `details.expires_at` when it stops working.
+        `automation_status`: the automation's status doesn't allow it;
+        `details.status` is its status. `no_changes`: there's nothing to
+        publish.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/X-Request-Id"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    AutomationNotReady:
+      description: |
+        `not_ready`: the automation can't be turned on or published;
+        `details.problems` lists each reason with its `code`, `message`,
+        `hint` and, for one on the trigger or a step, `step_id` (null for
+        the trigger). The codes are the draft's `problems` (as on the
+        Automation), a send step's email's launch problems (`missing_from`,
+        `unverified_from`, `unverified_reply_to`,
+        `missing_postal_address`, `missing_subject`, `empty_email`,
+        `invalid_html`, `merge_tag`, `check_failed`, and `unsafe_link`,
+        which also pauses the account's sending), and the account's
+        (`account_paused`, `account_suspended`, `account_in_review`,
+        `signup_rejected`, `subscription_past_due`,
+        `new_terms_not_accepted`, `over_contact_limit`), as for
+        launchCampaign. `invalid_confirmation`: the code can't be used;
+        `details.reason` is `no_code`, `expired`, `wrong`,
+        `too_many_attempts` or `changed` (the draft or an email changed
+        since the summary). Ask for a new summary.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/X-Request-Id"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    AutomationStatusConflict:
+      description: |
+        `automation_status`: the automation's status doesn't allow it, such
+        as pausing a draft; `details.status` is its status.
       headers:
         X-Request-Id:
           $ref: "#/components/headers/X-Request-Id"

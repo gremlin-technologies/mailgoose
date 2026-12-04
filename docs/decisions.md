@@ -4,6 +4,66 @@ Newest first. Each entry says who decided and whether it's confirmed. Anything
 marked **recommended** is a proposal the owner hasn't confirmed yet; treat it as
 the default until the owner does, but don't build anything hard to undo on it.
 
+## 2026-12-04: Turning automations on, publishing, pausing, as built (MG-139; reversible defaults)
+
+MG-139 adds `POST /v1/automations/{id}/activate`, `/publish`, `/pause`,
+`/resume` and `/discard-changes`, with `mailgoose automation activate`,
+`publish`, `pause`, `resume` and `discard-changes`. Turning on, publishing
+and resuming with changes work like a campaign launch: without `confirm`
+they check everything and answer 409 `confirmation_required` with a summary
+and a code; with the code they copy the draft into a new
+`automation_versions` row and snapshot each send step's email into its
+backing campaign (MG-138). It also adds `automation_runs`, the table the
+runner (MG-140) builds on, and the foreign key from
+`campaign_recipients.run_id` to it. Where the ticket left a choice, this is
+what was built:
+
+- **The checks are a launch's, per send step**: each email's launch
+  problems, its email check errors and unsafe links (which pause the account
+  as at launch, MG-64, naming the automation), plus the draft's own
+  `problems` and the account's (terms, suspended, sending paused or past
+  due, sign-up review unless in test mode, over the contact limit). Every
+  problem on a step carries `step_id` and starts "Step st_...". An
+  automation needs no test send and no credits to go live; each copy is
+  paid for when it's queued (MG-138).
+- **Codes are kept in their own table** (`automation_confirm_codes`), one
+  per automation, with the same 15 minutes and 5 tries as a launch's. A
+  code is for one action (`activate`, `publish`, `resume`), the draft at its
+  `draft_version` and each email at its version; any change asks for a new
+  summary (`invalid_confirmation`, reason `changed`).
+- **The summary's longest path is the one with the most waiting**, then the
+  most steps, then the most emails. `runs_ending` counts the active runs on
+  steps the publish removes; `runs_active` counts all of them.
+- **Publishing with nothing changed answers 409 `no_changes`.** A publish
+  where only a send step's email changed is allowed, and makes a new version
+  with the same definition, so the emails are fixed again.
+- **`has_unpublished_changes` is about the definition only** (false for a
+  draft that was never on); each send step's `email_changed_since_publish`
+  says its email has a newer version than the one snapshotted. Resume counts
+  either as changes to publish.
+- **A removed send step's backing campaign ends** at publish: its queued
+  copies are skipped and their credits come back.
+- **Publishing a paused automation keeps it paused**, and its backing
+  campaigns too.
+- **Resume with nothing to publish needs no code**, but still checks the
+  draft and the account. Resuming an active automation, or pausing a paused
+  one, answers 200 and changes nothing.
+- **Pause and discard-changes are allowed to API keys limited to drafts**
+  (neither sends anything); activate, publish and resume need a full key.
+  Discard-changes on a draft, and pause, publish or resume of a draft,
+  answer 409 `automation_status` with `details.status`.
+- **An owner's pause leaves `paused_reason` null; a suspension sets
+  `suspended`.** Suspending pauses only active automations (an owner-paused
+  one keeps its null reason), and lifting it resumes nothing.
+- **Deleting an automation ends its runs** (`automation_deleted`, the rows
+  kept, so `automation_runs.automation_id` has no foreign key) and its
+  backing campaigns, whose queued copies are skipped with credits back.
+- **`automation_runs` follows the spec's data model**, with `end_reason`
+  one of `contact_unsubscribed`, `contact_bounced`, `contact_complained`,
+  `contact_deleted`, `removed`, `automation_deleted`, `step_removed`,
+  `waited_too_long`; a deleted contact sets `contact_id` null. MG-140 builds
+  the runner on it and may add to the reasons.
+
 ## 2026-12-04: CI test limit raised to 40 minutes (MG-156, part 1; owner approved)
 
 The Build and test job's `go test` ran into its 20-minute limit on main

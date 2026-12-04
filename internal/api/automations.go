@@ -35,6 +35,7 @@ func (s *Server) automationError(w http.ResponseWriter, r *http.Request, err err
 	var re *automations.RefError
 	var vErr *automations.VersionError
 	var pe *automations.PlaceError
+	var se *automations.StatusError
 	switch {
 	case err == nil:
 		return false
@@ -72,6 +73,12 @@ func (s *Server) automationError(w http.ResponseWriter, r *http.Request, err err
 	case errors.Is(err, automations.ErrActive):
 		WriteError(w, Conflict("automation_active", "This automation is on, so it can't be deleted.").
 			WithHint("Pause it first, so no contact is left part-way through a step."))
+	case errors.As(err, &se):
+		WriteError(w, Conflict("automation_status", statusMessage(se)).
+			WithHint(statusHint(se)).WithDetails(map[string]any{"status": se.Status}))
+	case errors.Is(err, automations.ErrNoChanges):
+		WriteError(w, Conflict("no_changes", "Nothing to publish: the draft is the live version, and no email changed since it was published.").
+			WithHint("Change the draft first. `mailgoose automation get <automation>` shows it."))
 	case errors.Is(err, automations.ErrNotFound):
 		WriteError(w, NotFound("not_found", "No automation with that id in this account.").
 			WithHint("`mailgoose automation list` shows the account's automations."))
@@ -100,10 +107,22 @@ type automationJSON struct {
 	DraftVersion int                     `json:"draft_version"`
 	Live         *automations.Definition `json:"live"`
 	LiveVersion  *int                    `json:"live_version"`
-	Problems     []automationProblemJSON `json:"problems"`
-	ActivatedAt  *time.Time              `json:"activated_at"`
-	CreatedAt    time.Time               `json:"created_at"`
-	UpdatedAt    time.Time               `json:"updated_at"`
+	// HasUnpublishedChanges and SendSteps are MG-139's.
+	HasUnpublishedChanges bool                     `json:"has_unpublished_changes"`
+	SendSteps             []automationSendStepJSON `json:"send_steps"`
+	Problems              []automationProblemJSON  `json:"problems"`
+	ActivatedAt           *time.Time               `json:"activated_at"`
+	CreatedAt             time.Time                `json:"created_at"`
+	UpdatedAt             time.Time                `json:"updated_at"`
+}
+
+// automationSendStepJSON is the API's AutomationSendStep.
+type automationSendStepJSON struct {
+	StepID                   string `json:"step_id"`
+	CampaignID               string `json:"campaign_id"`
+	EmailID                  string `json:"email_id"`
+	EmailVersion             int    `json:"email_version"`
+	EmailChangedSincePublish bool   `json:"email_changed_since_publish"`
 }
 
 type automationListJSON struct {
@@ -115,9 +134,14 @@ func toAutomationJSON(a *automations.Automation) automationJSON {
 	ps := a.Problems()
 	out := automationJSON{ID: a.ID, Name: a.Name, Status: a.Status, PausedReason: a.PausedReason,
 		Draft: a.Draft, DraftVersion: a.DraftVersion, Live: a.Live, LiveVersion: a.LiveVersion,
+		HasUnpublishedChanges: a.HasUnpublishedChanges(), SendSteps: make([]automationSendStepJSON, len(a.Sends)),
 		Problems: make([]automationProblemJSON, len(ps)), CreatedAt: a.CreatedAt.UTC(), UpdatedAt: a.UpdatedAt.UTC()}
 	for i, p := range ps {
 		out.Problems[i] = automationProblemJSON{StepID: p.StepID, Code: p.Code, Message: p.Message}
+	}
+	for i, p := range a.Sends {
+		out.SendSteps[i] = automationSendStepJSON{StepID: p.StepID, CampaignID: p.CampaignID, EmailID: p.EmailID,
+			EmailVersion: p.EmailVersion, EmailChangedSincePublish: p.EmailChanged()}
 	}
 	if a.ActivatedAt != nil {
 		t := a.ActivatedAt.UTC()
@@ -288,7 +312,13 @@ func (s *Server) DeleteAutomation(w http.ResponseWriter, r *http.Request, id str
 	if c == nil || !validAutomationID(w, id) {
 		return
 	}
-	if s.automationError(w, r, s.Automations.Delete(r.Context(), c.AccountID, id)) {
+	// Through the sending package, which ends the automation's backing
+	// campaigns too (MG-139).
+	del := s.Automations.Delete
+	if s.Sending != nil {
+		del = s.Sending.DeleteAutomation
+	}
+	if s.automationError(w, r, del(r.Context(), c.AccountID, id)) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

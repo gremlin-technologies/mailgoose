@@ -29,6 +29,8 @@ func TestDeleteAccount(t *testing.T) {
 			`INSERT INTO segments (account_id, name, conditions, created_at, updated_at) VALUES ($1, 'VIPs', '{"statuses":["subscribed"]}', now(), now())`,
 			`INSERT INTO automations (account_id, name, draft, created_at, updated_at) VALUES ($1, 'Welcome', '{"trigger":null,"reentry":false,"steps":[]}', now(), now())`,
 			`INSERT INTO automation_events (account_id, contact_id, type, source, created_at) SELECT $1, id, 'signed_up', 'form', now() FROM contacts WHERE account_id = $1`,
+			`INSERT INTO automation_runs (account_id, automation_id, contact_id, version, started_at) SELECT $1, a.id, k.id, 1, now() FROM automations a, contacts k WHERE a.account_id = $1 AND k.account_id = $1`,
+			`INSERT INTO automation_confirm_codes (automation_id, account_id, action, code_hash, draft_version, expires_at, created_at) SELECT id, $1, 'activate', '\x00', 1, now(), now() FROM automations WHERE account_id = $1`,
 			`INSERT INTO unsubscribe_keys (account_id, key) VALUES ($1, decode(repeat('ab', 32), 'hex'))`,
 			`INSERT INTO unsubscribes (account_id, source) VALUES ($1, 'link')`,
 			`INSERT INTO test_sends (account_id) VALUES ($1)`,

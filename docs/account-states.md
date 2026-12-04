@@ -22,7 +22,7 @@ Every admin action takes `--reason`, which is logged with who did it
 | **Sliced first send** (MG-62), per campaign | `campaigns.slice_state`, `campaign_recipients.in_slice` | The launch, when the account is in its first 30 days from activation or has launched fewer than 3 other campaigns (whichever ends later), and the campaign has more than `SLICE_MIN` (200) recipients. The slice is `SLICE_PERCENT` (10%) rounded up, at least 200. | The send pipeline, `SLICE_WAIT` (an hour) after the slice is out: `released`, `held` (until the account's throttle lifts), or `stopped` (over the pause limits: the account is paused, the rest skipped and the campaign cancelled). A cancel, stop or suspension marks it `cancelled`. | The rest of that campaign, until its slice has been checked. | None to see or release it. The owner sees it in `mailgoose campaign get`; `admin stop-campaign <id> --reason --yes` ends the campaign. |
 | **Throttle** (MG-61) | A row in `account_throttles` whose `until` is still ahead; `campaigns.throttled_at` | SES bounce and complaint events, when a campaign of 500 or more copies goes over the early warning (`EARLY_WARNING_COMPLAINT_PERCENT` 0.05%, from 2 complaints, or `EARLY_WARNING_HARD_BOUNCE_PERCENT` 2%), or a slice does at any size when its wait is over. Each campaign throttles once. | Time only: 7 days after the latest throttle. No admin command lifts one. | The daily limit drops to the new-account limit (1,000, or the account's own limit if lower) until it lifts; the ramp then starts again from there. A held slice waits for it. | `admin account` ("THROTTLED until", Throttled lines for 30 days); `admin deliverability` |
 | **Pause** (CMP-8, MG-34, MG-79, MG-88, MG-64) | `accounts.sending_paused_at`, `sending_paused_reason`, `sending_paused_code` (`subscription_past_due` for the billing pause, otherwise null) | `admin pause`, or automatically: a campaign over the pause limits (500 or more copies and over 0.1% complaints from 2, or over 3% hard bounces; a slice at any size; a tester's stricter limits), the account's own last 30 days over the same limits (MG-88), a third throttle in 30 days, an unsafe link found at launch (MG-64), or the paid plan's payment going past due. | `admin unpause` (any pause). The payment going through lifts the past-due pause only. | Launches (`account_paused`, or `subscription_past_due`). Nothing more is batched, and a batch on its way stops before its next copy; campaigns stay `sending` and carry on where they stopped once it's lifted. Test sends and form signups still work. | `admin pause <id> --reason`; `admin unpause <id> --reason`; `admin find` (SENDING column) |
-| **Suspension** (MG-65) | `accounts.suspended_at`, `suspended_reason`, `suspended_by` | `admin suspend`; `admin reject-signup`; automatically, with the second automatic sending pause in 30 days (logged `auto_suspend`). | `admin unsuspend`. | Nearly everything: API keys and CLI logins are revoked, web sessions end, scheduled and sending campaigns are cancelled with their credits back, forms close (403 `form_closed`), and the API answers 403 `account_suspended`, except signing out, the account and, for 30 days, its session's reads (the suspension page's export). Credits stay. | `admin suspend <id> --reason`; `admin unsuspend <id> --reason` |
+| **Suspension** (MG-65) | `accounts.suspended_at`, `suspended_reason`, `suspended_by` | `admin suspend`; `admin reject-signup`; automatically, with the second automatic sending pause in 30 days (logged `auto_suspend`). | `admin unsuspend`. | Nearly everything: API keys and CLI logins are revoked, web sessions end, scheduled and sending campaigns are cancelled with their credits back, active automations are paused (`paused_reason` `suspended`, MG-139), forms close (403 `form_closed`), and the API answers 403 `account_suspended`, except signing out, the account and, for 30 days, its session's reads (the suspension page's export). Credits stay. | `admin suspend <id> --reason`; `admin unsuspend <id> --reason` |
 
 Beside these, the account's daily limit decides how much goes out, but
 never refuses a launch: copies over it wait for the next day's room.
@@ -143,6 +143,10 @@ never refuses a launch: copies over it wait for the next day's room.
 - A suspension cancels live campaigns rather than holding them, and keeps
   any pause. `unsuspend` leaves the pause, keeps old API keys revoked, and
   doesn't restart cancelled campaigns.
+- A suspension pauses active automations instead (MG-139): each gets
+  `paused_reason` `suspended` and its backing campaigns are paused. One the
+  owner had paused stays as it was. `unsuspend` resumes none; the owner
+  resumes each, which checks the account again.
 - Late bounces and complaints can still pause a suspended account; it isn't
   suspended twice.
 
@@ -151,8 +155,8 @@ never refuses a launch: copies over it wait for the next day's room.
   `automation`, `docs/automations.md`), so every hold above applies to their
   copies as to a campaign's: the daily limits, a throttle, a pause, an ended
   tester, the contact limit, test mode and suppression.
-- A suspension doesn't cancel backing campaigns: their queued copies are
-  held, as for a pause. A copy still queued 7 days after it was queued is
+- A suspension doesn't cancel backing campaigns: it pauses their
+  automations (MG-139), and their queued copies are held, as for a pause. A copy still queued 7 days after it was queued is
   skipped (`waited_too_long`) and its credit given back, whatever held it.
 - A backing campaign is never sliced, and doesn't count toward the 3
   launched campaigns that end slicing.
@@ -161,6 +165,13 @@ never refuses a launch: copies over it wait for the next day's room.
   throttled or paused the account, it does so again only on copies sent
   since, so the same copies never act twice. A tester's copies use tester
   credits, and once those are gone a copy isn't queued (`tester_limit`).
+- Turning an automation on, publishing it or resuming it (MG-139) checks the
+  account as a launch does: refused while suspended, sending paused, past
+  due, without current terms, over the contact limit, or (with full
+  sending) waiting for or refused its sign-up review. Test mode allows it.
+  An unsafe link in a send step's email pauses the account as at launch.
+- Pausing an automation pauses its backing campaigns, which hold their
+  queued copies; resuming sends them again.
 
 ## Known gaps
 

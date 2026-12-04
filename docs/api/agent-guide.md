@@ -361,6 +361,29 @@ automation sends can't be deleted (`email_in_use`); `mailgoose email get
 <email-id> --json` lists the automations that use it. A deleted tag or field
 shows up in `problems` (`tag_deleted`, `field_deleted`) on the steps that use it.
 
+Turning an automation on works like launching a campaign: two steps, and the
+person confirms in between.
+
+```sh
+mailgoose automation activate "Welcome series" --json
+mailgoose automation activate "Welcome series" --confirm <code> --json
+```
+
+The first call checks every step and each send step's email as a launch
+would, and either lists the problems, each with its `step_id`, or exits 5
+with `confirmation_required`: a summary (trigger, emails with subject and
+From, the longest path) and a code. Show the summary to the person and run
+the second call only after they say yes in the chat. Once it's on, edits
+change only the draft, and the emails stay as they were when it went live:
+`mailgoose automation get` shows `has_unpublished_changes` and, per send
+step, `email_changed_since_publish`. `mailgoose automation publish` puts the
+changes live with the same two steps; contacts on a step it removes stop
+there (`runs_ending` in the summary). `mailgoose automation pause` holds it,
+`mailgoose automation resume` carries on (with a summary and code when
+there are changes to publish), and `mailgoose automation discard-changes`
+puts the draft back to the live version. An API key limited to drafts can
+pause and discard, but not turn on, publish or resume.
+
 ## Moving from Mailchimp
 
 mailgoose reads Mailchimp's own export, or a connected Mailchimp account, and

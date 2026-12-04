@@ -334,15 +334,28 @@ func (s *Service) launchProblems(ctx context.Context, accountID string, c *campa
 		problems = append(problems, Problem{Code: SendAtPassed, Message: "The campaign's send time has passed.",
 			Hint: "Set a new one with `mailgoose campaign update " + c.ID + " --send-at <time>`, or `--send-at now`."})
 	}
+	ap, err := accountProblems(ctx, s.DB, accountID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return out, append(problems, ap...), nil
+}
+
+// accountProblems are the launch's problems with the account itself, which
+// stop a campaign's launch and an automation being turned on (MG-139)
+// alike: terms not accepted, a suspension, a pause, and a sign-up review
+// not approved (unless the account is in test mode).
+func accountProblems(ctx context.Context, q contacts.RowQuerier, accountID string) ([]Problem, error) {
+	var problems []Problem
 	var pausedAt, suspendedAt *time.Time
 	var reason, code, suspendedReason, terms, subStatus *string
 	var review, mode string
-	if err := s.DB.QueryRow(ctx, `
+	if err := q.QueryRow(ctx, `
 		SELECT sending_paused_at, sending_paused_reason, sending_paused_code, suspended_at, suspended_reason, terms_version,
 		       coalesce(review, ''), sending_mode, subscription_status
 		FROM accounts WHERE id = $1`,
 		accountID).Scan(&pausedAt, &reason, &code, &suspendedAt, &suspendedReason, &terms, &review, &mode, &subStatus); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if p := termsProblem(trimmed(terms)); p != nil {
 		problems = append(problems, *p)
@@ -388,7 +401,7 @@ func (s *Service) launchProblems(ctx context.Context, accountID string, c *campa
 				Hint:    "Reply to the email about the rejection to ask for another look; launching opens once the sign-up is approved."})
 		}
 	}
-	return out, problems, nil
+	return problems, nil
 }
 
 // testModeProblems is the launch's problem when the account is in test

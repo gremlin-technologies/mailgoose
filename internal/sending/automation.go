@@ -314,9 +314,24 @@ func (s *Service) BackingCampaign(ctx context.Context, tx pgx.Tx, accountID stri
 // automation's send steps go with it. It returns the campaigns it ended;
 // one ended already is left alone.
 func EndBackingCampaigns(ctx context.Context, tx pgx.Tx, accountID, automationID, note string, now time.Time) ([]string, error) {
-	rows, err := tx.Query(ctx, `
-		SELECT s.campaign_id::text FROM automation_send_steps s JOIN campaigns c ON c.id = s.campaign_id
-		WHERE s.automation_id::text = $1 AND c.account_id = $2 ORDER BY s.campaign_id`, automationID, accountID)
+	return endBackingSteps(ctx, tx, accountID, automationID, nil, note, now)
+}
+
+// endBackingSteps is EndBackingCampaigns for the backing campaigns of the
+// send steps given, or of every one when steps is nil: publishing a
+// version without a send step ends that step's backing campaign (MG-139).
+func endBackingSteps(ctx context.Context, tx pgx.Tx, accountID, automationID string, steps []string, note string, now time.Time) ([]string, error) {
+	if steps != nil && len(steps) == 0 {
+		return nil, nil
+	}
+	q := `SELECT s.campaign_id::text FROM automation_send_steps s JOIN campaigns c ON c.id = s.campaign_id
+		WHERE s.automation_id::text = $1 AND c.account_id = $2`
+	args := []any{automationID, accountID}
+	if steps != nil {
+		q += ` AND s.step_id = ANY($3)`
+		args = append(args, steps)
+	}
+	rows, err := tx.Query(ctx, q+` ORDER BY s.campaign_id`, args...)
 	if err != nil {
 		return nil, err
 	}

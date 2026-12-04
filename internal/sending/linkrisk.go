@@ -48,15 +48,24 @@ func unsafeLinks(problems []Problem) []string {
 // pause, which this one takes over (MG-105, as pauseAccount does), so the
 // payment going through doesn't lift it.
 func (s *Service) pauseForUnsafeLinks(ctx context.Context, accountID, campaignID string, links []string) {
-	log := s.log().With("account_id", accountID, "campaign_id", campaignID)
-	var accountName, campaignName, reason string
+	var name string
+	if err := s.DB.QueryRow(ctx, `SELECT name FROM campaigns WHERE account_id = $1 AND id = $2`, accountID, campaignID).
+		Scan(&name); err != nil {
+		s.log().ErrorContext(ctx, "pause an account for an unsafe link", "err", err, "account_id", accountID, "campaign_id", campaignID)
+		return
+	}
+	s.pauseForUnsafe(ctx, accountID, campaignID, "campaign", name, links)
+}
+
+// pauseForUnsafe is pauseForUnsafeLinks for what found the links: a
+// campaign's launch, or an automation being turned on or published
+// (MG-139). kind is "campaign" or "automation", and name its name.
+func (s *Service) pauseForUnsafe(ctx context.Context, accountID, targetID, kind, name string, links []string) {
+	log := s.log().With("account_id", accountID, kind+"_id", targetID)
+	var accountName, reason string
 	paused := false
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, `SELECT name FROM campaigns WHERE account_id = $1 AND id = $2`, accountID, campaignID).
-			Scan(&campaignName); err != nil {
-			return err
-		}
-		reason = unsafeLinkReason(campaignName, links)
+		reason = unsafeLinkReason(name, links)
 		now := s.now()
 		err := tx.QueryRow(ctx, `
 			UPDATE accounts SET sending_paused_at = coalesce(sending_paused_at, $2), sending_paused_reason = $3,
@@ -73,7 +82,7 @@ func (s *Service) pauseForUnsafeLinks(ctx context.Context, accountID, campaignID
 		_, err = tx.Exec(ctx, `
 			INSERT INTO admin_actions (actor, action, account_id, target_id, reason, details, created_at)
 			VALUES ('automatic', 'auto_pause', $1, $2, $3, $4, $5)`,
-			accountID, campaignID, reason, map[string]any{"unsafe_links": links}, now)
+			accountID, targetID, reason, map[string]any{"unsafe_links": links, "kind": kind}, now)
 		return err
 	})
 	if err != nil {
@@ -90,7 +99,7 @@ func (s *Service) pauseForUnsafeLinks(ctx context.Context, accountID, campaignID
 	}
 	s.Alert(ctx, accountName+" paused automatically for an unsafe link", fmt.Sprintf(`Sending is paused for %s (account %s).
 
-Launching campaign %q (%s) found links on Google Web Risk's phishing, malware or unwanted software lists:
+%s %q (%s) found links on Google Web Risk's phishing, malware or unwanted software lists:
   %s
 
 %s
@@ -99,7 +108,15 @@ Look into it with:
   mailgoose admin account %s
 Lift the pause with:
   mailgoose admin unpause %s --reason "..."
-`, accountName, accountID, campaignName, campaignID, strings.Join(links, "\n  "), reason, accountID, accountID))
+`, accountName, accountID, unsafeLinkFinder(kind), name, targetID, strings.Join(links, "\n  "), reason, accountID, accountID))
+}
+
+// unsafeLinkFinder says what found an unsafe link, for the ops alert.
+func unsafeLinkFinder(kind string) string {
+	if kind == "automation" {
+		return "Turning on or publishing automation"
+	}
+	return "Launching campaign"
 }
 
 // unsafeLinkReason is what the account's owner is told.

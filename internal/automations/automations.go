@@ -101,6 +101,10 @@ type Automation struct {
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 
+	// Sends are the live version's send steps with the email each one's
+	// backing campaign holds (MG-139); empty until it's turned on.
+	Sends []PublishedSend
+
 	// refs says which tags, fields, emails and forms the draft names are
 	// the account's; the Service fills it in.
 	refs *Refs
@@ -226,7 +230,7 @@ func loadRefs(ctx context.Context, db querier, accountID string, as ...*Automati
 	for _, a := range as {
 		a.refs = refs
 	}
-	return nil
+	return loadSends(ctx, db, as...)
 }
 
 // get reads one automation with its refs.
@@ -424,25 +428,16 @@ func (s *Service) Update(ctx context.Context, accountID, id string, u Update) (*
 	return a, err
 }
 
-// Delete deletes a draft or paused automation and its versions. An active
-// one is refused (ErrActive): pause it first, so no run is mid-step.
+// Delete deletes a draft or paused automation and its versions, and ends
+// its runs (DeleteTx). An active one is refused (ErrActive): pause it
+// first, so no run is mid-step. An automation that was ever turned on has
+// backing campaigns to end too, so the API deletes through the sending
+// package (Service.DeleteAutomation), which does both.
 func (s *Service) Delete(ctx context.Context, accountID, id string) error {
 	if !uuidPattern.MatchString(id) {
 		return ErrNotFound
 	}
 	return pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
-		var status string
-		err := tx.QueryRow(ctx, `SELECT status FROM automations WHERE account_id = $1 AND id = $2 FOR UPDATE`, accountID, id).Scan(&status)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrNotFound
-		}
-		if err != nil {
-			return err
-		}
-		if status == StatusActive {
-			return ErrActive
-		}
-		_, err = tx.Exec(ctx, `DELETE FROM automations WHERE id = $1`, id)
-		return err
+		return DeleteTx(ctx, tx, accountID, id, s.now())
 	})
 }
