@@ -81,6 +81,18 @@ To keep the outbox small, an event is only written when the account has an
 active automation with a matching trigger type; processed events are pruned
 after 7 days.
 
+**As built (MG-137):** create and update contact don't write tags; every
+writer that does (bulk tag and untag, form signup, CSV, paste and Mailchimp
+imports, and MG-140's tag steps through `contacts.SetTag`) goes through
+`contacts.writeTags`, which changes the tags and records their events in
+one statement; deleting a tag is the one allowlisted writer. Events are
+written only for subscribed contacts: confirming records `signed_up`, then
+`tag_added` (source `confirm`) for each tag the contact has, and moving an
+unconfirmed contact to subscribed in the web app or API records its tags
+the same way (no `signed_up`). The match is on the live trigger's type and
+its tag, or for `signed_up` any form or the same form. A deleted contact or
+tag takes its events with it.
+
 ## Steps
 
 | Step | What it does | Settings |
@@ -349,7 +361,26 @@ is `mailgoose automation` (alias `automations`).
 | `DELETE /v1/automations/{id}/runs/{run}` | `automation runs remove <automation> <run>` |
 
 - Step operations take the draft's `draft_version` and refuse a stale one
-  (409), as block operations do.
+  (409 `version_conflict`, with `details.current_draft_version`), as block
+  operations do. A change that leaves the draft as it was (importing the
+  same document, moving a step to where it is) saves nothing and keeps the
+  `draft_version`.
+- **As built (MG-136):** a path is named `trigger` (the main path) or an
+  if/else's id with `:yes` or `:no`. Add and move take `after` (a step on
+  the path) or `path` (first on it); an add with neither goes last on the
+  main path. Nothing goes after an if/else, an if/else is added only at the
+  end of a path, and a step moves only along its own path; each of these is
+  a 422 `invalid_position`. An unknown step is a 404 `step_not_found`. A
+  client can't choose a new step's id; an imported document's steps keep
+  theirs, steps without one get new ids, and an id the automation once had
+  for a step it no longer has is refused, since every id given out is kept
+  in `automations.step_ids`.
+- A tag, field, email or form an automation names that has since been
+  deleted shows as a problem (`tag_deleted`, `field_deleted`,
+  `email_deleted`, `form_deleted`) on its step, or on the trigger, worked
+  out whenever problems are. Deleting a tag or field isn't refused for it;
+  deleting an email is (`email_in_use`, naming the automations), and every
+  email answer lists its `automations`.
 - **Test** sends every send step's email, in path order, to the owner's
   address or a confirmed test address, now, with no waits and no tags
   changed, through the test-send path (MG-29), its limits and credits.
@@ -528,3 +559,6 @@ Every **Default** above, in one list:
 13. 20 automations, 50 steps, if/else 5 deep, waits up to 365 days.
 14. No extra gate on bulk tag changes; turning on and publishing need the
     confirm (agents use the code).
+15. Tag changes on contacts that aren't subscribed record no event; moving
+    an unconfirmed contact to subscribed in the web app or API counts its
+    tags, as a confirmation does (MG-137).

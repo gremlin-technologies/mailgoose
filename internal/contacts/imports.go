@@ -1588,11 +1588,10 @@ func (s *Service) importBatch(ctx context.Context, j *importJob, rows []csvRow, 
 	}
 	if len(ids) > 0 && len(j.tagIDs) > 0 {
 		// Tags deleted since the import was created are left out.
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO contact_tags (contact_id, tag_id, created_at)
-			SELECT c.id, t.id, $4 FROM unnest($1::uuid[]) AS c(id)
-			CROSS JOIN tags t WHERE t.account_id = $2 AND t.id = ANY($3::uuid[])
-			ON CONFLICT DO NOTHING`, ids, j.accountID, j.tagIDs, now); err != nil {
+		if _, _, err := writeTags(ctx, tx, j.accountID, true, `
+			SELECT c.id, t.id FROM unnest($1::uuid[]) AS c(id)
+			CROSS JOIN tags t WHERE t.account_id = $2 AND t.id = ANY($3::uuid[])`,
+			[]any{ids, j.accountID, j.tagIDs}, Origin{Source: FromImport}, now); err != nil {
 			return err
 		}
 	}
@@ -1745,9 +1744,8 @@ func (s *Service) tagFromCells(ctx context.Context, tx pgx.Tx, accountID string,
 			}
 		}
 	}
-	_, err = tx.Exec(ctx, `
-		INSERT INTO contact_tags (contact_id, tag_id, created_at) SELECT x.c, x.t, $3 FROM unnest($1::uuid[], $2::uuid[]) AS x(c, t)
-		ON CONFLICT DO NOTHING`, contactIDs, tagIDs, now)
+	_, _, err = writeTags(ctx, tx, accountID, true, `SELECT x.c, x.t FROM unnest($1::uuid[], $2::uuid[]) AS x(c, t)`,
+		[]any{contactIDs, tagIDs}, Origin{Source: FromImport}, now)
 	return err
 }
 

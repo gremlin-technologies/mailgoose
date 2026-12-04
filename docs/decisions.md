@@ -48,6 +48,101 @@ the automation tickets.
   and how required fields are marked. **Open:** columns on forms. A hosted
   page was open here and was added the same day (entry above).
 
+## 2026-12-04: Automation trigger events, as built (MG-137; reversible defaults)
+
+MG-137 adds the `automation_events` table (the outbox the runner, MG-140,
+reads) and records an event wherever a contact gains or loses a tag or
+signs up through a form, in the same transaction as the change. Every write
+to `contact_tags` goes through one helper, `contacts.writeTags`, which
+changes the tags and records their events in one statement (a bulk change
+of 10,000 contacts is one statement); `contacts.SetTag` wraps it for
+MG-140's add and remove tag steps, taking the source `automation` and a
+depth. A test scans the Go source for SQL that writes `contact_tags` and
+fails on any write outside the helper, except deleting a tag (allowlisted:
+a deleted tag fires nothing). Where the ticket and `docs/automations.md`
+left a choice, this is what was built:
+
+- **Events are written for subscribed contacts only.** The spec says an
+  unconfirmed contact never starts a run, a tag removed while unconfirmed
+  fires nothing, and tags gained while unconfirmed count at confirmation;
+  so a tag change on an unconfirmed, unsubscribed, bounced or complained
+  contact records nothing at the time, and confirming records `tag_added`
+  (source `confirm`) for every tag the contact then has, after its
+  `signed_up`. Other option: record every change and let the runner skip
+  them, which would fire a confirmed contact's tags twice.
+- **Moving an unconfirmed contact to subscribed in the web app or API
+  counts its tags too** (`tag_added`, source `app` or `api`), as a
+  confirmation does, but isn't a `signed_up`: only forms fire that.
+- **The matching check is on the live trigger's type and its tag** (for
+  `signed_up`, any form or the same form), not the type alone, so a bulk
+  change of an unrelated tag writes no events. Only `active` automations
+  with a live version count; a draft's trigger and paused automations
+  don't. Other option: the type alone, as the ticket's minimum.
+- **`signed_up` at confirmation is source `confirm`**, with the form the
+  consent record names (none when the form was deleted since). An
+  unsubscribed contact that signs up again through any form confirms, and
+  that is a `signed_up`. Tag events a form makes carry its `form_id` too.
+- **`app` is a web session; `api` is an API key or a CLI token.**
+- **Import events are recorded with source `import`**, as the spec says
+  ("stored for the record"), under the same matching check; the runner
+  starts nothing for them.
+- **A deleted contact or tag takes its events with it** (foreign keys with
+  `ON DELETE CASCADE`), so it fires nothing even before the runner gets to
+  it. `form_id` isn't a foreign key. Account deletion empties the table
+  with the others.
+- **Processed events are deleted 7 days after `processed_at`** by the
+  hourly pruner (`reports.Prune`); unprocessed ones are kept however old.
+
+## 2026-12-04: Automation steps, as built (MG-136; reversible defaults)
+
+MG-136 adds the step operations (`POST /v1/automations/{id}/steps`,
+`PATCH` and `DELETE …/steps/{step}`, `POST …/steps/{step}/move`), the whole
+definition (`GET`/`PUT /v1/automations/{id}/definition`), `mailgoose
+automation step add|update|move|remove`, `automation export` and
+`automation import --file`, and the in-use rules. Where the ticket left a
+choice, this is what was built:
+
+- **Paths are named `trigger` or `<if/else id>:yes|no`.** Add and move
+  take `after` (a step on the path) or `path` (first on it), not both. An
+  add with neither goes last on the trigger's path, and is refused when
+  that path ends with an if/else. A move also takes `path`, so a step can
+  move to the top of its own path.
+- **Placement errors are 422 `invalid_position`** (after an if/else, an
+  if/else not at the end of a path, a move to another path, a move after
+  itself) and are checked before the step itself. An unknown step, or a
+  step id that isn't one, is 404 `step_not_found`.
+- **A stale `draft_version` is 409 `version_conflict` with
+  `details.current_draft_version`**, as email block operations do with
+  `version`. `DELETE` takes it as a query parameter.
+- **Clients can't give a new step's id on add** (422 `invalid_definition`).
+  On `PUT` and import, steps keep the ids they bring and steps without one
+  get new ids; an id the automation once had for a step that is in neither
+  its draft nor its live version is refused, since ids are never reused.
+  Every id given out by add, `PUT` or import goes into
+  `automations.step_ids`.
+- **A change that leaves the draft as it was saves nothing** (a `PUT` of
+  the same document, a move to the same place) and keeps `draft_version`,
+  so export then import round-trips without a new version.
+- **`PUT` checks the trigger's tag or form only when the trigger
+  changed**, so a draft whose trigger tag was deleted since still
+  round-trips; its problem shows instead.
+- **A step update merges the fields given** into the step and validates
+  the result; `id` and `type`, and an if/else's paths, can't be changed
+  that way (422 `invalid_definition`).
+- **Deleted references are problems, worked out on every read:**
+  `tag_deleted` (a trigger's tag, an add or remove tag step, a has_tag
+  condition), `field_deleted` (a field condition), `email_deleted` (a send
+  step) and `form_deleted` (a signup trigger's form). Deleting a tag or
+  field an automation uses isn't refused; `field_in_use` still covers
+  campaigns' emails only, not automation emails' merge tags.
+- **Deleting an email that a draft or live automation sends is 409
+  `email_in_use`**, naming the automations (`details.automations`), and
+  every Email answer, not only `GET`, lists its `automations`.
+- **`automation import --file` takes a bare definition, `automation
+  export --json`, or `automation get --json`** (its draft). The CLI's step
+  commands use the current `draft_version` unless `--draft-version` is
+  given.
+
 ## 2026-12-04: Automations' model, definition and CRUD, as built (MG-135; reversible defaults)
 
 MG-135 adds the `automations` and `automation_versions` tables, the
@@ -98,7 +193,8 @@ changed in MG-136; nothing runs yet. Where the ticket and
 - **Step ids are never reused.** Each automation keeps every step id it has
   ever had (`automations.step_ids`), so a removed step's id is never given
   to a new one and runs can be moved by id at publish. The column is added
-  here and filled from MG-136, when steps are first made.
+  here and filled from MG-136 (add, `PUT` and import), when steps are
+  first made.
 - **20 automations per account, any status**, as `automations.Limit(plan)`
   (`FreeLimit`, `PaidLimit`), returned as `automation_limit` in
   `GET /v1/plan`; the 21st is a 409 `automation_limit` naming the limit and

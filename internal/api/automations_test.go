@@ -53,15 +53,56 @@ func activeAutomation(t *testing.T, h http.Handler) {
 // or to one that doesn't exist when the test added none. TAG in body
 // becomes the test's tag.
 func automationPath(method, body string) func(*testing.T) *http.Request {
+	return automationSubPath(method, "", body)
+}
+
+// automationSubPath is automationPath with suffix after the automation's
+// id. EMAIL in body becomes the test's email.
+func automationSubPath(method, suffix, body string) func(*testing.T) *http.Request {
 	return func(t *testing.T) *http.Request {
 		id := "00000000-0000-4000-8000-000000000000"
 		if v, ok := addedAutomations.Load(t); ok {
 			id = v.(string)
 		}
 		if body != "" {
-			return withTag(method, "/v1/automations/"+id, body)(t)
+			email := noSuchID
+			if v, ok := addedEmails.Load(t); ok {
+				email = v.(string)
+			}
+			return withTag(method, "/v1/automations/"+id+suffix, strings.ReplaceAll(body, "EMAIL", email))(t)
 		}
-		return httptest.NewRequest(method, "/v1/automations/"+id, nil)
+		return httptest.NewRequest(method, "/v1/automations/"+id+suffix, nil)
+	}
+}
+
+// steppedDraft is a draft with a wait (st_aaaaaa) and an if/else
+// (st_bbbbbb) whose yes path adds the test's tag (st_cccccc).
+const steppedDraft = `{"draft_version":1,"definition":{"trigger":{"type":"tag_added","tag_id":"TAG"},"reentry":false,"steps":[
+	{"id":"st_aaaaaa","type":"wait","amount":2,"unit":"days"},
+	{"id":"st_bbbbbb","type":"branch","condition":{"type":"has_tag","tag_id":"TAG"},"yes":[{"id":"st_cccccc","type":"add_tag","tag_id":"TAG"}],"no":[]}]}}`
+
+// steppedAutomation is addedAutomation with steppedDraft as its draft, at
+// draft_version 2.
+func steppedAutomation(t *testing.T, h http.Handler) {
+	t.Helper()
+	addedAutomation(t, h)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, bearer(automationSubPath(http.MethodPut, "/definition", steppedDraft))(t))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("stepped automation: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// emailInAutomation is an email (addedEmail) that the test's automation
+// sends in its draft.
+func emailInAutomation(t *testing.T, h http.Handler) {
+	t.Helper()
+	addedEmail(t, h)
+	addedAutomation(t, h)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, bearer(automationSubPath(http.MethodPost, "/steps", `{"draft_version":1,"step":{"type":"send_email","email_id":"EMAIL"}}`))(t))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("send step: %d %s", rec.Code, rec.Body)
 	}
 }
 
@@ -270,5 +311,168 @@ func TestAutomationActive(t *testing.T) {
 	h.ServeHTTP(rec, bearer(automationPath(http.MethodDelete, ""))(t))
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "automation_active") {
 		t.Errorf("delete active: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// MG-136: an automation is built a step at a time through the API, each
+// change at the draft's draft_version, and exported and imported whole.
+func TestAutomationSteps(t *testing.T) {
+	s := draftKey(authServer)(t)
+	h := s.Handler()
+	do := func(req func(*testing.T) *http.Request) (int, map[string]any) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, bearer(req)(t))
+		var body map[string]any
+		_ = json.Unmarshal(rec.Body.Bytes(), &body)
+		return rec.Code, body
+	}
+	errCode := func(body map[string]any) string {
+		e, _ := body["error"].(map[string]any)
+		c, _ := e["code"].(string)
+		return c
+	}
+	addedEmail(t, h)
+	addedAutomation(t, h)
+	tag, _ := addedTags.Load(t)
+	sub := func(method, suffix, body string) func(*testing.T) *http.Request {
+		return automationSubPath(method, suffix, body)
+	}
+
+	// The first step goes on the trigger's path.
+	code, b := do(sub(http.MethodPost, "/steps", `{"draft_version":1,"step":{"type":"send_email","email_id":"EMAIL"}}`))
+	if code != http.StatusCreated || b["path"] != "trigger" || b["index"] != 0.0 {
+		t.Fatalf("add: %d %v", code, b)
+	}
+	send := b["step"].(map[string]any)["id"].(string)
+	if a := b["automation"].(map[string]any); a["draft_version"] != 2.0 || b["step"].(map[string]any)["tracking"] != true {
+		t.Errorf("add: %v", b)
+	}
+	// A stale draft_version is refused, naming the current one.
+	code, b = do(sub(http.MethodPost, "/steps", `{"draft_version":1,"step":{"type":"wait"}}`))
+	if d, _ := b["error"].(map[string]any)["details"].(map[string]any); code != http.StatusConflict || errCode(b) != "version_conflict" || d["current_draft_version"] != 2.0 {
+		t.Errorf("stale: %d %v", code, b)
+	}
+	code, b = do(sub(http.MethodPost, "/steps", `{"draft_version":2,"step":{"type":"wait","amount":2}}`))
+	if code != http.StatusCreated || b["index"] != 1.0 {
+		t.Fatalf("wait: %d %v", code, b)
+	}
+	wait := b["step"].(map[string]any)["id"].(string)
+	code, b = do(sub(http.MethodPost, "/steps", `{"draft_version":3,"step":{"type":"branch","condition":{"type":"opened","step_id":"`+send+`"}}}`))
+	if code != http.StatusCreated {
+		t.Fatalf("if/else: %d %v", code, b)
+	}
+	branch := b["step"].(map[string]any)["id"].(string)
+	// Nothing goes after an if/else, and an if/else only at a path's end.
+	for _, body := range []string{
+		`{"draft_version":4,"step":{"type":"wait"}}`,
+		`{"draft_version":4,"step":{"type":"wait"},"after":"` + branch + `"}`,
+		`{"draft_version":4,"step":{"type":"branch"},"after":"` + send + `"}`,
+		`{"draft_version":4,"step":{"type":"wait"},"path":"` + wait + `:yes"}`,
+	} {
+		if code, b := do(sub(http.MethodPost, "/steps", body)); code != http.StatusUnprocessableEntity || errCode(b) != "invalid_position" {
+			t.Errorf("%s: %d %v", body, code, b)
+		}
+	}
+	if code, b := do(sub(http.MethodPost, "/steps", `{"draft_version":4,"step":{"type":"wait","amount":0},"path":"trigger"}`)); code != http.StatusUnprocessableEntity ||
+		errCode(b) != "invalid_definition" || b["error"].(map[string]any)["details"].(map[string]any)["path"] != "step.amount" {
+		t.Errorf("bad wait: %d %v", code, b)
+	}
+	code, b = do(sub(http.MethodPost, "/steps", `{"draft_version":4,"step":{"type":"add_tag","tag_id":"TAG"},"path":"`+branch+`:yes"}`))
+	if code != http.StatusCreated || b["path"] != branch+":yes" {
+		t.Fatalf("on the yes path: %d %v", code, b)
+	}
+	tagStep := b["step"].(map[string]any)["id"].(string)
+	code, b = do(sub(http.MethodPost, "/steps", `{"draft_version":5,"step":{"type":"remove_tag"},"path":"`+branch+`:no"}`))
+	if code != http.StatusCreated || len(b["automation"].(map[string]any)["problems"].([]any)) != 1 {
+		t.Fatalf("on the no path: %d %v", code, b)
+	}
+	noStep := b["step"].(map[string]any)["id"].(string)
+
+	// Update, then move along a path; a move across the if/else is refused.
+	code, b = do(sub(http.MethodPatch, "/steps/"+noStep, `{"draft_version":6,"fields":{"tag_id":"TAG"}}`))
+	if code != http.StatusOK || b["step"].(map[string]any)["tag_id"] != tag || len(b["automation"].(map[string]any)["problems"].([]any)) != 0 {
+		t.Errorf("update: %d %v", code, b)
+	}
+	code, b = do(sub(http.MethodPost, "/steps/"+wait+"/move", `{"draft_version":7,"path":"trigger"}`))
+	if code != http.StatusOK || b["index"] != 0.0 {
+		t.Errorf("move: %d %v", code, b)
+	}
+	if code, b := do(sub(http.MethodPost, "/steps/"+tagStep+"/move", `{"draft_version":8,"after":"`+wait+`"}`)); code != http.StatusUnprocessableEntity || errCode(b) != "invalid_position" {
+		t.Errorf("move across: %d %v", code, b)
+	}
+	if code, b := do(sub(http.MethodPost, "/steps/"+branch+"/move", `{"draft_version":8,"path":"trigger"}`)); code != http.StatusUnprocessableEntity {
+		t.Errorf("move the if/else up: %d %v", code, b)
+	}
+	if code, b := do(sub(http.MethodPatch, "/steps/st_zzzzzz", `{"draft_version":8,"fields":{"amount":1}}`)); code != http.StatusNotFound || errCode(b) != "step_not_found" {
+		t.Errorf("unknown step: %d %v", code, b)
+	}
+	if code, b := do(sub(http.MethodPatch, "/steps/nope", `{"draft_version":8,"fields":{"amount":1}}`)); code != http.StatusNotFound || errCode(b) != "step_not_found" {
+		t.Errorf("bad step id: %d %v", code, b)
+	}
+
+	// Export, then import it back: nothing changes, the version included.
+	code, exp := do(sub(http.MethodGet, "/definition", ""))
+	if code != http.StatusOK || exp["draft_version"] != 8.0 {
+		t.Fatalf("export: %d %v", code, exp)
+	}
+	def, _ := json.Marshal(exp["definition"])
+	code, b = do(sub(http.MethodPut, "/definition", `{"draft_version":8,"definition":`+string(def)+`}`))
+	if code != http.StatusOK || b["draft_version"] != 8.0 {
+		t.Errorf("import unchanged: %d %v", code, b)
+	}
+	if again, _ := json.Marshal(b["draft"]); string(again) != string(def) {
+		t.Errorf("round trip:\n%s\n%s", again, def)
+	}
+	if code, b := do(sub(http.MethodPut, "/definition", `{"draft_version":7,"definition":`+string(def)+`}`)); code != http.StatusConflict || errCode(b) != "version_conflict" {
+		t.Errorf("stale import: %d %v", code, b)
+	}
+
+	// Removing the if/else takes its paths; their ids aren't reused, so an
+	// import that brings one back is refused.
+	code, b = do(sub(http.MethodDelete, "/steps/"+branch+"?draft_version=8", ""))
+	if ids, _ := json.Marshal(b["removed_step_ids"]); code != http.StatusOK || string(ids) != `["`+branch+`","`+tagStep+`","`+noStep+`"]` {
+		t.Errorf("remove: %d %v", code, b)
+	}
+	if steps := b["automation"].(map[string]any)["draft"].(map[string]any)["steps"].([]any); len(steps) != 2 {
+		t.Errorf("left: %v", steps)
+	}
+	code, b = do(sub(http.MethodPut, "/definition", `{"draft_version":9,"definition":`+string(def)+`}`))
+	if code != http.StatusUnprocessableEntity || errCode(b) != "invalid_definition" {
+		t.Errorf("import a removed id: %d %v", code, b)
+	}
+
+	// The email's GET names the automation, and deleting it is refused.
+	code, b = do(emailPath(http.MethodGet, "", ""))
+	if as, _ := b["automations"].([]any); code != http.StatusOK || len(as) != 1 || as[0].(map[string]any)["name"] != "Welcome" {
+		t.Errorf("email automations: %d %v", code, b["automations"])
+	}
+	code, b = do(emailPath(http.MethodDelete, "", ""))
+	if d, _ := b["error"].(map[string]any)["details"].(map[string]any); code != http.StatusConflict || errCode(b) != "email_in_use" ||
+		len(d["automations"].([]any)) != 1 || !strings.Contains(b["error"].(map[string]any)["message"].(string), `"Welcome"`) {
+		t.Errorf("delete email in use: %d %v", code, b)
+	}
+	if code, _ := do(sub(http.MethodDelete, "/steps/"+send+"?draft_version=9", "")); code != http.StatusOK {
+		t.Fatalf("remove the send: %d", code)
+	}
+	if code, _ := do(emailPath(http.MethodDelete, "", "")); code != http.StatusNoContent {
+		t.Errorf("delete email no longer used: %d", code)
+	}
+
+	// A deleted tag shows as a problem on the steps that name it.
+	code, b = do(sub(http.MethodPost, "/steps", `{"draft_version":10,"step":{"type":"add_tag","tag_id":"TAG"}}`))
+	if code != http.StatusCreated {
+		t.Fatalf("add tag step: %d %v", code, b)
+	}
+	if code, _ := do(request(http.MethodDelete, "/v1/tags/"+tag.(string))); code != http.StatusNoContent && code != http.StatusOK {
+		t.Fatalf("delete tag: %d", code)
+	}
+	_, a := do(automationPath(http.MethodGet, ""))
+	var codes []string
+	for _, p := range a["problems"].([]any) {
+		codes = append(codes, p.(map[string]any)["code"].(string))
+	}
+	if strings.Join(codes, " ") != "tag_deleted tag_deleted" {
+		t.Errorf("problems after the tag's delete: %v", a["problems"])
 	}
 }

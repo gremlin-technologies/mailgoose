@@ -20,13 +20,20 @@ import (
 // email is the API's Email. The document stays raw JSON, so `email get
 // --json` prints it exactly as the API sent it.
 type email struct {
-	ID        string          `json:"id"`
-	Name      string          `json:"name"`
-	Kind      string          `json:"kind"`
-	Version   int             `json:"version"`
-	Document  json.RawMessage `json:"document"`
-	CreatedAt time.Time       `json:"created_at"`
-	UpdatedAt time.Time       `json:"updated_at"`
+	ID          string            `json:"id"`
+	Name        string            `json:"name"`
+	Kind        string            `json:"kind"`
+	Version     int               `json:"version"`
+	Document    json.RawMessage   `json:"document"`
+	Automations []emailAutomation `json:"automations"`
+	CreatedAt   time.Time         `json:"created_at"`
+	UpdatedAt   time.Time         `json:"updated_at"`
+}
+
+// emailAutomation is the API's AutomationRef.
+type emailAutomation struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 type emailSummary struct {
@@ -128,6 +135,13 @@ func (a *App) printEmail(e email, verb string) {
 		from = strings.TrimSpace(from + " <" + *doc.Settings.FromEmail + ">")
 	}
 	fmt.Fprintf(tw, "From:\t%s\n", orDash(from))
+	if len(e.Automations) > 0 {
+		names := make([]string, len(e.Automations))
+		for i, au := range e.Automations {
+			names[i] = fmt.Sprintf("%q (%s)", au.Name, au.ID)
+		}
+		fmt.Fprintf(tw, "Automations:\t%s\n", strings.Join(names, ", "))
+	}
 	_ = tw.Flush()
 	if doc.HTML != nil {
 		fmt.Fprintf(a.Stdout, "\nHTML: %d bytes. `mailgoose email get %s --json` shows it.\n", len(*doc.HTML), e.ID)

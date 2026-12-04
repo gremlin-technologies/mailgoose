@@ -100,10 +100,26 @@ type Automation struct {
 	ActivatedAt *time.Time
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+
+	// refs says which tags, fields, emails and forms the draft names are
+	// the account's; the Service fills it in.
+	refs *Refs
 }
 
-// Problems lists the draft's gaps (Definition.Problems).
-func (a *Automation) Problems() []Problem { return a.Draft.Problems() }
+// Problems lists the draft's gaps (Definition.ProblemsWith), including
+// tags, fields, emails and forms it names that the account doesn't have
+// (any longer).
+func (a *Automation) Problems() []Problem { return a.Draft.ProblemsWith(a.refs) }
+
+// VersionError means a change named a draft_version that isn't the
+// automation's current one: its draft changed since it was read.
+type VersionError struct {
+	Current int
+}
+
+func (e *VersionError) Error() string {
+	return fmt.Sprintf("automations: draft version is %d", e.Current)
+}
 
 // Service keeps automations.
 type Service struct {
@@ -162,6 +178,64 @@ func scan(row pgx.Row) (*Automation, error) {
 // querier is a pool or a transaction.
 type querier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
+
+// loadRefs works out, for each automation, which of the tags, fields,
+// emails and forms its draft names are the account's, looking each kind up
+// once for all of them.
+func loadRefs(ctx context.Context, db querier, accountID string, as ...*Automation) error {
+	var tags, fields, emails, forms []string
+	for _, a := range as {
+		t, f, e, fo := a.Draft.References()
+		tags, fields, emails, forms = append(tags, t...), append(fields, f...), append(emails, e...), append(forms, fo...)
+	}
+	have := func(table string, ids []string) (map[string]bool, error) {
+		out := map[string]bool{}
+		if len(ids) == 0 {
+			return out, nil
+		}
+		rows, err := db.Query(ctx, `SELECT id::text FROM `+table+` WHERE account_id = $1 AND id::text = ANY($2)`, accountID, ids)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				return nil, err
+			}
+			out[id] = true
+		}
+		return out, rows.Err()
+	}
+	refs := &Refs{}
+	var err error
+	if refs.Tags, err = have("tags", tags); err != nil {
+		return err
+	}
+	if refs.Fields, err = have("contact_fields", fields); err != nil {
+		return err
+	}
+	if refs.Emails, err = have("emails", emails); err != nil {
+		return err
+	}
+	if refs.Forms, err = have("forms", forms); err != nil {
+		return err
+	}
+	for _, a := range as {
+		a.refs = refs
+	}
+	return nil
+}
+
+// get reads one automation with its refs.
+func get(ctx context.Context, db querier, accountID, id string) (*Automation, error) {
+	a, err := scan(db.QueryRow(ctx, `SELECT `+columns+from+` WHERE a.account_id = $1 AND a.id = $2`, accountID, id))
+	if err != nil {
+		return nil, err
+	}
+	return a, loadRefs(ctx, db, accountID, a)
 }
 
 // checkTrigger checks that the tag or form a trigger names is one of the
@@ -230,7 +304,7 @@ func (s *Service) Create(ctx context.Context, accountID, name string, trigger *T
 		if err != nil {
 			return err
 		}
-		a, err = scan(tx.QueryRow(ctx, `SELECT `+columns+from+` WHERE a.id = $1`, id))
+		a, err = get(ctx, tx, accountID, id)
 		return err
 	})
 	return a, err
@@ -241,7 +315,7 @@ func (s *Service) Get(ctx context.Context, accountID, id string) (*Automation, e
 	if !uuidPattern.MatchString(id) {
 		return nil, ErrNotFound
 	}
-	return scan(s.DB.QueryRow(ctx, `SELECT `+columns+from+` WHERE a.account_id = $1 AND a.id = $2`, accountID, id))
+	return get(ctx, s.DB, accountID, id)
 }
 
 // Cursor is the keyset position after an automation in List order.
@@ -279,7 +353,10 @@ func (s *Service) List(ctx context.Context, accountID, name string, after *Curso
 		}
 		out = append(out, a)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, loadRefs(ctx, s.DB, accountID, out...)
 }
 
 // Update is a change to an automation. Nil fields stay as they are.
@@ -341,7 +418,7 @@ func (s *Service) Update(ctx context.Context, accountID, id string, u Update) (*
 		if err != nil {
 			return err
 		}
-		a, err = scan(tx.QueryRow(ctx, `SELECT `+columns+from+` WHERE a.id = $1`, id))
+		a, err = get(ctx, tx, accountID, id)
 		return err
 	})
 	return a, err

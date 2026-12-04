@@ -2228,6 +2228,130 @@ export interface paths {
         patch: operations["updateAutomation"];
         trace?: never;
     };
+    "/v1/automations/{automation_id}/definition": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export an automation's draft
+         * @description The draft's whole definition document and its `draft_version`.
+         *     Sending the `definition` back with replaceAutomationDefinition
+         *     saves it unchanged.
+         */
+        get: operations["getAutomationDefinition"];
+        /**
+         * Replace an automation's whole draft
+         * @description Replaces the draft with the `definition` given, checked whole, if
+         *     `draft_version` is still the draft's (409 `version_conflict`
+         *     otherwise). Steps keep the ids they bring; a step without an `id`
+         *     gets a new one. An id this automation once had for a step that's in
+         *     neither its draft nor its live version is refused, since step ids
+         *     are never reused. A malformed document is a 422
+         *     `invalid_definition` naming the place; an unfinished one saves,
+         *     with its gaps in `problems`. A new trigger's tag or form must be
+         *     one of the account's (`unknown_tag`, `unknown_form`). A definition
+         *     that's the same as the draft saves nothing and keeps the
+         *     `draft_version`. On an active or paused automation this is its
+         *     draft, which reaches runs only once it's published.
+         */
+        put: operations["replaceAutomationDefinition"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/automations/{automation_id}/steps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a step
+         * @description Adds one step to the draft. Where it goes: `after` a step (right
+         *     after it, on its path), or first on a `path`: `trigger` for the
+         *     trigger's path, or an if/else's id and `:yes` or `:no`. With
+         *     neither it goes last on the trigger's path. An if/else goes only at
+         *     the end of a path, and nothing goes after one (422
+         *     `invalid_position`). The step is checked as in a whole document
+         *     and may be incomplete; leave out its `id`, and those of any steps
+         *     on a new if/else's paths, to get new ones (ids are never reused).
+         *     `draft_version` is the draft's version when you read it (409
+         *     `version_conflict` if it changed since).
+         */
+        post: operations["addAutomationStep"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/automations/{automation_id}/steps/{step_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a step
+         * @description Removes the step from the draft; an if/else takes the steps on its
+         *     paths with it. Their ids are never given out again. An `opened` or
+         *     `clicked` condition that named a removed send step shows a
+         *     `step_not_before` problem. `draft_version` works as in
+         *     addAutomationStep.
+         */
+        delete: operations["removeAutomationStep"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a step's settings
+         * @description Sets the step's settings given in `fields` (as the step shows them,
+         *     such as `email_id`, `amount` and `unit`, `tag_id`, or an if/else's
+         *     whole `condition`; null clears one) and leaves the rest. Its `id`
+         *     and `type` can't change, and an if/else's `yes` and `no` paths
+         *     change a step at a time. `draft_version` works as in
+         *     addAutomationStep.
+         */
+        patch: operations["updateAutomationStep"];
+        trace?: never;
+    };
+    "/v1/automations/{automation_id}/steps/{step_id}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move a step along its path
+         * @description Moves the step, and an if/else's paths with it, `after` another
+         *     step on the same path, or first on it (`path`, which must be the
+         *     step's own). A step can't move to another path, such as from the
+         *     trigger's path onto an if/else's (422 `invalid_position`): remove
+         *     it and add it there. An if/else stays the last step of its path.
+         *     `draft_version` works as in addAutomationStep.
+         */
+        post: operations["moveAutomationStep"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/emails": {
         parameters: {
             query?: never;
@@ -2264,12 +2388,17 @@ export interface paths {
         };
         /**
          * Get an email
-         * @description The email with its whole document.
+         * @description The email with its whole document, and the automations that send it.
          */
         get: operations["getEmail"];
         put?: never;
         post?: never;
-        /** Delete an email */
+        /**
+         * Delete an email
+         * @description Deletes the email, which can't be undone. An email that the draft or
+         *     live version of an automation sends is a 409 `email_in_use`, naming
+         *     those automations; getEmail lists them under `automations`.
+         */
         delete: operations["deleteEmail"];
         options?: never;
         head?: never;
@@ -3594,9 +3723,13 @@ export interface components {
              *     `step_not_before`: an `opened` or `clicked` condition names a
              *     step that isn't a send step earlier on the same path.
              *     `tracking_off`: it names a send step with tracking off.
+             *     `tag_deleted`, `field_deleted`, `email_deleted`, `form_deleted`:
+             *     the trigger or step names a tag, contact field, email or form
+             *     that isn't one of the account's, usually because it was deleted
+             *     (as a segment shows a deleted tag); choose another.
              * @enum {string}
              */
-            code: "no_trigger" | "missing_tag" | "missing_email" | "missing_wait" | "missing_condition" | "missing_field" | "missing_value" | "missing_step" | "step_not_before" | "tracking_off";
+            code: "no_trigger" | "missing_tag" | "missing_email" | "missing_wait" | "missing_condition" | "missing_field" | "missing_value" | "missing_step" | "step_not_before" | "tracking_off" | "tag_deleted" | "field_deleted" | "email_deleted" | "form_deleted";
             /** @description What to fix, for a person. */
             message: string;
         };
@@ -3655,6 +3788,81 @@ export interface components {
             /** @description The new trigger, or null to clear it. */
             trigger?: components["schemas"]["AutomationTrigger"] | null;
             reentry?: boolean;
+        };
+        /** @description An automation, by id and name. */
+        AutomationRef: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        /**
+         * @description A path of the automation: `trigger` for the trigger's (top-level)
+         *     path, or an if/else's id and `:yes` or `:no` for one of its paths.
+         * @example trigger
+         * @example st_c7n1ba:yes
+         */
+        AutomationPath: string;
+        AutomationDefinitionExport: {
+            /** Format: uuid */
+            automation_id: string;
+            /** @description The draft's version, to name when sending the definition back. */
+            draft_version: number;
+            definition: components["schemas"]["AutomationDefinition"];
+        };
+        ReplaceAutomationDefinitionRequest: {
+            /** @description The draft's version when you read it. */
+            draft_version: number;
+            /**
+             * @description An AutomationDefinition. Steps may leave out `id` to get a new
+             *     one, and settings not chosen yet may be left out or null.
+             */
+            definition: Record<string, never>;
+        };
+        AddAutomationStepRequest: {
+            /** @description The draft's version when you read it. */
+            draft_version: number;
+            /**
+             * @description An AutomationStep with at least its `type`, and no `id`.
+             *     Settings not chosen yet may be left out or null. A new if/else
+             *     may bring the steps of its `yes` and `no` paths.
+             */
+            step: {
+                /** @enum {string} */
+                type: "send_email" | "wait" | "add_tag" | "remove_tag" | "branch";
+            };
+            after?: components["schemas"]["AutomationStepId"];
+            path?: components["schemas"]["AutomationPath"];
+        };
+        UpdateAutomationStepRequest: {
+            /** @description The draft's version when you read it. */
+            draft_version: number;
+            /**
+             * @description The step's settings to set, by name, as the step shows them; null clears one.
+             * @example {
+             *       "amount": 3,
+             *       "unit": "days"
+             *     }
+             */
+            fields: Record<string, never>;
+        };
+        /** @description Give `after` or `path`. */
+        MoveAutomationStepRequest: {
+            /** @description The draft's version when you read it. */
+            draft_version: number;
+            after?: components["schemas"]["AutomationStepId"];
+            path?: components["schemas"]["AutomationPath"];
+        };
+        AutomationStepChange: {
+            step: components["schemas"]["AutomationStep"];
+            path: components["schemas"]["AutomationPath"];
+            /** @description The step's place on its path, 0 for first. */
+            index: number;
+            automation: components["schemas"]["Automation"];
+        };
+        AutomationStepRemoval: {
+            /** @description The step removed, then the steps that were on its paths if it was an if/else. */
+            removed_step_ids: components["schemas"]["AutomationStepId"][];
+            automation: components["schemas"]["Automation"];
         };
         /**
          * @description The column each field comes from: its header, or its position as
@@ -5725,6 +5933,11 @@ export interface components {
             /** @description Goes up by one with every save. Updates name the version they read. */
             version: number;
             document: components["schemas"]["EmailDocument"];
+            /**
+             * @description The automations whose draft or live version sends this email, by
+             *     name. While any does, the email can't be deleted.
+             */
+            automations: components["schemas"]["AutomationRef"][];
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -6958,6 +7171,64 @@ export interface components {
             };
         };
         /**
+         * @description `version_conflict`: the automation's draft changed since the
+         *     `draft_version` given was read, and nothing changed.
+         *     `details.current_draft_version` is its version now; read it again
+         *     and redo the change.
+         */
+        AutomationVersionConflict: {
+            headers: {
+                "X-Request-Id": components["headers"]["X-Request-Id"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /**
+         * @description `not_found`: there's no such automation in this account.
+         *     `step_not_found`: its draft has no step with that id.
+         */
+        AutomationStepNotFound: {
+            headers: {
+                "X-Request-Id": components["headers"]["X-Request-Id"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /**
+         * @description `invalid_definition`: the step or the fields break the schema, or
+         *     the change would (more than 50 steps, if/else more than 5 deep);
+         *     `details.path` names the place, such as `step.amount`.
+         *     `invalid_position`: the place can't be used, such as `after` a step
+         *     that isn't there, anything after an if/else, an if/else anywhere
+         *     but the end of a path, or a move onto another path.
+         */
+        InvalidAutomationStep: {
+            headers: {
+                "X-Request-Id": components["headers"]["X-Request-Id"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /**
+         * @description `email_in_use`: the draft or live version of an automation sends
+         *     the email; `details.automations` lists them (`id` and `name`).
+         */
+        EmailInUse: {
+            headers: {
+                "X-Request-Id": components["headers"]["X-Request-Id"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /**
          * @description The automation can't be saved: `invalid_automation_name`,
          *     `invalid_definition` (the document or trigger is malformed;
          *     `message` names the place, such as `trigger.tag_id`, and
@@ -7780,6 +8051,8 @@ export interface components {
         SegmentId: string;
         /** @description The automation's `id`. */
         AutomationId: string;
+        /** @description The step's `id`. */
+        AutomationStepIdParam: components["schemas"]["AutomationStepId"];
         /** @description The account's `id`. */
         AccountId: string;
         /** @description The test address's `id`. */
@@ -11302,6 +11575,218 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    getAutomationDefinition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The automation's `id`. */
+                automation_id: components["parameters"]["AutomationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The draft's definition. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationDefinitionExport"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    replaceAutomationDefinition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The automation's `id`. */
+                automation_id: components["parameters"]["AutomationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplaceAutomationDefinitionRequest"];
+            };
+        };
+        responses: {
+            /** @description The automation with its new draft. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Automation"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CrossOrigin"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["AutomationVersionConflict"];
+            422: components["responses"]["AutomationRefused"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    addAutomationStep: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The automation's `id`. */
+                automation_id: components["parameters"]["AutomationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddAutomationStepRequest"];
+            };
+        };
+        responses: {
+            /** @description The step as saved, where it is, and the automation with its new draft version. */
+            201: {
+                headers: {
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationStepChange"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CrossOrigin"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["AutomationVersionConflict"];
+            422: components["responses"]["InvalidAutomationStep"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    removeAutomationStep: {
+        parameters: {
+            query: {
+                /** @description The draft's version when you read it. */
+                draft_version: number;
+            };
+            header?: never;
+            path: {
+                /** @description The automation's `id`. */
+                automation_id: components["parameters"]["AutomationId"];
+                /** @description The step's `id`. */
+                step_id: components["parameters"]["AutomationStepIdParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The ids of the steps removed, and the automation. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationStepRemoval"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CrossOrigin"];
+            404: components["responses"]["AutomationStepNotFound"];
+            409: components["responses"]["AutomationVersionConflict"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    updateAutomationStep: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The automation's `id`. */
+                automation_id: components["parameters"]["AutomationId"];
+                /** @description The step's `id`. */
+                step_id: components["parameters"]["AutomationStepIdParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateAutomationStepRequest"];
+            };
+        };
+        responses: {
+            /** @description The step as saved, where it is, and the automation. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationStepChange"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CrossOrigin"];
+            404: components["responses"]["AutomationStepNotFound"];
+            409: components["responses"]["AutomationVersionConflict"];
+            422: components["responses"]["InvalidAutomationStep"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    moveAutomationStep: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The automation's `id`. */
+                automation_id: components["parameters"]["AutomationId"];
+                /** @description The step's `id`. */
+                step_id: components["parameters"]["AutomationStepIdParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveAutomationStepRequest"];
+            };
+        };
+        responses: {
+            /** @description The step where it now is, and the automation. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationStepChange"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CrossOrigin"];
+            404: components["responses"]["AutomationStepNotFound"];
+            409: components["responses"]["AutomationVersionConflict"];
+            422: components["responses"]["InvalidAutomationStep"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     listEmails: {
         parameters: {
             query?: {
@@ -11416,6 +11901,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["CrossOrigin"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["EmailInUse"];
             429: components["responses"]["TooManyRequests"];
             503: components["responses"]["ServiceUnavailable"];
         };

@@ -212,17 +212,19 @@ func (sel Selection) query(accountID string) (string, []any, error) {
 	return `SELECT id FROM contacts WHERE account_id = $1 AND id = ANY($2::uuid[])`, []any{accountID, sel.IDs}, nil
 }
 
-// TagContacts puts a tag on the selected contacts.
-func (s *Service) TagContacts(ctx context.Context, accountID, tagID string, sel Selection) (*TagChange, error) {
-	return s.changeTags(ctx, accountID, tagID, sel, true)
+// TagContacts puts a tag on the selected contacts, recording the
+// automation events it fires as from src.
+func (s *Service) TagContacts(ctx context.Context, accountID, tagID string, sel Selection, src EventSource) (*TagChange, error) {
+	return s.changeTags(ctx, accountID, tagID, sel, true, src)
 }
 
-// UntagContacts takes a tag off the selected contacts.
-func (s *Service) UntagContacts(ctx context.Context, accountID, tagID string, sel Selection) (*TagChange, error) {
-	return s.changeTags(ctx, accountID, tagID, sel, false)
+// UntagContacts takes a tag off the selected contacts, recording the
+// automation events it fires as from src.
+func (s *Service) UntagContacts(ctx context.Context, accountID, tagID string, sel Selection, src EventSource) (*TagChange, error) {
+	return s.changeTags(ctx, accountID, tagID, sel, false, src)
 }
 
-func (s *Service) changeTags(ctx context.Context, accountID, tagID string, sel Selection, add bool) (*TagChange, error) {
+func (s *Service) changeTags(ctx context.Context, accountID, tagID string, sel Selection, add bool, src EventSource) (*TagChange, error) {
 	selected, args, err := sel.query(accountID)
 	if err != nil {
 		return nil, err
@@ -240,21 +242,11 @@ func (s *Service) changeTags(ctx context.Context, accountID, tagID string, sel S
 		return nil, err
 	}
 
-	tagArg := fmt.Sprintf("$%d::uuid", len(args)+1)
-	var q string
-	if add {
-		q = `WITH sel AS (` + selected + `), ins AS (
-			INSERT INTO contact_tags (contact_id, tag_id, created_at)
-			SELECT id, ` + tagArg + `, now() FROM sel
-			ON CONFLICT DO NOTHING RETURNING 1)
-			SELECT (SELECT count(*) FROM sel), (SELECT count(*) FROM ins)`
-	} else {
-		q = `WITH sel AS (` + selected + `), del AS (
-			DELETE FROM contact_tags WHERE tag_id = ` + tagArg + ` AND contact_id IN (SELECT id FROM sel) RETURNING 1)
-			SELECT (SELECT count(*) FROM sel), (SELECT count(*) FROM del)`
-	}
+	// One statement changes every selected contact and records the events,
+	// however many contacts there are.
+	pairs := fmt.Sprintf(`SELECT sel.id, $%d::uuid FROM (%s) AS sel`, len(args)+1, selected)
 	var ch TagChange
-	if err := tx.QueryRow(ctx, q, append(args, tagID)...).Scan(&ch.Matched, &ch.Changed); err != nil {
+	if ch.Matched, ch.Changed, err = writeTags(ctx, tx, accountID, add, pairs, append(args, tagID), Origin{Source: src}, s.now()); err != nil {
 		return nil, err
 	}
 	return &ch, tx.Commit(ctx)

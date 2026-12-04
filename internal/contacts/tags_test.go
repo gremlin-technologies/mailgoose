@@ -91,7 +91,7 @@ func TestTagOneAndManyContacts(t *testing.T) {
 	}
 
 	// One contact.
-	ch, err := h.svc.TagContacts(ctx, h.acc, vip.ID, Selection{IDs: []string{pat.ID}})
+	ch, err := h.svc.TagContacts(ctx, h.acc, vip.ID, Selection{IDs: []string{pat.ID}}, FromAPI)
 	if err != nil || ch.Matched != 1 || ch.Changed != 1 {
 		t.Fatalf("tag one: %+v %v", ch, err)
 	}
@@ -99,12 +99,12 @@ func TestTagOneAndManyContacts(t *testing.T) {
 		t.Errorf("pat's tags = %+v", c.Tags)
 	}
 	// Ids of other accounts are skipped; tagging twice changes nothing.
-	ch, err = h.svc.TagContacts(ctx, h.acc, vip.ID, Selection{IDs: []string{pat.ID, sam.ID, other.ID}})
+	ch, err = h.svc.TagContacts(ctx, h.acc, vip.ID, Selection{IDs: []string{pat.ID, sam.ID, other.ID}}, FromAPI)
 	if err != nil || ch.Matched != 2 || ch.Changed != 1 {
 		t.Errorf("tag ids: %+v %v", ch, err)
 	}
 	// By filter.
-	ch, err = h.svc.TagContacts(ctx, h.acc, vip.ID, Selection{Filter: &Filter{Email: "example.org"}})
+	ch, err = h.svc.TagContacts(ctx, h.acc, vip.ID, Selection{Filter: &Filter{Email: "example.org"}}, FromAPI)
 	if err != nil || ch.Matched != 2 || ch.Changed != 1 {
 		t.Errorf("tag by filter: %+v %v", ch, err)
 	}
@@ -114,11 +114,11 @@ func TestTagOneAndManyContacts(t *testing.T) {
 	if tg, _ := h.svc.GetTag(ctx, h.acc, vip.ID); tg.Contacts != 3 {
 		t.Errorf("tag count = %d", tg.Contacts)
 	}
-	ch, err = h.svc.UntagContacts(ctx, h.acc, vip.ID, Selection{Filter: &Filter{Status: StatusUnconfirmed}})
+	ch, err = h.svc.UntagContacts(ctx, h.acc, vip.ID, Selection{Filter: &Filter{Status: StatusUnconfirmed}}, FromAPI)
 	if err != nil || ch.Matched != 1 || ch.Changed != 1 {
 		t.Errorf("untag by filter: %+v %v", ch, err)
 	}
-	ch, err = h.svc.UntagContacts(ctx, h.acc, vip.ID, Selection{IDs: []string{sam.ID, lee.ID}})
+	ch, err = h.svc.UntagContacts(ctx, h.acc, vip.ID, Selection{IDs: []string{sam.ID, lee.ID}}, FromAPI)
 	if err != nil || ch.Matched != 2 || ch.Changed != 1 {
 		t.Errorf("untag ids: %+v %v", ch, err)
 	}
@@ -130,15 +130,15 @@ func TestTagOneAndManyContacts(t *testing.T) {
 	}
 
 	for _, sel := range []Selection{{}, {IDs: []string{}}, {IDs: []string{"x"}}, {IDs: []string{pat.ID}, Filter: &Filter{}}, {IDs: make([]string, MaxBulkIDs+1)}} {
-		if _, err := h.svc.TagContacts(ctx, h.acc, vip.ID, sel); code(err) != "invalid_selection" {
+		if _, err := h.svc.TagContacts(ctx, h.acc, vip.ID, sel, FromAPI); code(err) != "invalid_selection" {
 			t.Errorf("%+v: %v", sel, err)
 		}
 	}
-	if _, err := h.svc.TagContacts(ctx, h.acc2, vip.ID, Selection{IDs: []string{other.ID}}); !errors.Is(err, ErrTagNotFound) {
+	if _, err := h.svc.TagContacts(ctx, h.acc2, vip.ID, Selection{IDs: []string{other.ID}}, FromAPI); !errors.Is(err, ErrTagNotFound) {
 		t.Errorf("tag of other account: %v", err)
 	}
 	// An empty filter is every contact.
-	if ch, err := h.svc.TagContacts(ctx, h.acc, vip.ID, Selection{Filter: &Filter{}}); err != nil || ch.Matched != 3 {
+	if ch, err := h.svc.TagContacts(ctx, h.acc, vip.ID, Selection{Filter: &Filter{}}, FromAPI); err != nil || ch.Matched != 3 {
 		t.Errorf("empty filter: %+v %v", ch, err)
 	}
 }
@@ -150,7 +150,7 @@ func TestDeleteTagRemovesItFromContacts(t *testing.T) {
 	pat := h.add(t, "pat@example.com", "")
 	sam := h.add(t, "sam@example.com", "")
 	for _, tg := range []*Tag{vip, keep} {
-		if _, err := h.svc.TagContacts(ctx, h.acc, tg.ID, Selection{IDs: []string{pat.ID, sam.ID}}); err != nil {
+		if _, err := h.svc.TagContacts(ctx, h.acc, tg.ID, Selection{IDs: []string{pat.ID, sam.ID}}, FromAPI); err != nil {
 			t.Fatal(err)
 		}
 	}

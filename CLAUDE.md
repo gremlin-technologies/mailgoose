@@ -55,6 +55,17 @@ scope; they only show where an idea came from.
   copies go through the campaign pipeline and its limits. Turning on needs a
   confirm (agents: a one-time code). Tickets MG-135 to MG-148; defaults in
   `docs/automations.md`.
+  MG-135/136 (Dec 4): 20 per account (`automations.Limit`); the draft is
+  edited a step at a time or exported and imported whole, against its
+  `draft_version`; step ids are never reused; an email an automation sends
+  can't be deleted (`email_in_use`), and a deleted tag, field, email or form
+  is a `*_deleted` problem on the step.
+  MG-137 (Dec 4): every `contact_tags` write goes through
+  `contacts.writeTags` (a test fails on any other), which records
+  `automation_events` in the same statement; events are written only for
+  subscribed contacts and only when an active automation's live trigger
+  matches (type and tag, or form); confirming fires `signed_up` and the
+  held tags.
 - Form builder (Dec 4, owner ask; spec proposed): signup forms become a
   list of blocks edited by drag and drop with the email designer's shared
   parts (`web/src/builder/`): email, names, contact fields (text or
