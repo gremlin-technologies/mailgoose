@@ -188,7 +188,8 @@ test("sign up, set up, design, test and launch a campaign", async ({ page }, tes
     await page.getByRole("button", { name: "Turn on", exact: true }).click();
     const on = page.getByRole("dialog", { name: `Turn on Welcome ${run}?`, exact: true });
     await expect(on.getByText("Starts when", { exact: true })).toBeVisible();
-    await expect(on.getByText(mail, { exact: true })).toBeVisible();
+    // The summary lists each send step's email, and both send the same one.
+    await expect(on.getByText(mail, { exact: true })).toHaveCount(2);
     await on.getByRole("button", { name: "Turn on", exact: true }).click();
     await expect(notice("Turned on.")).toBeVisible();
     await expect(page.getByText("Active", { exact: true })).toBeVisible();
