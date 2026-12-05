@@ -197,6 +197,9 @@ test("sign up, set up, design, test and launch a campaign", async ({ page }, tes
   // axe check, this one sees real layout, so it checks color contrast too.
   if (testInfo.project.name !== "chromium") return;
   await test.step("axe finds nothing on the main pages", async () => {
+    // With motion reduced the dialog's fade (and every transition) is off,
+    // so axe never measures contrast halfway through one.
+    await page.emulateMedia({ reducedMotion: "reduce" });
     const signedIn = [
       "/",
       "/emails",
