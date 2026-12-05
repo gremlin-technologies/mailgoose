@@ -2,9 +2,10 @@
 // draft drawn top to bottom as React DOM cards in nested flexbox columns (a
 // path is a column; an if/else puts its Yes and No paths side by side), with
 // small inline SVG connectors between them. No canvas and no graph library.
-// It's read-only here; clicking a card selects it, for MG-146's settings
-// panel, and the selection is the caller's (selected, onSelect).
-import { Mail, Minus, Plus, Split, TagIcon, TagX, Timer, Zap, type LucideIcon } from "lucide-react";
+// Clicking a card selects it, and the selection is the caller's (selected,
+// onSelect). With an editor (MG-146) each connector gets a + that inserts a
+// step, and each step card a menu to move or delete it.
+import { Ellipsis, Mail, Minus, Plus, Split, TagIcon, TagX, Timer, Zap, type LucideIcon } from "lucide-react";
 import {
   Fragment,
   useCallback,
@@ -19,6 +20,19 @@ import {
 } from "react";
 
 import type { Trigger } from "./automation";
+import {
+  branchOnlyAtEnd,
+  insertName,
+  itemName,
+  locate,
+  moveDownPlace,
+  moveUpPlace,
+  stepKinds,
+  stepsInside,
+  type PathName,
+  type Place,
+  type StepType,
+} from "./edit";
 import {
   clampZoom,
   fitZoom,
@@ -36,6 +50,15 @@ import {
   type Problem,
   type Step,
 } from "./flow";
+import { MenuButton, type MenuItem } from "./menu";
+
+/** What the chart can change, when it's editable: insert a step, move one along its path, delete one. */
+export type FlowEditor = {
+  insert: (place: Place, type: StepType) => void;
+  move: (id: string, place: Place) => void;
+  /** ask is true for the Delete key, which always asks first. */
+  remove: (id: string, ask: boolean) => void;
+};
 
 type Props = {
   definition: Definition;
@@ -44,10 +67,14 @@ type Props = {
   /** The selected card, or null for none. */
   selected: FlowItem | null;
   onSelect: (item: FlowItem | null) => void;
+  /** Makes the chart editable; without it, it's read-only. */
+  editor?: FlowEditor;
 };
 
 /** What every card needs from the chart: selection, problems, the words' lookups and focus moves. */
 type Chart = {
+  definition: Definition;
+  editor?: FlowEditor;
   refs: FlowRefs;
   problems: Problem[];
   steps: Step[];
@@ -67,7 +94,7 @@ const icons: Record<Step["type"], LucideIcon> = {
 };
 
 /** The automation's draft as a flowchart, with zoom controls, in a pannable viewport. */
-export function Flowchart({ definition, refs, problems, selected, onSelect }: Props) {
+export function Flowchart({ definition, refs, problems, selected, onSelect, editor }: Props) {
   const moves = useMemo(() => flowMoves(definition), [definition]);
   const cards = useRef(new Map<FlowItem, HTMLButtonElement>());
   const register = useCallback((item: FlowItem, el: HTMLButtonElement | null) => {
@@ -81,12 +108,12 @@ export function Flowchart({ definition, refs, problems, selected, onSelect }: Pr
     el.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     return true;
   }, []);
-  const chart: Chart = { refs, problems, steps: definition.steps, selected, onSelect, moves, register, focus };
+  const chart: Chart = { definition, editor, refs, problems, steps: definition.steps, selected, onSelect, moves, register, focus };
 
   return (
     <Viewport>
       <TriggerCard trigger={definition.trigger} chart={chart} />
-      <Path steps={definition.steps} side="main" chart={chart} />
+      <Path steps={definition.steps} side="main" path="trigger" chart={chart} />
       {definition.steps.length === 0 && (
         <p className="flow-hint muted small">{definition.trigger ? "Next, add an email." : "Start with a trigger, then add an email."}</p>
       )}
@@ -210,8 +237,8 @@ function Viewport({ children }: { children: ReactNode }) {
 }
 
 /** A connector between two cards: a short vertical line, hidden from screen readers. */
-function Line({ short }: { short?: boolean }) {
-  const h = short ? 16 : 24;
+function Line({ short, tall }: { short?: boolean; tall?: boolean }) {
+  const h = short ? 16 : tall ? 40 : 24;
   return (
     <svg className="flow-line" width="2" height={h} viewBox={`0 0 2 ${h}`} aria-hidden="true" focusable="false">
       <line x1="1" y1="0" x2="1" y2={h} />
@@ -232,7 +259,7 @@ function Words({ parts }: { parts: Part[] }) {
   return <>{parts.map((p, i) => (typeof p === "string" ? <Fragment key={i}>{p}</Fragment> : <strong key={i}>{p.strong}</strong>))}</>;
 }
 
-/** Arrow keys move focus along the chart; Escape clears the selection. */
+/** Arrow keys move focus along the chart; Escape clears the selection (closing the panel); Delete asks to delete the step. */
 function onCardKey(item: FlowItem, chart: Chart) {
   return (e: KeyboardEvent<HTMLButtonElement>) => {
     if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
@@ -241,6 +268,11 @@ function onCardKey(item: FlowItem, chart: Chart) {
     if (e.key === "Escape" && chart.selected !== null) {
       e.preventDefault();
       chart.onSelect(null);
+      return;
+    }
+    if ((e.key === "Delete" || e.key === "Backspace") && item !== "trigger" && chart.editor) {
+      e.preventDefault();
+      chart.editor.remove(item, true);
       return;
     }
     if (to !== undefined && chart.focus(to)) e.preventDefault();
@@ -327,16 +359,19 @@ function TriggerCard({ trigger, chart }: { trigger: Trigger | null; chart: Chart
 /**
  * One path: its steps as an ordered list, each under a connector, then the
  * End pill, unless it ends in an if/else, whose own paths end on their own.
+ * When the chart is editable, each connector has a + that inserts a step
+ * there, and so does the line to End; only that last one takes an if/else.
  */
-function Path({ steps, side, chart }: { steps: Step[]; side: "main" | "yes" | "no"; chart: Chart }) {
+function Path({ steps, side, path, chart }: { steps: Step[]; side: "main" | "yes" | "no"; path: PathName; chart: Chart }) {
   const last = steps[steps.length - 1];
+  const before = (i: number): Place => (i === 0 ? { path } : { after: steps[i - 1].id });
   return (
     <>
       {steps.length > 0 && (
         <ol className="flow-path">
           {steps.map((s, i) => (
             <li key={s.id} className="flow-item">
-              <Line />
+              <Gap place={before(i)} atEnd={false} chart={chart} />
               <StepCard step={s} place={stepPlace(side, i)} chart={chart} />
             </li>
           ))}
@@ -344,7 +379,7 @@ function Path({ steps, side, chart }: { steps: Step[]; side: "main" | "yes" | "n
       )}
       {last?.type !== "branch" && (
         <>
-          <Line />
+          <Gap place={before(steps.length)} atEnd chart={chart} />
           <span className="flow-end">End</span>
         </>
       )}
@@ -352,9 +387,76 @@ function Path({ steps, side, chart }: { steps: Step[]; side: "main" | "yes" | "n
   );
 }
 
+/**
+ * A connector, with a + on it when the chart is editable. The + opens the
+ * five step kinds; an if/else is offered only at the end of a path.
+ */
+function Gap({ place, atEnd, chart }: { place: Place; atEnd: boolean; chart: Chart }) {
+  const { editor } = chart;
+  if (!editor) return <Line />;
+  const items: MenuItem[] = stepKinds.map((k) => {
+    const blocked = k.type === "branch" && !atEnd;
+    return { label: k.label, about: blocked ? branchOnlyAtEnd : k.about, disabled: blocked, onSelect: () => editor.insert(place, k.type) };
+  });
+  return (
+    <div className="flow-gap">
+      <Line tall />
+      <MenuButton label={insertName(chart.definition, place, chart.refs, chart.problems)} menuLabel="Add a step" className="flow-add" items={items}>
+        <Plus size={14} strokeWidth={2} aria-hidden="true" />
+      </MenuButton>
+    </div>
+  );
+}
+
+/** A step card's menu: Move up and Move down along its path, and Delete. */
+function StepMenu({ step, chart, editor }: { step: Step; chart: Chart; editor: FlowEditor }) {
+  const loc = locate(chart.definition, step.id);
+  if (!loc) return null;
+  const up = moveUpPlace(loc);
+  const down = moveDownPlace(loc);
+  const stays = "An if/else stays at the end of its path";
+  const inside = stepsInside(step);
+  const items: MenuItem[] = [
+    {
+      label: "Move up",
+      disabled: !up,
+      about: up ? undefined : step.type === "branch" ? stays : "Already first on its path",
+      onSelect: () => up && editor.move(step.id, up),
+    },
+    {
+      label: "Move down",
+      disabled: !down,
+      about: down ? undefined : step.type === "branch" || loc.siblings[loc.index + 1] ? stays : "Already last on its path",
+      onSelect: () => down && editor.move(step.id, down),
+    },
+    {
+      label: "Delete",
+      danger: true,
+      about: inside > 0 ? `Takes the ${inside.toLocaleString()} ${inside === 1 ? "step" : "steps"} on its paths with it` : undefined,
+      onSelect: () => editor.remove(step.id, false),
+    },
+  ];
+  return (
+    <MenuButton
+      label={`More for ${itemName(chart.definition, step.id, chart.refs, chart.problems)}`}
+      menuLabel="Step actions"
+      className="flow-more"
+      items={items}
+    >
+      <Ellipsis size={16} strokeWidth={1.75} aria-hidden="true" />
+    </MenuButton>
+  );
+}
+
 function StepCard({ step, place, chart }: { step: Step; place: string; chart: Chart }) {
   const words = stepWords(step, chart.refs, chart.problems, chart.steps);
-  const card = <Card item={step.id} place={place} words={words} icon={icons[step.type]} pill={step.type === "wait"} chart={chart} />;
+  const pill = step.type === "wait";
+  const card = (
+    <div className={pill ? "flow-node pill" : "flow-node"}>
+      <Card item={step.id} place={place} words={words} icon={icons[step.type]} pill={pill} chart={chart} />
+      {chart.editor && <StepMenu step={step} chart={chart} editor={chart.editor} />}
+    </div>
+  );
   if (step.type !== "branch") return card;
   return (
     <>
@@ -367,7 +469,7 @@ function StepCard({ step, place, chart }: { step: Step; place: string; chart: Ch
             <span className="flow-arm-label" aria-hidden="true">
               Yes
             </span>
-            <Path steps={step.yes} side="yes" chart={chart} />
+            <Path steps={step.yes} side="yes" path={`${step.id}:yes`} chart={chart} />
           </div>
         </div>
         <div className="flow-arm" role="group" aria-label="No path">
@@ -376,7 +478,7 @@ function StepCard({ step, place, chart }: { step: Step; place: string; chart: Ch
             <span className="flow-arm-label" aria-hidden="true">
               No
             </span>
-            <Path steps={step.no} side="no" chart={chart} />
+            <Path steps={step.no} side="no" path={`${step.id}:no`} chart={chart} />
           </div>
         </div>
       </div>

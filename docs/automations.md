@@ -659,6 +659,22 @@ defaults are in `docs/decisions.md` (Dec 5, MG-145).
 - **Phones:** the chart works at phone width (the columns of a wide branch
   scroll sideways inside the chart, never the page), and the settings panel
   becomes a bottom sheet.
+- **As built (MG-146):** the chart edits the draft through the step
+  endpoints above; nothing new in the API or CLI. A **+** sits on the line
+  above each step and above each End (only that one offers an if/else);
+  each step card has a ⋯ menu (Move up, Move down, Delete). A click, Enter
+  or Space opens the card's settings in a panel on the right (a bottom
+  sheet under 720px), which takes focus and closes with Escape, back to
+  the card. Choices save at once and typed values shortly after the last
+  key, all through one queue that sends each change with the
+  `draft_version` the last one left; a `version_conflict` reloads the
+  automation with a message. A new wait starts at 1 day. An if/else whose
+  paths hold steps, and anything deleted with the Delete key, asks first.
+  The top bar has the name (click to rename), the status, "Unpublished
+  changes" and "N things to fix", which opens the first. **New email**
+  opens the designer, whose Save and exit comes back to the step
+  (`?step=`). Every other choice is in `docs/decisions.md` (Dec 5,
+  MG-146).
 
 ### Accessibility and keyboard
 

@@ -122,6 +122,17 @@ scope; they only show where an idea came from.
   Welcome"; arrows move along and across paths (`flowMoves` in
   `flow.ts`); a click selects (`aria-pressed`), the selection held by the
   page for MG-146's panel.
+  MG-146 (Dec 5): the chart edits through MG-136's step endpoints (none
+  new): a + on every connector and above each End opens the five kinds
+  (`web/src/automations/menu.tsx`; if/else only at a path's end), each
+  step card has a menu (Move up, Move down, Delete), and a click or Enter
+  opens the settings panel (`Panel.tsx`; a bottom sheet under 720px),
+  which saves each change through one queue with the `draft_version` the
+  last left; a `version_conflict` reloads with a message. Wait starts at
+  1 day; an if/else with steps asks before it's deleted, and the Delete
+  key always asks. "N things to fix" selects the first problem; the name
+  renames in place. The designer's Save and exit comes back to
+  `/automations/:id?step=…`.
 - Form builder (Dec 4, owner ask; spec proposed): signup forms become a
   list of blocks edited by drag and drop with the email designer's shared
   parts (`web/src/builder/`): email, names, contact fields (text or

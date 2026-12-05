@@ -132,8 +132,25 @@ describe("save and exit", () => {
     expect(saves(api.calls)).toEqual([{ version: 3, name: "Spring 2027" }]);
   });
 
-  it("only goes back to a campaign page, whatever else the link carried", async () => {
-    for (const from of ["/settings", "https://example.com/campaigns/x", "/campaigns/x/../../settings"]) {
+  it("goes back to the automation and its send step it was opened from (MG-146)", async () => {
+    const api = server("blocks");
+    const user = userEvent.setup();
+    const automation = "/automations/77777777-7777-4777-8777-777777777777?step=st_ab12cd";
+    renderApp({ pathname: `/emails/${emailId}`, state: { from: automation } }, api.fetch);
+    await rename(user);
+    expect(screen.getByRole("link", { name: "Back to the automation" }).getAttribute("href")).toBe(automation);
+    await user.click(screen.getByRole("button", { name: "Save and exit" }));
+    await waitFor(() => expect(location()).toBe(automation), soon);
+  });
+
+  it("only goes back to a campaign or automation page, whatever else the link carried", async () => {
+    for (const from of [
+      "/settings",
+      "https://example.com/campaigns/x",
+      "/campaigns/x/../../settings",
+      "/automations/x?step=../../settings",
+      "/automations/x?next=/settings",
+    ]) {
       const api = server("blocks");
       const user = userEvent.setup();
       const { unmount } = renderApp({ pathname: `/emails/${emailId}`, state: { from } }, api.fetch);
