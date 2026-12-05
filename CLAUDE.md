@@ -26,7 +26,7 @@ already use.
   on mailgoose-public, Homebrew, the AUR and .deb/.rpm).
 - `docs/automations.md`: automations (triggers, steps, runs, how copies go
   through the send pipeline, the API and CLI, and the flowchart builder).
-  Proposed Dec 4; its defaults are open for the owner.
+  Built Dec 5 (MG-135 to MG-148); its defaults are open for the owner.
 - `docs/form-builder.md`: the drag-and-drop signup form builder (blocks,
   field types, embed code, signups, API and CLI) and the email designer parts
   it shares. Proposed Dec 4; its defaults are open for the owner.
@@ -48,12 +48,13 @@ scope; they only show where an idea came from.
 - v1 is five things: designer, contacts with basic tags, campaign sending,
   signup forms, basic reports. Everything else is out of scope at first, except
   maybe very simple automations later.
-- Automations (Dec 4, owner ask; spec proposed): one trigger (signs up
-  through a form, tag added, tag removed) and five steps (send email, wait,
-  add or remove a tag, if/else), shown as a vertical flowchart built from
-  React DOM cards and SVG connectors. Send steps use backing campaigns, so
-  copies go through the campaign pipeline and its limits. Turning on needs a
-  confirm (agents: a one-time code). Tickets MG-135 to MG-148; defaults in
+- Automations (Dec 4, owner ask; built Dec 5, MG-135 to MG-148): one
+  trigger (signs up through a form, tag added, tag removed) and five steps
+  (send email, wait, add or remove a tag, if/else), shown as a vertical
+  flowchart built from React DOM cards and SVG connectors. Send steps use
+  backing campaigns, so copies go through the campaign pipeline and its
+  limits. Turning on needs a confirm (agents: a one-time code). Tickets
+  MG-135 to MG-148; defaults, still open for the owner, in
   `docs/automations.md`.
   MG-135/136 (Dec 4): 20 per account (`automations.Limit`); the draft is
   edited a step at a time or exported and imported whole, against its
@@ -147,6 +148,15 @@ scope; they only show where an idea came from.
   names the automations it would start, and for how many, before it
   applies; emails show "Used in" with Delete email; contacts list their
   automations.
+  MG-148 (Dec 5): the agent guide's Automations section opens with "never
+  turn on or publish on your own" and a worked example (a "Welcome series"
+  on tag `new-customer`: send, wait 2 days, if/else on opened, tips on Yes,
+  reminder on No; test; activate with the person's code; report), checked
+  end to end in Go (`internal/api/automation_e2e_test.go`: runner and send
+  pipeline on a test clock, both copies with merge fields, the run
+  completes) and in `scripts/e2e-cli.sh` up to the first copy;
+  `TestGuideFlagsExist` checks the guide's flags. `docs/automations.md`
+  is marked built.
 - Form builder (Dec 4, owner ask; spec proposed): signup forms become a
   list of blocks edited by drag and drop with the email designer's shared
   parts (`web/src/builder/`): email, names, contact fields (text or

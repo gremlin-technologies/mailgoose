@@ -1,14 +1,27 @@
 # Automations
 
-Gremlin Technologies, Dec 4, 2026. Status: **proposed**. The owner asked for
-basic automation (Dec 4): sign-up and tag triggers to start, and a modern
-builder that lays each automation out as a vertical flowchart, trigger at the
-top, steps and branches flowing down. This page is the spec the MG-135 to
-MG-148 tickets are built from.
+Gremlin Technologies, Dec 4, 2026. Status: **built** (MG-135 to MG-148,
+Dec 4 to 5, 2026). The owner asked for basic automation (Dec 4): sign-up and
+tag triggers to start, and a modern builder that lays each automation out as
+a vertical flowchart, trigger at the top, steps and branches flowing down.
+This page was the spec the MG-135 to MG-148 tickets were built from; the
+**As built** notes in each section say where the build settled a choice or
+differs from the first draft, and `docs/decisions.md` (Dec 4 and 5) has
+every such choice in full.
 
-Lines marked **Default** are product choices made so the tickets can be built;
-each is reversible and listed again at the end for the owner to confirm or
-change. Everything else follows from rules the app already has.
+Lines marked **Default** are product choices made so the tickets could be
+built; each is reversible and listed again at the end for the owner to
+confirm or change. Everything else follows from rules the app already has.
+
+**Where it lives:** the definition, steps, lifecycle checks, runner and
+reports in `internal/automations`; backing campaigns, copies, turning on
+and testing in `internal/sending` (`automation*.go`); the endpoints in
+`internal/api` (`automation*.go`, spec in `api/openapi.yaml`); the
+`mailgoose automation` commands in `internal/cli` (`automation*.go`); the
+web app's pages in `web/src/automations/`; the worker loop in
+`cmd/mailgoosed`. The agent guide's worked example (below, "API and CLI")
+is checked end to end in Go (`internal/api/automation_e2e_test.go`) and
+against the local stack (`scripts/e2e-cli.sh`).
 
 ## What it is, and what it isn't
 
@@ -161,6 +174,22 @@ An automation is `draft`, `active` or `paused`.
 - **Default: suspension pauses every automation** (`paused_reason:
   suspended`); unsuspending doesn't resume them, the owner does.
 
+**As built (MG-139):** the checks are a campaign launch's for each send
+step's email (its launch problems, email check errors and unsafe links,
+which pause the account as at launch), plus the draft's own `problems` and
+the account's; each problem on a step names it (`step_id`). Turning on
+needs no test send and no credits, since each copy is paid for when it's
+queued. The code is kept in `automation_confirm_codes`, one per
+automation, for 15 minutes and 5 tries as a launch's is, and is good for
+one action and the draft and emails exactly as summarized. The summary's
+longest path is the one with the most waiting, then the most steps (an
+if/else counts as one), then the most emails. Publishing with nothing
+changed is 409 `no_changes`; a publish where only an email changed makes a
+new version with the same definition. Resuming with nothing to publish
+needs no code. Pause and discard-changes are allowed to draft-scope keys;
+activate, publish and resume need a full key. An owner's pause leaves
+`paused_reason` null.
+
 ## Runs
 
 - **One run at a time per contact per automation.** A unique index on
@@ -169,11 +198,11 @@ An automation is `draft`, `active` or `paused`.
   setting, "Contacts can go through this more than once" (off), lets a
   contact start again once its earlier run has ended.
 - **A run ends** when it reaches the end of a path (`completed`), or exits:
-  the contact unsubscribed, bounced, complained or was deleted
-  (`contact_unsubscribed`, `contact_bounced`, `contact_complained`,
-  `contact_deleted`), the owner took it out (`removed`), the automation was
-  deleted (`automation_deleted`), or its step was removed
-  (`step_removed`). The status is checked before every step. A copy that
+  the contact unsubscribed, bounced, complained, went back to unconfirmed
+  or was deleted (`contact_unsubscribed`, `contact_bounced`,
+  `contact_complained`, `contact_unconfirmed`, `contact_deleted`), the
+  owner took it out (`removed`), the automation was deleted
+  (`automation_deleted`), or its step was removed (`step_removed`). The status is checked before every step. A copy that
   waited too long doesn't end the run: the step is skipped and the run
   moves on (below; as built in MG-141).
 - **Default: removing the trigger tag doesn't end the run.** A branch can
@@ -350,10 +379,13 @@ New tables (one migration per ticket, additive):
 - `automations`: id, account_id, name, status (`draft`, `active`,
   `paused`), `paused_reason`, `draft` (jsonb definition), `draft_version`
   (for optimistic saves, as emails have), `live_version` (null until turned
-  on), `activated_at`, `loop_stopped_at` (MG-140), `credits_noticed_at`
-  (MG-141), created_at, updated_at.
+  on), `activated_at`, `step_ids` (every step id it has given out, MG-135),
+  `loop_stopped_at` (MG-140), `credits_noticed_at` (MG-141), created_at,
+  updated_at.
 - `automation_versions`: automation_id, version, definition (jsonb),
   published_at. Primary key (automation_id, version).
+- `automation_confirm_codes` (MG-139): the one pending turn-on, publish or
+  resume code per automation, with what it was summarized for.
 - `automation_send_steps`: automation_id, step_id, campaign_id (the backing
   campaign). Unique (automation_id, step_id).
 - `automation_events`: id (bigserial), account_id, contact_id, type
@@ -398,6 +430,20 @@ an automation. Saving validates the shape (types, ids, a branch last in its
 path, limits); turning on and publishing add the checks above. A draft may be
 saved incomplete (a send step with no email yet), with each gap reported as a
 problem on its step.
+
+**As built (MG-135):** names are 1 to 100 characters on one line, unique
+ignoring case (`automation_exists`). The API allows no trigger (a
+`no_trigger` problem, with `step_id` null as every trigger problem has);
+the CLI's `create` asks for one. A document that can't be right however
+it's finished is refused (422 `invalid_definition`, with the path): an
+unknown field or type, a wait outside 1 minute to 365 days, more than 50
+steps, if/else more than 5 deep, an if/else that isn't last on its path, a
+repeated or ill-formed id. One that is only unfinished saves, each gap a
+problem (`missing_email`, `missing_wait`, `missing_step`,
+`step_not_before`, `tracking_off` ...). A wait's unit is days and a send
+step's tracking on when left out. A rename doesn't change `draft_version`.
+An active automation can't be deleted (409 `automation_active`); pause it
+first.
 
 ## API and CLI
 
@@ -474,6 +520,25 @@ is `mailgoose automation` (alias `automations`).
 - The agent guide (`internal/cli/agentguide.md`) gets an automation section
   with a worked example: a three-email welcome series built step by step,
   tested, then turned on with the person's code.
+  **As built (MG-148):** the guide's "Automations" section opens with the
+  rule that an agent never turns an automation on or publishes changes on
+  its own (the code goes back only after the person's yes in its chat), then
+  the worked example: a "Welcome series" on the tag `new-customer`, built
+  with `automation step add` (send the welcome, wait 2 days, an if/else on
+  opened, a tips email on Yes and a reminder on No), tested with
+  `automation test`, turned on with `automation activate` and its
+  `--confirm <code>`, and read with `automation report` and `automation
+  runs`. The reference for the other commands follows. Two checks keep it
+  true: a Go test (`TestAutomationWelcomeSeriesEndToEnd`, in
+  `internal/api`) builds it through the API the CLI calls, turns it on with
+  the code, tags a subscribed contact, runs the worker's runner and send
+  pipeline on a test clock, and checks the welcome and, two days on, the
+  reminder go out with the contact's first name and `company` filled in,
+  then that the run completes; the CLI smoke test (`scripts/e2e-cli.sh`)
+  runs the guide's commands against the local stack up to turning it on and
+  tagging a contact, and checks the first copy arrives with its merge
+  fields (the 2-day wait can't be sped up there). A CLI test checks every
+  flag the guide's code blocks pass exists.
 
 ## Reports
 

@@ -4,9 +4,10 @@ mailgoose designs emails, sends them to a list of contacts, and collects
 subscribers with signup forms. Everything the web app does, the `mailgoose`
 CLI does too, so you can work for the person you help from their terminal.
 
-This guide covers one campaign from start to finish, and moving a
-person's lists and emails over from Mailchimp. Every command has more
-in its `--help`, with examples. `mailgoose commands --json` lists them all.
+This guide covers one campaign from start to finish, an automation that
+welcomes new customers, and moving a person's lists and emails over from
+Mailchimp. Every command has more in its `--help`, with examples.
+`mailgoose commands --json` lists them all.
 
 ## Ground rules
 
@@ -22,6 +23,10 @@ in its `--help`, with examples. `mailgoose commands --json` lists them all.
 - **Never launch a campaign on your own.** Launching sends real email to real
   people and spends credits. Show the person the launch summary and run the
   launch with `--confirm` only after they say yes in your chat.
+- **Never turn an automation on, or publish changes to one, on your own.**
+  It then emails every contact its trigger catches. Show the person the
+  summary and send the code back with `--confirm` only after they say yes in
+  your chat.
 
 ## 1. Sign in with an API key
 
@@ -308,32 +313,130 @@ importing a file of people who are already contacts.
 
 ## Automations
 
+An automation is a trigger (a contact signs up through a form, or gains or
+loses a tag) and a few steps: send an email, wait, add or remove a tag, or
+an if/else that sends the contact down a yes or a no path. It starts as a
+draft, and nothing runs until it's turned on.
+
+**Never turn an automation on, or publish changes to one, on your own.**
+Once it's on, it emails every contact the trigger catches from then on, and
+spends the person's credits. Turning on and publishing take two steps, like
+a campaign launch: a summary with a one-time code, and then the code sent
+back, only after the person says yes to that summary in your chat. Both
+need a `full` key; with a `draft` key, stop after the test and ask the
+person to turn it on in the web app.
+
+### A worked example: a welcome series
+
+The person wants new customers welcomed: an email as soon as they're tagged
+`new-customer`, then two days later a tips email if they opened it, or a
+reminder if they didn't.
+
+**1. The tag and the emails.** Make the tag, and each email as in section 3,
+noting its `id`. Merge tags fill in each contact's details; here, their
+first name and the account's `company` field (made first, if the account
+has none):
+
 ```sh
-mailgoose automation create "Welcome series" --trigger signed_up --json
-mailgoose automation create "VIP onboarding" --trigger tag_added --tag VIP --json
-mailgoose automation get "Welcome series" --json
-mailgoose automation trigger "Welcome series" signed_up --form <form-id> --json
+mailgoose tags create new-customer --json
+mailgoose fields create Company --json        # key: company
+mailgoose email create --name "Welcome" --json
+mailgoose email blocks add <welcome-id> --type text --text "Hi {{first_name|there}}, thanks for choosing us for {{company|your team}}." --json
+mailgoose email update <welcome-id> --subject "Welcome, {{first_name|friend}}" --json
+mailgoose email check <welcome-id> --json
 ```
 
-An automation is a trigger (a contact signs up through a form, or gains or
-loses a tag) and a few steps. It starts as a draft, and nothing runs until
-it's turned on. A draft may be incomplete: `problems` lists each gap with
-its `step_id` (null for the trigger), and the draft can't be turned on
-until it's empty. By default a contact goes through an automation once;
+Make the other two the same way: "Getting started" (`<tips-id>`) and "Did
+you miss this?" (`<reminder-id>`).
+
+**2. The automation, a step at a time.** Each `step add` answers with the
+new step under `step`, its `id` included. The if/else needs the first send
+step's id, and the last two steps go on the if/else's yes and no paths:
+
+```sh
+mailgoose automation create "Welcome series" --trigger tag_added --tag new-customer --json
+mailgoose automation step add "Welcome series" send_email --email <welcome-id> --json     # step.id is <send-step-id>
+mailgoose automation step add "Welcome series" wait --amount 2 --unit days --json
+mailgoose automation step add "Welcome series" branch --condition opened --step <send-step-id> --json     # step.id is <branch-id>
+mailgoose automation step add "Welcome series" send_email --email <tips-id> --path <branch-id>:yes --json
+mailgoose automation step add "Welcome series" send_email --email <reminder-id> --path <branch-id>:no --json
+mailgoose automation get "Welcome series" --json
+```
+
+`problems` in the last answer must be empty before it can be turned on.
+
+**3. Test it.** One copy of each email goes to the owner now, in the order a
+contact meets them (the yes path before the no path), with no waits. Ask the
+person to look at them:
+
+```sh
+mailgoose automation test "Welcome series" --json
+```
+
+**4. Turn it on, with the person's yes.**
+
+```sh
+mailgoose automation activate "Welcome series" --json
+```
+
+Nothing changes yet. It exits 5 with `confirmation_required`:
+`error.details.summary` has the trigger, each email with its subject and
+From, and the longest path (here 4 steps, 2 emails and 2 days of waiting),
+and `error.details.code` the code. Show the person the summary, say that
+from now on every contact tagged `new-customer` gets these emails, and ask
+them to confirm. Only when they say yes:
+
+```sh
+mailgoose automation activate "Welcome series" --confirm <code> --json
+```
+
+The code works for 15 minutes, for the automation exactly as summarized. If
+the person wants a change, make it and ask for a new summary.
+
+**5. It runs.** From now on, a contact that gains `new-customer` (from a
+signup form, the web app, the API or `mailgoose tags add`; never an import)
+starts a run: the welcome goes out within seconds, with their name and
+company filled in, and two days later the tips or the reminder. Contacts
+tagged before it was turned on don't start. Tagging a contact is a send:
+do it only when the person asks, and see what a bulk change would start
+first (below).
+
+```sh
+mailgoose tags add new-customer pat@example.com --json
+```
+
+**6. Read the report.**
+
+```sh
+mailgoose automation report "Welcome series" --json
+mailgoose automation runs "Welcome series" --json
+```
+
+`all_time.started` and `completed` count the runs; under `steps`, each
+step's `reached`, the if/else's `yes` and `no`, and each send step's email
+`report` (the same numbers as `mailgoose campaign report`). More below.
+
+### Building and changing automations
+
+```sh
+mailgoose automation create "Newsletter welcome" --trigger signed_up --json
+mailgoose automation create "VIP onboarding" --trigger tag_added --tag VIP --json
+mailgoose automation trigger "Newsletter welcome" signed_up --form <form-id> --json
+```
+
+A draft may be incomplete: `problems` lists each gap with its `step_id`
+(null for the trigger), and the draft can't be turned on until it's empty.
+By default a contact goes through an automation once;
 `mailgoose automation update <name> --reentry` lets it go through again. An
 account has up to `automation_limit` automations (`mailgoose plan --json`,
 20 today, drafts included; more is `automation_limit`). Only a draft or
 paused automation can be deleted.
 
-Build the steps one at a time. Each command answers with the step, its
-`path` and `index`, and the automation (with `draft_version` and
-`problems`):
+Each step command answers with the step, its `path` and `index`, and the
+automation (with `draft_version` and `problems`):
 
 ```sh
-mailgoose automation step add "Welcome series" send_email --email <email-id> --json
-mailgoose automation step add "Welcome series" wait --amount 2 --unit days --json
-mailgoose automation step add "Welcome series" branch --condition opened --step <send-step-id> --json
-mailgoose automation step add "Welcome series" add_tag --tag engaged --path <branch-step-id>:yes --json
+mailgoose automation step add "Welcome series" add_tag --tag engaged --path <branch-id>:yes --json
 mailgoose automation step update "Welcome series" <step-id> --amount 3 --json
 mailgoose automation step move "Welcome series" <step-id> --after <step-id> --json
 mailgoose automation step remove "Welcome series" <step-id> --json
@@ -361,46 +464,37 @@ automation sends can't be deleted (`email_in_use`); `mailgoose email get
 <email-id> --json` lists the automations that use it. A deleted tag or field
 shows up in `problems` (`tag_deleted`, `field_deleted`) on the steps that use it.
 
-Before turning it on, send its emails to the person to look at:
-
-```sh
-mailgoose automation test "Welcome series" --json
-mailgoose automation test "Welcome series" --to <address> --json
-```
-
-A test sends one copy of each send step's email in the draft, in path order
-(an if/else's yes path before its no path), now: no waits, no tags changed,
-and nothing about the automation or any contact changes. Each copy is a test
+`mailgoose automation test <name> --to <address>` sends the test to one
+address a campaign test may go to instead of the owner. Each copy is a test
 as `mailgoose campaign test` sends one (`[Test] ` subject, no credits, and
 each copy counts toward the 50 test emails a day; a test that would go over
-sends nothing). `--to` takes one address a campaign test may go to; the
-default is the owner. Each step comes back `sent` or `skipped` with its
-`reason` and `problems` (no email, or an email that isn't ready or fails its
-check); the other steps still go. A draft with no send step is
-`no_send_steps`. A key limited to drafts can test.
+sends nothing). No tags change, and nothing about the automation or any
+contact does. Each step comes back `sent` or `skipped` with its `reason`
+and `problems` (no email, or an email that isn't ready or fails its check);
+the other steps still go. A draft with no send step is `no_send_steps`. A
+key limited to drafts can test.
 
-Turning an automation on works like launching a campaign: two steps, and the
-person confirms in between.
+`mailgoose automation activate` without `--confirm` either lists the
+problems, each with its `step_id`, or gives the summary and code, as in the
+example. Once it's on, edits change only the draft, and the emails stay as
+they were when it went live: `mailgoose automation get` shows
+`has_unpublished_changes` and, per send step,
+`email_changed_since_publish`. Putting changes live is the same two steps,
+with the same rule: the code goes back only after the person's yes.
 
 ```sh
-mailgoose automation activate "Welcome series" --json
-mailgoose automation activate "Welcome series" --confirm <code> --json
+mailgoose automation publish "Welcome series" --json
+mailgoose automation publish "Welcome series" --confirm <code> --json
+mailgoose automation pause "Welcome series" --json
+mailgoose automation resume "Welcome series" --json
+mailgoose automation discard-changes "Welcome series" --json
 ```
 
-The first call checks every step and each send step's email as a launch
-would, and either lists the problems, each with its `step_id`, or exits 5
-with `confirmation_required`: a summary (trigger, emails with subject and
-From, the longest path) and a code. Show the summary to the person and run
-the second call only after they say yes in the chat. Once it's on, edits
-change only the draft, and the emails stay as they were when it went live:
-`mailgoose automation get` shows `has_unpublished_changes` and, per send
-step, `email_changed_since_publish`. `mailgoose automation publish` puts the
-changes live with the same two steps; contacts on a step it removes stop
-there (`runs_ending` in the summary). `mailgoose automation pause` holds it,
-`mailgoose automation resume` carries on (with a summary and code when
-there are changes to publish), and `mailgoose automation discard-changes`
-puts the draft back to the live version. An API key limited to drafts can
-pause and discard, but not turn on, publish or resume.
+Contacts on a step that publishing removes stop there (`runs_ending` in the
+summary). `pause` holds it, `resume` carries on (with a summary and code
+when there are changes to publish), and `discard-changes` puts the draft
+back to the live version. An API key limited to drafts can pause and
+discard, but not turn on, publish or resume.
 
 What an automation did, and who's in it:
 

@@ -152,4 +152,62 @@ status="$(curl -s -o /dev/null -w '%{http_code}' -X POST --data 'List-Unsubscrib
 expect .status unsubscribed "$(mg contacts get "$leaver")"
 expect .unsubscribes 1 "$(mg campaign report "$campaign")"
 
+# The agent guide's automation example (MG-148), up to what's checkable
+# here: the worker's runner sends the first email when the contact gains
+# the tag, and the 2-day wait can't be sped up, so the run stops there.
+step "automation: a tag, a field, a contact and three emails"
+customer="success+welcome-$run_id@simulator.amazonses.com"
+mg tags create new-customer >/dev/null
+expect .key company "$(mg fields create Company)"
+expect .status subscribed "$(mg contacts add "$customer" --first-name Sam --field "company=Acme Bakery")"
+# new_email NAME SUBJECT TEXT: an email with one text block, ready to send.
+new_email() {
+  local id
+  id="$(mg email create --name "$1 $run_id" | jq -r .id)"
+  mg email blocks add "$id" --type text --text "$3" >/dev/null
+  mg email update "$id" --subject "$2" --from-name "E2E Bakery" --from-email "news@$domain" >/dev/null
+  expect '.errors | length' 0 "$(mg email check "$id")"
+  printf '%s' "$id"
+}
+welcome="$(new_email Welcome "Welcome, {{first_name|friend}}" "Hi {{first_name|there}}, thanks for choosing us for {{company|your team}}.")"
+tips="$(new_email "Getting started" "Three tips for {{company|your team}}" "Here are three tips, {{first_name|there}}.")"
+reminder="$(new_email "Did you miss this" "Did you miss this, {{first_name|friend}}?" "In case our welcome got buried, {{first_name|there}}.")"
+
+step "automation: build the welcome series step by step"
+auto="Welcome series $run_id"
+expect .status draft "$(mg automation create "$auto" --trigger tag_added --tag new-customer)"
+send01="$(mg automation step add "$auto" send_email --email "$welcome" | jq -r .step.id)"
+wait01="$(mg automation step add "$auto" wait --amount 2 --unit days | jq -r .step.id)"
+branch="$(mg automation step add "$auto" branch --condition opened --step "$send01" | jq -r .step.id)"
+expect .path "$branch:yes" "$(mg automation step add "$auto" send_email --email "$tips" --path "$branch:yes")"
+expect .path "$branch:no" "$(mg automation step add "$auto" send_email --email "$reminder" --path "$branch:no")"
+expect '.problems | length' 0 "$(mg automation get "$auto")"
+
+step "automation: test it, then turn it on with the code"
+out="$(mg automation test "$auto")"
+expect .sent 3 "$out"
+expect "[.steps[].step_id] | first" "$send01" "$out"
+wait_for 20 mail_to "$owner" "[Test] Did you miss this"
+summary="$(OK_EXIT=5 mg automation activate "$auto")"
+expect .error.code confirmation_required "$summary"
+expect '.error.details.summary.emails | length' 3 "$summary"
+expect '.error.details.summary.longest_path | [.steps, .emails, .wait_minutes] | map(tostring) | join(" ")' "4 2 2880" "$summary"
+confirm="$(jq -r .error.details.code <<<"$summary")"
+[ -n "$confirm" ] && [ "$confirm" != null ] || fail "no confirmation code in: $summary"
+expect .automation.status active "$(mg automation activate "$auto" --confirm "$confirm")"
+
+step "automation: tag the contact; the first email goes out with its merge fields"
+expect .changed 1 "$(mg tags add new-customer "$customer")"
+wait_for 60 mail_to "$customer" "Welcome, Sam"
+# The body is quoted-printable: join its soft line breaks before matching.
+body="$(tr -d '\r' <"$(mail_to "$customer" "Welcome, Sam")" | sed -e ':a' -e '/=$/{N;s/=\n//;ba' -e '}')"
+grep -qF "Hi Sam, thanks for choosing us for Acme Bakery." <<<"$body" || fail "the welcome copy lacks its merge fields: $body"
+# The run then waits on its 2-day wait.
+waiting() { [ "$(mg automation runs "$auto" --status active | jq -r '.data[0].step_id')" = "$wait01" ]; }
+wait_for 30 waiting
+out="$(mg automation report "$auto")"
+expect .all_time.started 1 "$out"
+expect .all_time.active 1 "$out"
+expect "[.steps[] | select(.step_id == \"$send01\") | .report.recipients] | first" 1 "$out"
+
 printf '\nPASS: CLI end to end in %ss\n' "$(($(date +%s) - start))"

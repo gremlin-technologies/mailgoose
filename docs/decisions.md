@@ -4,6 +4,40 @@ Newest first. Each entry says who decided and whether it's confirmed. Anything
 marked **recommended** is a proposal the owner hasn't confirmed yet; treat it as
 the default until the owner does, but don't build anything hard to undo on it.
 
+## 2026-12-05: Automations in the agent guide, and an end-to-end check, as built (MG-148; reversible defaults)
+
+MG-148 finishes the automation tickets (MG-135 to MG-148):
+`docs/automations.md` is now marked built, with its as-built notes. No
+endpoint or command is new. Where the ticket left a choice:
+
+- **The worked example is a three-email series.** The ticket's "send, wait
+  2 days, if opened, send" and the spec's "three-email welcome series" are
+  read together: send the welcome, wait 2 days, an if/else on opened, a
+  tips email on Yes and a reminder on No. The end-to-end checks follow the
+  No path (nothing is opened in a test). Other option: one email on one
+  path and the other path empty.
+- **The guide's Automations section opens with the rule**, "never turn an
+  automation on, or publish changes to one, on your own", and the same
+  line is added to the guide's ground rules, beside the campaign launch's.
+  Tagging a contact is described as a send: an agent tags only when the
+  person asks, and runs `tags add … --dry-run` before a bulk change.
+- **The Go end-to-end test lives in `internal/api`**
+  (`TestAutomationWelcomeSeriesEndToEnd`), since that's where the
+  endpoints the CLI calls are; it drives the worker's runner
+  (`automations.Service.RunPass` with `sending.AutomationCopies`) and the
+  send pipeline (`Dispatch`, `HandleBatch`) with the fake sender on a
+  test clock, and checks the activation summary, the test send, both
+  copies' merge fields, the report and the runs list.
+- **The CLI smoke test stops at the first copy**: it builds the example
+  with the guide's commands, tests it, turns it on with the code from the
+  summary (as the campaign launch does), tags a contact and checks the
+  welcome arrives with the first name and `company` filled in and the run
+  moves on to its wait. The 2-day wait can't be sped up against the
+  running stack.
+- **The guide's flags are checked too:** `TestGuideFlagsExist` fails when
+  a code block in the guide passes a command a flag it doesn't take, next
+  to the existing check that each command exists.
+
 ## 2026-12-05: Turning on, publishing, pausing and live counts, as built (MG-147; reversible defaults)
 
 MG-147 puts an automation's lifecycle in the web app: the top bar's
