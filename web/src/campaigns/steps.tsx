@@ -1,6 +1,6 @@
 // The steps before a launch: check the email, send a test, and launch from
 // a summary the person confirms (CAM-2 to CAM-4, DES-12).
-import { useState, type FormEvent } from "react";
+import { useCallback, useId, useState, type FormEvent } from "react";
 import { Link, useLocation } from "react-router";
 
 import { useApi } from "../api/context";
@@ -8,7 +8,7 @@ import { webWords } from "../api/hints";
 import { attempt, type Failure } from "../api/result";
 import type { components } from "../api/schema";
 import { UpgradeButton } from "../billing/upgrade";
-import { FailureNotice, formatDate } from "../components";
+import { FailureNotice, formatDate, useLoad } from "../components";
 import type { EditorFrom } from "../designer/exit";
 import { useSession } from "../session";
 import { plural, type Campaign } from "./campaign";
@@ -263,15 +263,49 @@ export function CheckStep({ emailId }: { emailId: string | null }) {
   );
 }
 
-/** Sends a test to the account owner, or up to 5 addresses on a verified domain (CAM-2). */
+/**
+ * Where a campaign's test stands (CAM-2, CAM-3): done when the last test was
+ * made from the campaign and its email as they are now, as the launch checks
+ * (TestedAsIs). emailVersion is undefined while the email hasn't loaded;
+ * only the campaign's version is compared then.
+ */
+function testState(campaign: Campaign, emailVersion?: number): "none" | "done" | "campaign_changed" | "email_changed" {
+  const t = campaign.last_test;
+  if (!t) return "none";
+  if (t.version !== campaign.version) return "campaign_changed";
+  if (emailVersion !== undefined && t.email_version !== emailVersion) return "email_changed";
+  return "done";
+}
+
+/**
+ * Sends a test to the account owner, or to up to 5 addresses (CAM-2): on
+ * the account's verified domains, or in test mode its confirmed test
+ * addresses (MG-80). The test itself is required: launch refuses
+ * `untested` until one went out of the campaign as it is now (MG-157).
+ */
 export function TestStep({ campaign, onSent }: { campaign: Campaign; onSent: (c: Campaign) => void }) {
   const api = useApi();
+  const { state: session } = useSession();
+  const helpId = useId();
   const [to, setTo] = useState("");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure>();
   const [sent, setSent] = useState<string>();
   const [shared, setShared] = useState<{ from: Address; replyTo: Address[]; defaultFrom?: string }>();
+  const emailId = campaign.email_id;
+  const loadEmail = useCallback(
+    () =>
+      emailId
+        ? attempt(() => api.GET("/v1/emails/{email_id}", { params: { path: { email_id: emailId } } }))
+        : Promise.resolve({ ok: true as const, data: undefined }),
+    [api, emailId],
+  );
+  const { state: email } = useLoad(loadEmail);
+  const emailVersion = email.status === "ok" && typeof email.data.version === "number" ? email.data.version : undefined;
   const t = campaign.last_test;
+  const state = testState(campaign, emailVersion);
+  const owner = session.status === "signed-in" ? session.session.user.email : undefined;
+  const testMode = session.status === "signed-in" && session.session.account.sending_mode === "test";
 
   async function send(e: FormEvent) {
     e.preventDefault();
@@ -303,29 +337,47 @@ export function TestStep({ campaign, onSent }: { campaign: Campaign; onSent: (c:
     <li className="step">
       <h3>Send a test</h3>
       <p className="muted">
-        Goes to you, or to up to 5 addresses on your verified domain. It's free. Launching needs a test since the last
-        change.
+        Launching needs a test of the campaign as it is now, so you see what your contacts will get. Tests are free.
       </p>
+      {state === "done" && t ? (
+        // Done only once the email's version is known, or couldn't be read.
+        email.status === "loading" ? (
+          <p>Last test {formatDate(t.at)}.</p>
+        ) : (
+          <p className="good">Done: tested as it is now, on {formatDate(t.at)}.</p>
+        )
+      ) : t ? (
+        <p>
+          Last test {formatDate(t.at)}.{" "}
+          {state === "email_changed" ? "Its email changed since" : "The campaign changed since"}, so send another before
+          you launch.
+        </p>
+      ) : (
+        <p>No test sent yet. You need one before you can launch.</p>
+      )}
       <form className="row-form" onSubmit={send}>
         <label className="field grow">
-          <span>Send it to (optional)</span>
-          <input value={to} onChange={(e) => setTo(e.target.value)} placeholder="You, if left empty" autoComplete="off" />
+          <span>Send it to</span>
+          <input
+            value={to}
+            onChange={(e) => setTo(e.target.value)}
+            placeholder="You, if left empty"
+            autoComplete="off"
+            aria-describedby={helpId}
+          />
         </label>
         <button type="submit" className="button" disabled={busy}>
           {busy ? "Sending…" : "Send test"}
         </button>
       </form>
-      {sent ? (
+      <p id={helpId} className="muted small">
+        Left empty, it goes to you{owner ? `, ${owner}` : ""}. Or enter up to 5 addresses
+        {testMode ? " from your confirmed test addresses" : " on your own verified domains"}, separated by commas.
+      </p>
+      {sent && (
         <p className="notice notice-good" role="status">
           {sent}
         </p>
-      ) : t ? (
-        <p className="muted small">
-          Last test {formatDate(t.at)}.
-          {t.version !== campaign.version && " The campaign changed since, so send another before you launch."}
-        </p>
-      ) : (
-        <p className="muted small">No test sent yet.</p>
       )}
       {sent && shared && <SharedDomainNudge from={shared.from} replyTo={shared.replyTo} defaultFrom={shared.defaultFrom} />}
       {failure && <Problems failure={failure} />}

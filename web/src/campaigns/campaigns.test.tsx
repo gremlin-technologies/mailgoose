@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { freePlan } from "../test/plans";
-import { fakeApi, renderApp, signedIn } from "../test/render";
+import { fakeApi, renderApp, session, signedIn } from "../test/render";
 import { fromLocalInput, recipientsText, toLocalInput, type Campaign } from "./campaign";
 import { polling } from "./CampaignDetail";
 import { confirmationOf, problemsOf } from "./steps";
@@ -70,7 +70,7 @@ function server(start: Campaign, extra: Record<string, Route> = {}) {
         next_cursor: null,
       },
     }),
-    [`GET /v1/emails/${emailId}`]: () => ({ status: 200, body: { id: emailId, name: "May letter" } }),
+    [`GET /v1/emails/${emailId}`]: () => ({ status: 200, body: { id: emailId, name: "May letter", version: 4 } }),
     "GET /v1/tags": () => ({ status: 200, body: { data: [news, vip], next_cursor: null } }),
     "POST /v1/campaigns/recipient-count": (b) => ({
       status: 200,
@@ -87,6 +87,11 @@ function server(start: Campaign, extra: Record<string, Route> = {}) {
 afterEach(() => {
   polling.every = 5000;
 });
+
+/** The Send a test step under Before you launch. */
+function testStep(): HTMLElement {
+  return screen.getByRole("heading", { name: "Send a test" }).closest("li")!;
+}
 
 describe("campaign helpers", () => {
   it("round-trips a send time through the date input, in local time", () => {
@@ -342,18 +347,60 @@ describe("draft campaign", () => {
     });
     const user = userEvent.setup();
     renderApp(`/campaigns/${campaignId}`, api.fetch);
-    expect(await screen.findByText("No test sent yet.")).toBeTruthy();
-    await user.type(screen.getByLabelText("Send it to (optional)"), "a@patsbakery.com, b@patsbakery.com");
+    expect(await screen.findByText("No test sent yet. You need one before you can launch.")).toBeTruthy();
+    await user.click(screen.getByLabelText("Send it to"));
+    await user.paste("a@patsbakery.com, b@patsbakery.com");
     await user.click(screen.getByRole("button", { name: "Send test" }));
     expect(await screen.findByText("Sent to a@patsbakery.com, b@patsbakery.com. 2 of 50 test emails used today.")).toBeTruthy();
     expect(api.calls.find((c) => c.path === `${base}/test`)?.body).toEqual({ to: ["a@patsbakery.com", "b@patsbakery.com"] });
+    // The test was of the campaign as it is now, so the step is done.
+    expect(testStep().querySelector(".good")?.textContent).toMatch(/^Done: tested as it is now, on /);
 
     refuse = true;
-    await user.clear(screen.getByLabelText("Send it to (optional)"));
+    await user.clear(screen.getByLabelText("Send it to"));
     await user.click(screen.getByRole("button", { name: "Send test" }));
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(/isn't on a verified domain/).textContent).toContain("Verify the domain first.");
     expect(api.calls.filter((c) => c.path === `${base}/test`).at(-1)?.body).toEqual({});
+  });
+
+  it.each([
+    { mode: "full", says: "Left empty, it goes to you, pat@example.com. Or enter up to 5 addresses on your own verified domains, separated by commas." },
+    { mode: "test", says: "Left empty, it goes to you, pat@example.com. Or enter up to 5 addresses from your confirmed test addresses, separated by commas." },
+  ])("says a test is needed before launch, and that an empty address goes to you (MG-157, $mode sending)", async ({ mode, says }) => {
+    const api = server(campaign(), {
+      "GET /v1/sessions/current": () => ({ status: 200, body: { ...session, account: { ...session.account, sending_mode: mode } } }),
+    });
+    renderApp(`/campaigns/${campaignId}`, api.fetch);
+    await screen.findByText("No test sent yet. You need one before you can launch.");
+    const step = testStep();
+    expect(step.textContent).not.toMatch(/optional/i);
+    expect(step.textContent).toContain("Launching needs a test of the campaign as it is now");
+    const input = within(step).getByRole("textbox", { name: "Send it to" });
+    const help = document.getElementById(input.getAttribute("aria-describedby") ?? "");
+    await waitFor(() => expect(help?.textContent).toBe(says));
+    expect(step.textContent).not.toContain("mailgoose ");
+  });
+
+  it("shows the test step done for a campaign tested as it stands (MG-157)", async () => {
+    const api = server(campaign({ last_test: { at: "2026-11-19T10:00:00Z", version: 1, email_version: 4 } }));
+    renderApp(`/campaigns/${campaignId}`, api.fetch);
+    const done = await screen.findByText(/^Done: tested as it is now, on /);
+    expect(done.className).toBe("good");
+    expect(testStep().textContent).not.toContain("send another");
+  });
+
+  it.each([
+    { what: "campaign", over: { version: 2 }, email: 4, says: "The campaign changed since, so send another before you launch." },
+    { what: "email", over: {}, email: 5, says: "Its email changed since, so send another before you launch." },
+  ])("asks for another test once the $what changed since the last one (MG-157)", async ({ over, email, says }) => {
+    const api = server(campaign({ ...over, last_test: { at: "2026-11-19T10:00:00Z", version: 1, email_version: 4 } }), {
+      [`GET /v1/emails/${emailId}`]: () => ({ status: 200, body: { id: emailId, name: "May letter", version: email } }),
+    });
+    renderApp(`/campaigns/${campaignId}`, api.fetch);
+    const line = await screen.findByText((_, el) => el?.tagName === "P" && !!el.textContent?.endsWith(says));
+    expect(line.textContent).toMatch(/^Last test .+\. /);
+    expect(testStep().querySelector(".good")).toBeNull();
   });
 
   it.each([
