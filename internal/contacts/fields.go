@@ -60,18 +60,27 @@ var ReservedFieldKeys = func() []string {
 
 // FieldInUseError means a field can't be deleted while emails of draft or
 // scheduled campaigns use its merge tag (MG-133): those emails would send
-// with the tag empty, or not at all.
+// with the tag empty, or not at all. Nor while a signup form asks for it or
+// sets it (MG-149): the form would stop working. Emails or Forms, or both,
+// list what uses it.
 type FieldInUseError struct {
 	Key    string
 	Emails []EmailRef
+	Forms  []FormRef
 }
 
 func (e *FieldInUseError) Error() string {
-	return fmt.Sprintf("field %s is used by %d emails", e.Key, len(e.Emails))
+	return fmt.Sprintf("field %s is used by %d emails and %d forms", e.Key, len(e.Emails), len(e.Forms))
 }
 
 // EmailRef names one email.
 type EmailRef struct {
+	ID   string
+	Name string
+}
+
+// FormRef names one signup form.
+type FormRef struct {
 	ID   string
 	Name string
 }
@@ -238,7 +247,8 @@ type FieldDeleted struct {
 
 // DeleteField deletes a field and every contact's value for it, in one
 // transaction. A field whose merge tag the email of a draft or scheduled
-// campaign uses isn't deleted (*FieldInUseError, MG-133).
+// campaign uses (MG-133), or that a signup form asks for or sets (MG-149),
+// isn't deleted (*FieldInUseError).
 func (s *Service) DeleteField(ctx context.Context, accountID, id string) (*FieldDeleted, error) {
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
@@ -259,8 +269,12 @@ func (s *Service) DeleteField(ctx context.Context, accountID, id string) (*Field
 	if err != nil {
 		return nil, err
 	}
-	if len(used) > 0 {
-		return nil, &FieldInUseError{Key: key, Emails: used}
+	forms, err := formsUsingField(ctx, tx, accountID, key)
+	if err != nil {
+		return nil, err
+	}
+	if len(used) > 0 || len(forms) > 0 {
+		return nil, &FieldInUseError{Key: key, Emails: used, Forms: forms}
 	}
 	res, err := tx.Exec(ctx, `UPDATE contacts SET fields = fields - $2 WHERE account_id = $1 AND fields ? $2`, accountID, key)
 	if err != nil {
@@ -270,6 +284,24 @@ func (s *Service) DeleteField(ctx context.Context, accountID, id string) (*Field
 		return nil, err
 	}
 	return &FieldDeleted{ValuesDeleted: int(res.RowsAffected())}, tx.Commit(ctx)
+}
+
+// formsUsingField lists the account's signup forms with a contact field
+// block or a hidden value block for the field (MG-149), by name. Both
+// blocks name the field by its key, and no other block has a key.
+func formsUsingField(ctx context.Context, tx pgx.Tx, accountID, key string) ([]FormRef, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT id, name FROM forms
+		WHERE account_id = $1 AND blocks @> jsonb_build_array(jsonb_build_object('key', $2::text))
+		ORDER BY lower(name), id`, accountID, key)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (FormRef, error) {
+		var f FormRef
+		err := row.Scan(&f.ID, &f.Name)
+		return f, err
+	})
 }
 
 // emailsUsingField lists the emails of the account's draft and scheduled

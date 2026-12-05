@@ -815,6 +815,7 @@ var contractCases = map[string][]contractCase{
 	},
 	"createForm": {
 		{name: "created", server: draftKey(authServer), req: bearer(jsonRequest(http.MethodPost, "/v1/forms", `{"name":"Footer"}`)), status: http.StatusCreated},
+		{name: "with a layout", server: draftKey(authServer), req: bearer(jsonRequest(http.MethodPost, "/v1/forms", formLayoutBody)), status: http.StatusCreated},
 		{name: "malformed", server: fullKey(authServer), req: bearer(jsonRequest(http.MethodPost, "/v1/forms", `{"name":1}`)), status: http.StatusBadRequest},
 		{name: "invalid", server: fullKey(authServer), req: bearer(jsonRequest(http.MethodPost, "/v1/forms", `{"name":"x","redirect_url":"http://bakery.example"}`)), status: http.StatusUnprocessableEntity},
 		{name: "no credentials", server: authServer, req: jsonRequest(http.MethodPost, "/v1/forms", `{"name":"Footer"}`), status: http.StatusUnauthorized},
@@ -836,6 +837,9 @@ var contractCases = map[string][]contractCase{
 		{name: "bad id", server: fullKey(authServer), req: bearer(jsonRequest(http.MethodPatch, "/v1/forms/footer", `{"name":"x"}`)), status: http.StatusBadRequest},
 		{name: "unknown", server: fullKey(authServer), req: bearer(formPath(http.MethodPatch, "", `{"name":"x"}`)), status: http.StatusNotFound},
 		{name: "invalid", server: fullKey(authServer), before: addedForm, req: bearer(formPath(http.MethodPatch, "", `{"button_text":""}`)), status: http.StatusUnprocessableEntity},
+		{name: "invalid block", server: fullKey(authServer), before: addedForm, req: bearer(formPath(http.MethodPatch, "", `{"blocks":[{"type":"email"},{"type":"field","key":"company","input":"dropdown"},{"type":"button"}]}`)), status: http.StatusUnprocessableEntity},
+		{name: "new layout", server: fullKey(authServer), before: addedForm, req: bearer(formPath(http.MethodPatch, "", formLayoutBody)), status: http.StatusOK},
+		{name: "stale version", server: fullKey(authServer), before: addedForm, req: bearer(formPath(http.MethodPatch, "", `{"name":"x","version":7}`)), status: http.StatusConflict},
 		{name: "no credentials", server: authServer, req: formPath(http.MethodPatch, "", `{"name":"x"}`), status: http.StatusUnauthorized},
 		{name: "from another site", server: authServer, before: signedIn, req: fromAnotherSite(withSession(formPath(http.MethodPatch, "", `{"name":"x"}`))), status: http.StatusForbidden},
 		{name: "rate limited", server: fullKey(rateLimitedAuthServer), before: send(bearer(request(http.MethodGet, "/v1/forms"))), req: bearer(formPath(http.MethodPatch, "", `{"name":"x"}`)), status: http.StatusTooManyRequests},

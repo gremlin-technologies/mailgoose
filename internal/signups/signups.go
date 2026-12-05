@@ -383,7 +383,9 @@ type Problem struct {
 	Hint    string
 }
 
-// Problems lists what stops a form taking signups; none when it can.
+// Problems lists what stops a form taking signups, and what's wrong with
+// its layout; none when there's nothing to fix. A layout problem
+// (tag_choices_empty) doesn't stop signups.
 func (s *Service) Problems(ctx context.Context, f *forms.Form) ([]Problem, error) {
 	var out []Problem
 	if f.Draft {
@@ -404,6 +406,14 @@ func (s *Service) Problems(ctx context.Context, f *forms.Form) ([]Problem, error
 	}
 	if capped != nil {
 		out = append(out, *capped)
+	}
+	for _, b := range f.Blocks {
+		if b.Type == forms.BlockTagChoices && len(b.Choices) == 0 {
+			out = append(out, Problem{Code: "tag_choices_empty",
+				Message: fmt.Sprintf("The tag choices %q offer no tags: the tags they offered were deleted, so the form leaves them out.", b.Question),
+				Hint:    "Give the block tags to offer, or take it off the form: change the blocks in `mailgoose form get <form-id> --json` and send them back with `mailgoose form update <form-id> --file`."})
+			break
+		}
 	}
 	return out, nil
 }

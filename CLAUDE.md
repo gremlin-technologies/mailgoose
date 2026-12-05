@@ -165,6 +165,16 @@ scope; they only show where an idea came from.
   Each form also gets a hosted page at `/f/{form_id}` (owner decision Dec
   4, MG-155), on by default. Tickets MG-149 to MG-155; defaults in
   `docs/form-builder.md`.
+  MG-149 (Dec 5): forms store `blocks` (migration 00066 turned `fields`
+  into blocks and a `full`-width `#5562A3` button, and dropped `fields`
+  and `button_text`, now worked out on read), `width` (280 to 720, 420)
+  and `version`; `internal/forms/blocks.go` checks them (30 blocks, one
+  email, one button last, names and consent once, a field shown or hidden
+  once, content blocks through `emails.ParseBlock`); `PATCH` takes the
+  whole layout and an optional `version` (409 `form_changed`), and
+  `fields`/`button_text` change only their blocks; a field a form uses
+  is `field_in_use`; a deleted tag drops off tag choices on read, leaving
+  `tag_choices_empty`; `form get` prints the layout, `--width` sets it.
 - Import from Mailchimp (Nov 20): customers can bring their audiences, tags and
   email HTML over from Mailchimp, by uploading Mailchimp's export or (later)
   connecting with OAuth, in the web app, API and CLI. Tickets MG-69 to MG-78

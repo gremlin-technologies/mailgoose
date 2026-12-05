@@ -30,8 +30,9 @@ func TestFormsAgainstAPI(t *testing.T) {
 	if code := h.run("form", "get", id); code != ExitOK {
 		t.Fatalf("get: exit %d %s", code, h.errOut)
 	}
-	for _, want := range []string{"Name:", "Footer", `email "Email" (required), first_name "First name" (optional)`, "Tags:", "Newsletter",
-		`Button:           "Subscribe"`, "Double opt-in:    on: people confirm by email first", "Signups:          0",
+	for _, want := range []string{"Name:", "Footer", "Width:            420 pixels", "Tags:", "Newsletter",
+		"Layout:\n  1. Email (email, required)\n  2. First name (first name, optional)\n  3. Button: \"Subscribe\"\n",
+		"Double opt-in:    on: people confirm by email first", "Signups:          0",
 		"Confirmed:        0", "This form isn't taking signups. 1 thing to fix:", "no From address on a verified sending domain",
 		"mailgoose domain add"} {
 		if !strings.Contains(h.out.String(), want) {
@@ -124,6 +125,83 @@ func TestFormsAgainstAPI(t *testing.T) {
 	}
 	if code := h.run("form", "get", id); code != ExitNotFound {
 		t.Errorf("get deleted: exit %d", code)
+	}
+}
+
+// A form's layout as blocks (MG-149): --file takes blocks, --width sets the
+// width, get prints the layout, a stale file is refused, and --first-name
+// and --button keep the other blocks.
+func TestFormLayoutAgainstAPI(t *testing.T) {
+	h := liveAPI(t)
+	if code := h.run("fields", "create", "Company"); code != ExitOK {
+		t.Fatalf("field: exit %d %s", code, h.errOut)
+	}
+	if code := h.run("tags", "create", "Bread"); code != ExitOK {
+		t.Fatalf("tag: exit %d %s", code, h.errOut)
+	}
+	if code := h.run("tags", "list", "--json"); code != ExitOK {
+		t.Fatal(h.errOut)
+	}
+	tagID := h.jsonOut(t)["data"].([]any)[0].(map[string]any)["id"].(string)
+	h.app.Stdin = strings.NewReader(`{"name":"Interests","blocks":[
+		{"type":"heading","text":"Join us"},
+		{"type":"email"},
+		{"type":"field","key":"company","input":"dropdown","options":["Small","Medium","Large"],"required":true},
+		{"type":"tag_choices","choices":[{"tag_id":"` + tagID + `","label":"Bread news"}]},
+		{"type":"consent","text":"I agree to the privacy policy."},
+		{"type":"button","text":"Join"}]}`)
+	if code := h.run("form", "create", "--file", "-", "--width", "560", "--json"); code != ExitOK {
+		t.Fatalf("create --file: exit %d %s", code, h.errOut)
+	}
+	f := h.jsonOut(t)
+	id := f["id"].(string)
+	if len(f["blocks"].([]any)) != 6 || f["width"] != 560.0 || f["version"] != 1.0 {
+		t.Fatalf("created %v", f)
+	}
+
+	if code := h.run("form", "get", id); code != ExitOK {
+		t.Fatalf("get: exit %d %s", code, h.errOut)
+	}
+	for _, want := range []string{"Width:            560 pixels", "Layout:\n",
+		"  1. Heading: Join us\n",
+		"  2. Email (email, required)\n",
+		"  3. Company (dropdown, required): Small, Medium, Large\n",
+		"  4. I'm interested in (tag choices, optional): Bread news\n",
+		"  5. Consent (required): I agree to the privacy policy.\n",
+		"  6. Button: \"Join\"\n"} {
+		if !strings.Contains(h.out.String(), want) {
+			t.Errorf("get lacks %q:\n%s", want, h.out)
+		}
+	}
+
+	// The flags change their blocks and keep the rest.
+	if code := h.run("form", "update", id, "--last-name", "optional", "--button", "Count me in", "--json"); code != ExitOK {
+		t.Fatalf("update: exit %d %s", code, h.errOut)
+	}
+	u := h.jsonOut(t)
+	var types []string
+	for _, b := range u["blocks"].([]any) {
+		types = append(types, b.(map[string]any)["type"].(string))
+	}
+	if strings.Join(types, ",") != "heading,email,field,tag_choices,consent,last_name,button" || u["button_text"] != "Count me in" {
+		t.Errorf("after --last-name: %v %v", types, u["button_text"])
+	}
+
+	// A file read before another save is refused, and changes nothing.
+	if code := h.run("form", "get", id, "--json"); code != ExitOK {
+		t.Fatal(h.errOut)
+	}
+	saved := h.out.String()
+	if code := h.run("form", "update", id, "--name", "Elsewhere"); code != ExitOK {
+		t.Fatal(h.errOut)
+	}
+	h.app.Stdin = strings.NewReader(strings.Replace(saved, `"Join us"`, `"Sign up"`, 1))
+	if code := h.run("form", "update", id, "--file", "-"); code == ExitOK || !strings.Contains(h.errOut.String(), "form_changed") &&
+		!strings.Contains(h.errOut.String(), "saved since that version") {
+		t.Errorf("stale file: exit %d %s", code, h.errOut)
+	}
+	if code := h.run("form", "update", id, "--width", "100"); code == ExitOK || !strings.Contains(h.errOut.String(), "280 to 720") {
+		t.Errorf("bad width: exit %d %s", code, h.errOut)
 	}
 }
 

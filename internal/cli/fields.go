@@ -184,7 +184,8 @@ id, key or name works wherever a field is asked for.`,
 A field whose merge tag, such as {{company_size}}, is in the email of a
 draft or scheduled campaign isn't deleted: the answer is field_in_use, naming
 those emails. Take the tag out of them, or give their campaigns another
-email, first.`,
+email, first. Nor is a field a signup form asks for or sets: the answer
+names those forms; take the field's blocks off them first.`,
 		Example: `  mailgoose fields delete company_size --yes`,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

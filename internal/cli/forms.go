@@ -16,10 +16,15 @@ import (
 
 // form is the API's Form.
 type form struct {
-	ID     string      `json:"id"`
-	Name   string      `json:"name"`
-	Fields []formField `json:"fields"`
-	Tags   []struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Blocks is the layout (MG-149), kept as the API gives it so --json
+	// prints every block whole.
+	Blocks  []json.RawMessage `json:"blocks"`
+	Width   int               `json:"width"`
+	Version int               `json:"version"`
+	Fields  []formField       `json:"fields"`
+	Tags    []struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
 	} `json:"tags"`
@@ -79,11 +84,12 @@ type formFlags struct {
 	file, name, firstName, lastName, button, success, redirect, confirmSubject, confirmText string
 	tags                                                                                    []string
 	noTags, doubleOptIn                                                                     bool
+	width                                                                                   int
 }
 
 func (f *formFlags) register(cmd *cobra.Command, update bool) {
 	fl := cmd.Flags()
-	fl.StringVar(&f.file, "file", "", "a JSON form to start from (- reads standard input); flags override it")
+	fl.StringVar(&f.file, "file", "", "a JSON form to start from, with its blocks (- reads standard input); flags override it")
 	nameHelp := "the form's name, for you (required)"
 	if update {
 		nameHelp = "a new name"
@@ -93,6 +99,7 @@ func (f *formFlags) register(cmd *cobra.Command, update bool) {
 	fl.StringVar(&f.lastName, "last-name", "", "ask for a last name: off, optional or required")
 	fl.StringArrayVar(&f.tags, "tag", nil, "a tag (name or id) for everyone who signs up; repeat for more")
 	fl.StringVar(&f.button, "button", "", `the button's text (default "Subscribe")`)
+	fl.IntVar(&f.width, "width", 0, "the form's maximum width in pixels, 280 to 720 (default 420)")
 	fl.StringVar(&f.success, "success-message", "", "what people see after signing up")
 	fl.StringVar(&f.redirect, "redirect-url", "", `an https:// page to send people to instead ("" for none)`)
 	fl.BoolVar(&f.doubleOptIn, "double-opt-in", true, "email people a link to confirm before they're subscribed")
@@ -108,7 +115,9 @@ const formFileHint = "Pass a form as JSON, such as the output of `mailgoose form
 
 // body builds the request body from --file and the flags, and reports
 // whether it holds anything. fields is the form's current list, which
-// --first-name and --last-name change; nil for a new form.
+// --first-name and --last-name change; nil for a new form. A file's blocks
+// go as they are, with its version on an update, so a save made elsewhere
+// since the file was read is refused rather than lost.
 func (a *App) formBody(ctx context.Context, cmd *cobra.Command, f *formFlags, fields []formField) (map[string]any, error) {
 	body := map[string]any{}
 	if f.file != "" {
@@ -154,6 +163,9 @@ func (a *App) formBody(ctx context.Context, cmd *cobra.Command, f *formFlags, fi
 	}
 	if flags.Changed("double-opt-in") {
 		body["double_opt_in"] = f.doubleOptIn
+	}
+	if flags.Changed("width") {
+		body["width"] = f.width
 	}
 	if flags.Changed("first-name") || flags.Changed("last-name") {
 		if fields == nil {
@@ -232,14 +244,6 @@ func (a *App) printForm(f form, verb string) {
 		fmt.Fprintf(a.Stdout, "Get its embed code with `mailgoose form embed %s`.\n", f.ID)
 		return
 	}
-	fields := make([]string, len(f.Fields))
-	for i, fl := range f.Fields {
-		req := "optional"
-		if fl.Required != nil && *fl.Required {
-			req = "required"
-		}
-		fields[i] = fmt.Sprintf("%s %q (%s)", fl.Name, fl.Label, req)
-	}
 	tags := make([]string, len(f.Tags))
 	for i, t := range f.Tags {
 		tags[i] = t.Name
@@ -258,9 +262,8 @@ func (a *App) printForm(f form, verb string) {
 	if f.Draft {
 		fmt.Fprintf(tw, "Status:\tdraft from your Mailchimp import: it takes no signups until you save it (mailgoose form update %s --live)\n", f.ID)
 	}
-	fmt.Fprintf(tw, "Fields:\t%s\n", strings.Join(fields, ", "))
+	fmt.Fprintf(tw, "Width:\t%d pixels\n", f.Width)
 	fmt.Fprintf(tw, "Tags:\t%s\n", orDash(strings.Join(tags, ", ")))
-	fmt.Fprintf(tw, "Button:\t%q\n", f.ButtonText)
 	fmt.Fprintf(tw, "After signup:\t%s\n", after)
 	fmt.Fprintf(tw, "Double opt-in:\t%s\n", doi)
 	if f.DoubleOptIn {
@@ -271,8 +274,20 @@ func (a *App) printForm(f form, verb string) {
 		fmt.Fprintf(tw, "Confirmed:\t%d\n", f.Confirmations)
 	}
 	_ = tw.Flush()
+	fmt.Fprintln(a.Stdout, "\nLayout:")
+	for i, raw := range f.Blocks {
+		fmt.Fprintf(a.Stdout, "  %d. %s\n", i+1, formBlockLine(raw))
+	}
 	if len(f.Problems) > 0 {
-		fmt.Fprintf(a.Stdout, "\nThis form isn't taking signups. %d %s to fix:\n", len(f.Problems), plural(len(f.Problems), "thing", "things"))
+		lead := "This form isn't taking signups."
+		stopping := false
+		for _, p := range f.Problems {
+			stopping = stopping || p.Code != "tag_choices_empty"
+		}
+		if !stopping {
+			lead = "This form takes signups, but needs a look."
+		}
+		fmt.Fprintf(a.Stdout, "\n%s %d %s to fix:\n", lead, len(f.Problems), plural(len(f.Problems), "thing", "things"))
 		for _, p := range f.Problems {
 			fmt.Fprintf(a.Stdout, "  - %s\n", p.Message)
 			if p.Hint != "" {
@@ -282,14 +297,95 @@ func (a *App) printForm(f form, verb string) {
 	}
 }
 
+// formBlock is any block of a form's layout, for printing.
+type formBlock struct {
+	Type        string   `json:"type"`
+	Label       string   `json:"label"`
+	Placeholder string   `json:"placeholder"`
+	Required    bool     `json:"required"`
+	Key         string   `json:"key"`
+	Input       string   `json:"input"`
+	Options     []string `json:"options"`
+	Question    string   `json:"question"`
+	Choices     []struct {
+		Label string `json:"label"`
+	} `json:"choices"`
+	Text   string `json:"text"`
+	Value  string `json:"value"`
+	Src    string `json:"src"`
+	Alt    string `json:"alt"`
+	Height int    `json:"height"`
+}
+
+// formBlockLine is one block of a form's layout in a line, such as
+// `Company (dropdown, required): Small, Medium, Large`.
+func formBlockLine(raw json.RawMessage) string {
+	var b formBlock
+	if err := json.Unmarshal(raw, &b); err != nil {
+		return "(a block this version of the CLI can't read)"
+	}
+	req := "optional"
+	if b.Required {
+		req = "required"
+	}
+	short := func(s string) string {
+		s = strings.Join(strings.Fields(s), " ")
+		if r := []rune(s); len(r) > 60 {
+			return string(r[:59]) + "…"
+		}
+		return s
+	}
+	switch b.Type {
+	case "email", "first_name", "last_name":
+		return fmt.Sprintf("%s (%s, %s)", b.Label, strings.ReplaceAll(b.Type, "_", " "), req)
+	case "field":
+		line := fmt.Sprintf("%s (%s, %s)", b.Label, b.Input, req)
+		if len(b.Options) > 0 {
+			line += ": " + strings.Join(b.Options, ", ")
+		}
+		return line
+	case "tag_choices":
+		labels := make([]string, len(b.Choices))
+		for i, c := range b.Choices {
+			labels[i] = c.Label
+		}
+		if len(labels) == 0 {
+			return fmt.Sprintf("%s (tag choices, %s): no tags left to offer, so it isn't shown", b.Question, req)
+		}
+		return fmt.Sprintf("%s (tag choices, %s): %s", b.Question, req, strings.Join(labels, ", "))
+	case "consent":
+		return "Consent (required): " + short(b.Text)
+	case "hidden":
+		return fmt.Sprintf("Hidden value: %s = %q", b.Key, b.Value)
+	case "heading":
+		return "Heading: " + short(b.Text)
+	case "text":
+		return "Text: " + short(b.Text)
+	case "image":
+		if b.Alt != "" {
+			return "Image: " + short(b.Alt)
+		}
+		return "Image: " + b.Src
+	case "divider":
+		return "Divider"
+	case "spacer":
+		return fmt.Sprintf("Spacer (%d pixels)", b.Height)
+	case "button":
+		return fmt.Sprintf("Button: %q", b.Text)
+	}
+	return b.Type
+}
+
 func (a *App) formCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "form",
 		Aliases: []string{"forms"},
 		Short:   "Make signup forms and get their embed code",
-		Long: `A signup form collects subscribers on your own site. It asks for an email and,
-if you like, a first and last name; everyone who signs up gets the form's
-tags. With double opt-in (on by default) people get an email with a link to
+		Long: `A signup form collects subscribers on your own site. Its layout is a list of
+blocks: an email box, and if you like first and last name boxes, contact
+fields (text or a dropdown), tag choices, a consent box, hidden values,
+headings, text, images, dividers and spacers, then its button. Everyone who
+signs up gets the form's tags. With double opt-in (on by default) people get an email with a link to
 confirm before they're subscribed.
 
 "mailgoose form embed <id>" prints the code to paste into a page: a plain
@@ -362,8 +458,10 @@ the result in the page.`,
 		Short: "Make a signup form",
 		Long: `Makes a signup form. It asks for an email; --first-name and --last-name add
 those fields. Parts not given take their defaults: a "Subscribe" button,
-double opt-in on, and a success message and confirmation email to match.
---file takes the whole form as JSON, for labels and field order.`,
+420 pixels wide, double opt-in on, and a success message and confirmation
+email to match. --file takes the whole form as JSON, with its blocks: the
+layout in order, ending with the button ("mailgoose form get <id> --json"
+shows one).`,
 		Example: `  mailgoose form create --name "Footer"
   mailgoose form create --name "Footer" --first-name optional --tag Newsletter
   mailgoose form create --name "Event" --double-opt-in=false --redirect-url https://bakery.example/thanks`,
@@ -373,6 +471,8 @@ double opt-in on, and a success message and confirmation email to match.
 			if err != nil {
 				return err
 			}
+			// A new form has no version to check.
+			delete(body, "version")
 			if n, _ := body["name"].(string); n == "" {
 				return needFlag("name", "A name")
 			}
@@ -387,10 +487,13 @@ double opt-in on, and a success message and confirmation email to match.
 	cf.register(create, false)
 
 	get := calls("getForm", &cobra.Command{
-		Use:     "get <form-id>",
-		Short:   "Show a signup form",
-		Example: `  mailgoose form get 3f1c... --json > footer.json`,
-		Args:    cobra.ExactArgs(1),
+		Use:   "get <form-id>",
+		Short: "Show a signup form and its layout",
+		Long: `Shows a signup form: its settings, then its layout as a numbered list of
+blocks. --json gives the whole form, blocks included, as --file takes it.`,
+		Example: `  mailgoose form get 3f1c...
+  mailgoose form get 3f1c... --json > footer.json`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id, err := formIDArg(args[0])
 			if err != nil {
@@ -415,9 +518,16 @@ double opt-in on, and a success message and confirmation email to match.
 message again. Embed code already on a site keeps working, but shows the
 fields it was made with until you paste the new code.
 
+To change the layout, save "mailgoose form get <id> --json" to a file, change
+its blocks and pass it back with --file. The file's version makes sure
+nothing changed the form in between; if something did, nothing is saved and
+you get the form again. --first-name, --last-name and --button change their
+blocks and leave the others.
+
 Any update saves the form, which makes a draft from a Mailchimp import live.
 --live saves it as it is.`,
 		Example: `  mailgoose form update 3f1c... --button "Join" --last-name off
+  mailgoose form update 3f1c... --width 560
   mailgoose form update 3f1c... --file footer.json
   mailgoose form update 3f1c... --live`,
 		Args: cobra.ExactArgs(1),

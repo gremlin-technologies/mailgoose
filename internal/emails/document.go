@@ -899,3 +899,30 @@ func plural(n int, noun string) string {
 	}
 	return fmt.Sprintf("%d %ss", n, noun)
 }
+
+// ParseBlock reads and checks one block on its own, at path, with the
+// defaults and checks it has in a document. Its type must be one of types,
+// which never holds columns or the footer. Its id is checked for form but
+// not for being unique, and one left out stays empty. Signup forms
+// (MG-149) take their content blocks through it, so a heading or a text
+// block means the same on a form as in an email.
+func ParseBlock(raw json.RawMessage, path string, types ...string) (Block, error) {
+	var head struct {
+		Type *string `json:"type"`
+	}
+	if err := json.Unmarshal(raw, &head); err != nil {
+		return nil, docErr(path, "must be a block object with a type")
+	}
+	if head.Type == nil || !slices.Contains(types, *head.Type) || *head.Type == TypeColumns || *head.Type == TypeFooter {
+		return nil, docErr(path+".type", "must be one of %s", strings.Join(types, ", "))
+	}
+	p := &parser{ids: map[string]string{}}
+	return p.block(raw, path, true)
+}
+
+// ValidBlockID reports whether id is a well-formed block id: 1 to 40
+// letters, digits, - or _.
+func ValidBlockID(id string) bool { return blockID.MatchString(id) }
+
+// SetBlockID gives a block the id, for a block ParseBlock read without one.
+func SetBlockID(b Block, id string) { b.setID(id) }

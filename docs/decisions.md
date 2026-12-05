@@ -4,6 +4,73 @@ Newest first. Each entry says who decided and whether it's confirmed. Anything
 marked **recommended** is a proposal the owner hasn't confirmed yet; treat it as
 the default until the owner does, but don't build anything hard to undo on it.
 
+## 2026-12-05: Form layouts as blocks, as built (MG-149; reversible defaults)
+
+MG-149 stores each signup form as an ordered list of blocks
+(`internal/forms/blocks.go`, migration 00066), checks it, and gives it to
+the API and CLI: `Form` gains `blocks`, `width` and `version`;
+`POST /v1/forms` and `PATCH /v1/forms/{id}` take `blocks` and `width`, and
+the `PATCH` an optional `version` (409 `form_changed`). No endpoint or
+command is new. The embed code and signups still read the email, name and
+button blocks only, as before; the new blocks are drawn and taken from
+posts in MG-150. Where the ticket and `docs/form-builder.md` left a choice:
+
+- **`fields` and `button_text` are dropped as columns** and worked out from
+  the blocks when a form is read, so there's one source of truth; the API,
+  the embed code and signups read the worked-out values. The migration's
+  down step puts them back from the blocks.
+- **The button's alignment adds `full`**, the form's whole width, which is
+  how every form's button looked before blocks; it's the default, and
+  migrated and new forms get it, in `#5562A3` with `#ffffff` text. Other
+  option: left, center and right only, with migrated buttons drawn
+  stretched some other way.
+- **`version` is on `PATCH` only**: a new form has nothing to compare it
+  with. Every save adds one, a save with no changes (making a Mailchimp
+  draft live) too.
+- **Writing `fields`:** a form of email and name blocks and its button
+  alone is laid out in the list's order, as before blocks (so `fields`
+  still reorders a plain form). On any other form the kept blocks fill the
+  places those blocks held, in the list's order, a new one goes just before
+  the button, and every other block stays put.
+- **With `blocks` in the same request, a `fields` or `button_text` that's
+  what the form has now changes nothing**, so a form as `GET` gives it
+  (both included) can be sent back with only its blocks changed; one that
+  differs is applied on top of the blocks.
+- **Labels left empty are filled in when saved**: a contact field block's
+  with the field's name, a tag choice's with the tag's name (cut to 100
+  characters), a tag choices question with "I'm interested in". They're
+  stored, so renaming the field or tag later doesn't change the form.
+- **A deleted tag drops off when a form is read** (nothing is written at
+  the delete); the form's next save stores it without. A tag choices block
+  left with none stays, is listed as `tag_choices_empty` in the form's
+  problems (signups still work; the CLI says the form "takes signups, but
+  needs a look"), and sending such a block back in `blocks` is refused, as
+  any tag choices block needs 1 to 20 tags.
+- **A form may have several tag choices blocks**, but each tag is offered
+  once on a form.
+- **Dropdown options** are trimmed, non-empty and different from each
+  other; a dropdown has no placeholder and a text input no options.
+  Placeholders are one line of up to 100 characters; a hidden value is one
+  line of 1 to 500, trimmed; consent text is 1 to 500 characters.
+- **A block's key or tag that isn't the account's** is 422 `unknown_field`
+  or `unknown_tag`, with the block's path in `details.field`, like
+  `invalid_form`, whose message now leads with the path for a block.
+- **`field_in_use` also names forms** (`details.forms`), for a field a form
+  shows (`field`) or sets (`hidden`). The save and the delete lock the field
+  row, so neither slips past the other.
+- **Content blocks are the email's, checked the same way** (through the
+  new `emails.ParseBlock`); an image with a link is refused. Merge tags in
+  a form's heading or text aren't refused, though nothing fills them in on
+  a form; MG-150 can decide whether to.
+- **The CLI:** `form get` prints the layout as a numbered list after the
+  settings ("3. Company (dropdown, required): Small, Medium, Large") and a
+  Width line, replacing its Fields and Button lines; `--width` sets the
+  width; `form update --file` sends the file's `version`, so a file read
+  before another save is refused; `form create --file` drops it.
+- **The spec's `source` example can't be made:** `source` is reserved as a
+  contact field key (it's a contact's own column), so the tests use
+  `origin` for a hidden value; MG-154's worked example should too.
+
 ## 2026-12-05: Automations in the agent guide, and an end-to-end check, as built (MG-148; reversible defaults)
 
 MG-148 finishes the automation tickets (MG-135 to MG-148):

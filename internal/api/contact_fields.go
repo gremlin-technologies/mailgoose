@@ -19,20 +19,7 @@ func (s *Server) fieldError(w http.ResponseWriter, r *http.Request, err error) b
 	var ue *contacts.FieldInUseError
 	switch {
 	case errors.As(err, &ue):
-		names := make([]string, len(ue.Emails))
-		list := make([]map[string]string, len(ue.Emails))
-		for i, e := range ue.Emails {
-			names[i] = strconv.Quote(e.Name)
-			list[i] = map[string]string{"id": e.ID, "name": e.Name}
-		}
-		msg := fmt.Sprintf("The email %s, in a draft or scheduled campaign, uses {{%s}}, so the field can't be deleted.", names[0], ue.Key)
-		if len(names) > 1 {
-			msg = fmt.Sprintf("%d emails in draft or scheduled campaigns use {{%s}} (%s), so the field can't be deleted.",
-				len(names), ue.Key, strings.Join(names, ", "))
-		}
-		WriteError(w, Conflict("field_in_use", msg).
-			WithHint(fmt.Sprintf("Take {{%s}} out of those emails, or give their campaigns another email, then delete the field. `mailgoose email get <email> --json` shows where it is.", ue.Key)).
-			WithDetails(map[string]any{"key": ue.Key, "emails": list}))
+		WriteError(w, fieldInUse(ue))
 	case errors.Is(err, contacts.ErrFieldExists):
 		WriteError(w, Conflict("field_exists", "This account already has a contact field with that name.").
 			WithHint("Field names are unique ignoring case. `mailgoose fields list` shows them."))
@@ -51,6 +38,54 @@ func (s *Server) fieldError(w http.ResponseWriter, r *http.Request, err error) b
 		return s.contactError(w, r, err)
 	}
 	return true
+}
+
+// fieldInUse is the 409 for a field that emails or forms use, naming them.
+func fieldInUse(ue *contacts.FieldInUseError) *Error {
+	quote := func(names []string) string {
+		for i, n := range names {
+			names[i] = strconv.Quote(n)
+		}
+		return strings.Join(names, ", ")
+	}
+	emailNames := make([]string, len(ue.Emails))
+	emailList := make([]map[string]string, len(ue.Emails))
+	for i, e := range ue.Emails {
+		emailNames[i] = e.Name
+		emailList[i] = map[string]string{"id": e.ID, "name": e.Name}
+	}
+	formNames := make([]string, len(ue.Forms))
+	formList := make([]map[string]string, len(ue.Forms))
+	for i, f := range ue.Forms {
+		formNames[i] = f.Name
+		formList[i] = map[string]string{"id": f.ID, "name": f.Name}
+	}
+	var users, hints []string
+	switch len(emailNames) {
+	case 0:
+	case 1:
+		users = append(users, fmt.Sprintf("the email %s, in a draft or scheduled campaign, uses {{%s}}", quote(emailNames), ue.Key))
+	default:
+		users = append(users, fmt.Sprintf("%d emails in draft or scheduled campaigns use {{%s}} (%s)", len(emailNames), ue.Key, quote(emailNames)))
+	}
+	switch len(formNames) {
+	case 0:
+	case 1:
+		users = append(users, fmt.Sprintf("the signup form %s asks for it or sets it", quote(formNames)))
+	default:
+		users = append(users, fmt.Sprintf("%d signup forms ask for it or set it (%s)", len(formNames), quote(formNames)))
+	}
+	if len(ue.Emails) > 0 {
+		hints = append(hints, fmt.Sprintf("take {{%s}} out of those emails, or give their campaigns another email (`mailgoose email get <email> --json` shows where it is)", ue.Key))
+	}
+	if len(ue.Forms) > 0 {
+		hints = append(hints, "take its blocks off those forms (`mailgoose form get <form>` lists them)")
+	}
+	msg := strings.Join(users, ", and ") + ", so the field can't be deleted."
+	hint := strings.Join(hints, ", and ") + ", then delete the field."
+	return Conflict("field_in_use", strings.ToUpper(msg[:1])+msg[1:]).
+		WithHint(strings.ToUpper(hint[:1]) + hint[1:]).
+		WithDetails(map[string]any{"key": ue.Key, "emails": emailList, "forms": formList})
 }
 
 func fieldJSON(f *contacts.Field) apigen.ContactField {

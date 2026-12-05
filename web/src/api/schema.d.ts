@@ -1103,7 +1103,10 @@ export interface paths {
         /**
          * Delete a tag
          * @description Takes the tag off every contact and off the recipients of draft and
-         *     scheduled campaigns, then deletes it. The response counts both.
+         *     scheduled campaigns, then deletes it. The response counts both. A
+         *     signup form offering the tag in a `tag_choices` block stops offering
+         *     it; a block left with no tags is the form's `tag_choices_empty`
+         *     problem until it's changed.
          */
         delete: operations["deleteTag"];
         options?: never;
@@ -1244,6 +1247,9 @@ export interface paths {
          *     naming those emails. Take the tag out of them, or give those
          *     campaigns another email, first. An email no such campaign uses
          *     doesn't stop the delete; its check then reports the tag as unknown.
+         *     Nor is a field deleted while a signup form has a `field` or
+         *     `hidden` block for it (the same 409, naming the forms): take those
+         *     blocks off the forms first.
          */
         delete: operations["deleteContactField"];
         options?: never;
@@ -1839,10 +1845,12 @@ export interface paths {
         /**
          * Create a signup form
          * @description Makes a signup form. Parts left out take their defaults: an email
-         *     field only, a "Subscribe" button, double opt-in on, and a success
-         *     message and confirmation email that fit it. Everyone who signs up
-         *     gets the form's tags. `mailgoose form embed` (getFormEmbed) gives
-         *     the code to put it on a site.
+         *     block and a "Subscribe" button, 420 pixels wide, double opt-in on,
+         *     and a success message and confirmation email that fit it. `blocks`
+         *     gives the whole layout instead; `fields` and `button_text` work as
+         *     in updateForm. Everyone who signs up gets the form's tags.
+         *     `mailgoose form embed` (getFormEmbed) gives the code to put it on a
+         *     site.
          */
         post: operations["createForm"];
         delete?: never;
@@ -1872,11 +1880,22 @@ export interface paths {
         head?: never;
         /**
          * Change a signup form
-         * @description Changes the parts given; the rest stay. `fields` and `tag_ids`
-         *     replace the whole list. An empty `redirect_url` removes it, so the
-         *     form shows its success message instead. Embed code already on a
-         *     site keeps working, but shows the fields it was made with until
-         *     it's replaced.
+         * @description Changes the parts given; the rest stay. `blocks` and `tag_ids`
+         *     replace the whole list: get the form, change its `blocks`, and send
+         *     them back with the `version` you read, so a save made elsewhere in
+         *     between answers 409 `form_changed` instead of being lost (without
+         *     `version` the change is saved whatever the version). Blocks sent
+         *     with an `id` keep it; new blocks get one.
+         *
+         *     `fields` and `button_text` still work, after `blocks` when both are
+         *     given: `fields` adds, relabels or removes the email, first name and
+         *     last name blocks (a new one goes just before the button) and leaves
+         *     every other block where it is; `button_text` sets the button's
+         *     words. With `blocks`, a `fields` or `button_text` that's what the
+         *     form has now changes nothing, so a form as getForm gives it can be
+         *     sent back with only its blocks changed. An empty `redirect_url`
+         *     removes it, so the form shows its success message instead. Embed code already on a site keeps
+         *     working, but shows the fields it was made with until it's replaced.
          */
         patch: operations["updateForm"];
         trace?: never;
@@ -6560,6 +6579,165 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
+        /**
+         * @description The email, first name or last name box. A form has exactly one
+         *     `email` block, always required, and at most one of each name. Posts
+         *     as `email`, `first_name` or `last_name`.
+         */
+        FormFieldInputBlock: {
+            id: components["schemas"]["BlockId"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "email" | "first_name" | "last_name";
+            /** @description One line. Empty takes the default ("Email", "First name", "Last name"). */
+            label: string;
+            /** @default  */
+            placeholder: string;
+            /**
+             * @description Always true for email.
+             * @default false
+             */
+            required: boolean;
+        };
+        /**
+         * @description One of the account's contact fields, by `key`, as a text box or a
+         *     dropdown. Each field at most once on a form, and never both shown
+         *     and hidden. A dropdown stores the picked option's text. Posts as
+         *     `field_<key>` (MG-150).
+         */
+        FormContactFieldBlock: {
+            id: components["schemas"]["BlockId"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "field";
+            /** @description The contact field's key; 422 `unknown_field` if the account has none with it. */
+            key: string;
+            /**
+             * @default text
+             * @enum {string}
+             */
+            input: "text" | "dropdown";
+            /** @description One line. Empty takes the field's name. */
+            label: string;
+            /**
+             * @description Text inputs only.
+             * @default
+             */
+            placeholder: string;
+            /** @default false */
+            required: boolean;
+            /** @description A dropdown's choices, 1 to 50, each one line of up to 100 characters; none for a text input. */
+            options: string[];
+        };
+        FormTagChoice: {
+            /** Format: uuid */
+            tag_id: string;
+            /** @description One line. Empty takes the tag's name. */
+            label: string;
+        };
+        /**
+         * @description A question and 1 to 20 of the account's tags as tick boxes; a ticked
+         *     one adds its tag (it never removes one). Each tag is offered once
+         *     on a form. A deleted tag drops off; a block left with none is the
+         *     form's `tag_choices_empty` problem.
+         */
+        FormTagChoicesBlock: {
+            id: components["schemas"]["BlockId"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "tag_choices";
+            /** @description One line. Empty takes "I'm interested in". */
+            question: string;
+            choices: components["schemas"]["FormTagChoice"][];
+            /**
+             * @description At least one must be ticked.
+             * @default false
+             */
+            required: boolean;
+        };
+        /** @description A tick box with its text, always required. At most one on a form. */
+        FormConsentBlock: {
+            id: components["schemas"]["BlockId"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "consent";
+            /** @description The Markdown subset of a text block, so it can link to a privacy policy. */
+            text: string;
+        };
+        /**
+         * @description Sets one contact field to a fixed value on every signup, by the
+         *     server: nothing is drawn or posted. Counts toward the 30 blocks.
+         */
+        FormHiddenBlock: {
+            id: components["schemas"]["BlockId"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "hidden";
+            /** @description The contact field's key. */
+            key: string;
+            /** @description One line. */
+            value: string;
+        };
+        /** @description An image block as in an email, without a link, so a click doesn't leave the page. */
+        FormImageBlock: {
+            id: components["schemas"]["BlockId"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "image";
+            /** Format: uri */
+            src: string;
+            /** @default  */
+            alt: string;
+            /** @default null */
+            width: number | null;
+            /** @default center */
+            align: components["schemas"]["Align"];
+        };
+        /** @description The submit button, exactly one, always the last block. */
+        FormButtonBlock: {
+            id: components["schemas"]["BlockId"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "button";
+            /**
+             * @description One line.
+             * @default Subscribe
+             */
+            text: string;
+            /**
+             * @description `full` is the form's whole width.
+             * @default full
+             * @enum {string}
+             */
+            align: "left" | "center" | "right" | "full";
+            /** @default #5562A3 */
+            background_color: components["schemas"]["Color"];
+            /** @default #ffffff */
+            text_color: components["schemas"]["Color"];
+        };
+        /**
+         * @description One block of a form's layout, by `type` (MG-149). Field blocks:
+         *     `email`, `first_name`, `last_name`, `field` (a contact field),
+         *     `tag_choices`, `consent` and `hidden`. Content blocks, as in an
+         *     email: `heading`, `text`, `image` (no link), `divider` and
+         *     `spacer`. And the `button`, last. Unknown types and fields are
+         *     refused.
+         */
+        FormBlock: components["schemas"]["FormFieldInputBlock"] | components["schemas"]["FormContactFieldBlock"] | components["schemas"]["FormTagChoicesBlock"] | components["schemas"]["FormConsentBlock"] | components["schemas"]["FormHiddenBlock"] | components["schemas"]["HeadingBlock"] | components["schemas"]["TextBlock"] | components["schemas"]["FormImageBlock"] | components["schemas"]["DividerBlock"] | components["schemas"]["SpacerBlock"] | components["schemas"]["FormButtonBlock"];
         FormField: {
             /** @enum {string} */
             name: "email" | "first_name" | "last_name";
@@ -6575,10 +6753,20 @@ export interface components {
             /** Format: uuid */
             id: string;
             name: string;
-            /** @description The fields the form asks for, in order. */
+            /**
+             * @description The form's layout, in order, one column: at most 30 blocks,
+             *     exactly one `email` block and one `button`, which is always last.
+             */
+            blocks: components["schemas"]["FormBlock"][];
+            /** @description The form's maximum width in pixels. */
+            width: number;
+            /** @description Goes up by one with every save. Send it back with a change to updateForm to catch saves made elsewhere. */
+            version: number;
+            /** @description The email, first name and last name blocks, in order, as a plain list: worked out from `blocks`, for code written before them. */
             fields: components["schemas"]["FormField"][];
             /** @description Tags put on everyone who signs up with the form. */
             tags: components["schemas"]["TagRef"][];
+            /** @description The button block's words. */
             button_text: string;
             /** @description Shown after someone signs up, unless there's a redirect_url. */
             success_message: string;
@@ -6596,7 +6784,7 @@ export interface components {
             confirmations: number;
             /** @description True for a form a Mailchimp import made that hasn't been saved since: it takes no signups, and its public endpoint answers 403 `form_draft`. Saving it (any `PATCH`, even an empty one) makes it live. */
             draft: boolean;
-            /** @description Only on getting one form: what stops it taking signups, empty when it can. `draft`: a Mailchimp import made the form and it hasn't been saved yet. `no_verified_from`: the form uses double opt-in and the account has no From address on a verified sending domain to send the confirmation email from. `signup_cap_reached`: the form has added its daily cap of new contacts (1,000 by default) in the last 24 hours, so its public endpoint answers 429 `form_signup_limit` until older signups age out; the message says when. */
+            /** @description Only on getting one form: what stops it taking signups, empty when it can. `draft`: a Mailchimp import made the form and it hasn't been saved yet. `no_verified_from`: the form uses double opt-in and the account has no From address on a verified sending domain to send the confirmation email from. `signup_cap_reached`: the form has added its daily cap of new contacts (1,000 by default) in the last 24 hours, so its public endpoint answers 429 `form_signup_limit` until older signups age out; the message says when. `tag_choices_empty`: a `tag_choices` block offers no tags, since the tags it offered were deleted, so the form leaves it out; signups still work. */
             problems?: components["schemas"]["FormProblem"][];
             /** Format: date-time */
             created_at: string;
@@ -6643,6 +6831,10 @@ export interface components {
         };
         CreateFormRequest: {
             name: string;
+            /** @description The whole layout, checked as one; see Form's `blocks`. Block ids and fields with defaults may be left out. */
+            blocks?: components["schemas"]["FormBlock"][];
+            /** @description The form's maximum width in pixels (420 when a new form leaves it out). */
+            width?: number;
             fields?: components["schemas"]["FormField"][];
             tag_ids?: string[];
             button_text?: string;
@@ -6656,6 +6848,12 @@ export interface components {
         };
         UpdateFormRequest: {
             name?: string;
+            /** @description The form's `version` when you read it; a different one is a 409 `form_changed` and nothing changes. Left out, the change is saved whatever the version. */
+            version?: number;
+            /** @description The whole layout, checked as one; see Form's `blocks`. Block ids and fields with defaults may be left out. */
+            blocks?: components["schemas"]["FormBlock"][];
+            /** @description The form's maximum width in pixels (420 when a new form leaves it out). */
+            width?: number;
             fields?: components["schemas"]["FormField"][];
             tag_ids?: string[];
             button_text?: string;
@@ -7690,10 +7888,25 @@ export interface components {
         };
         /**
          * @description `field_in_use`: the email of a draft or scheduled campaign uses the
-         *     field's merge tag. `details.key` is the field's key and
-         *     `details.emails` lists those emails (`id` and `name`).
+         *     field's merge tag, or a signup form asks for the field or sets it.
+         *     `details.key` is the field's key, `details.emails` lists those
+         *     emails and `details.forms` those forms (`id` and `name` each).
          */
         ContactFieldInUse: {
+            headers: {
+                "X-Request-Id": components["headers"]["X-Request-Id"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /**
+         * @description `form_changed`: the form was saved since the `version` given, so
+         *     nothing changed. `details.current_version` is its version now; get
+         *     the form again and make the change on that.
+         */
+        FormChanged: {
             headers: {
                 "X-Request-Id": components["headers"]["X-Request-Id"];
                 [name: string]: unknown;
@@ -8133,8 +8346,11 @@ export interface components {
         };
         /**
          * @description `invalid_form`: a part of the form breaks a rule; `details.field`
-         *     names it (such as `redirect_url` or `fields[1].name`).
-         *     `unknown_tag`: a tag id isn't one of the account's tags.
+         *     names it (such as `redirect_url`, `fields[1].name` or
+         *     `blocks[3].options`). `unknown_tag`: a tag id, in `tag_ids` or a
+         *     tag choice, isn't one of the account's tags. `unknown_field`: a
+         *     `field` or `hidden` block's key isn't one of the account's contact
+         *     fields. Both give the place in `details.field` when it's a block's.
          */
         InvalidForm: {
             headers: {
@@ -11700,6 +11916,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["CrossOrigin"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["FormChanged"];
             422: components["responses"]["InvalidForm"];
             429: components["responses"]["TooManyRequests"];
             503: components["responses"]["ServiceUnavailable"];
