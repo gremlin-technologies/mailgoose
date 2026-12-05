@@ -147,7 +147,9 @@ function SharePanel({ form: f, saved }: { form: Form; saved: (f: Form) => void }
     const res = await attempt(() => api.PATCH("/v1/forms/{form_id}", { params: { path: { form_id: f.id } }, body: { hosted: on } }));
     setBusy(false);
     if (!res.ok) return setFailure(res.failure);
-    if (res.data) saved(res.data);
+    // The update's answer has no problems (only reading a form adds them),
+    // and turning the page on or off doesn't change them: keep the loaded ones.
+    if (res.data) saved({ ...res.data, problems: f.problems });
   }
 
   return (

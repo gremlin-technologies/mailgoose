@@ -70,7 +70,8 @@ function server(start: Form) {
     [`PATCH ${base}`]: (body) => {
       const hosted = (body as { hosted: boolean }).hosted;
       state.form = { ...state.form, hosted, hosted_url: hosted ? `https://app.mailgoose.app/f/${formId}` : null };
-      return { status: 200, body: state.form };
+      // Like the real API, an update's answer leaves out problems: only GET adds them.
+      return { status: 200, body: { ...state.form, problems: undefined } };
     },
   });
   return { ...api, state };
@@ -200,6 +201,17 @@ describe("form page", () => {
     await waitFor(() => expect(tile()).toBeTruthy());
     // The switch changed the page without loading the form again.
     expect(api.calls.filter((c) => c.method === "GET" && c.path === base)).toHaveLength(1);
+  });
+
+  it("keeps what stops signups on show after the page's switch is flipped", async () => {
+    const api = server(form({ problems: [{ code: "no_verified_from", message: "Signups can't be confirmed yet.", hint: "Verify a sending domain." }] }));
+    const user = userEvent.setup();
+    renderApp(`/forms/${formId}`, api.fetch);
+    const share = await screen.findByRole("region", { name: "Share a link" });
+    expect(screen.getByText(/Signups can't be confirmed yet/)).toBeTruthy();
+    await user.click(within(share).getByRole("switch", { name: /Page on/ }));
+    await waitFor(() => expect(within(share).getByText("The page is off.")).toBeTruthy());
+    expect(screen.getByText(/Signups can't be confirmed yet/)).toBeTruthy();
   });
 
   it("says what stops signups, in the web app's words", async () => {
