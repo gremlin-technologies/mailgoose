@@ -77,9 +77,10 @@ test("a form with every block type passes axe and takes a signup", async ({ page
     await expect(page.getByRole("heading", { name: "Thanks!", exact: true })).toBeVisible();
 
     const res = await page.request.get(`/v1/contacts?email=${encodeURIComponent(n.owner)}`);
-    const contact = ((await res.json()) as { data: { fields: Record<string, string>; tags: string[] }[] }).data[0];
+    const contact = ((await res.json()) as { data: { fields: Record<string, string>; tags: { id: string; name: string }[] }[] }).data[0];
     expect(contact.fields).toEqual({ company: "Acme", team_size: "Large", origin: "footer" });
-    expect(contact.tags).toContain(`news-${n.run}`);
-    expect(contact.tags).not.toContain(`deals-${n.run}`);
+    const tagNames = contact.tags.map((tag) => tag.name);
+    expect(tagNames).toContain(`news-${n.run}`);
+    expect(tagNames).not.toContain(`deals-${n.run}`);
   });
 });
