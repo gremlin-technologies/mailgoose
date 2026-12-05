@@ -108,7 +108,7 @@ test("sign up, set up, design, test and launch a campaign", async ({ page }, tes
     await expect(dialog.getByRole("combobox", { name: "Tag" }).locator("option:checked")).toHaveText(`vip-${run}`);
     await dialog.getByRole("button", { name: "Create automation" }).click();
     await expect(page.getByRole("heading", { level: 1, name: `Welcome ${run}` })).toBeVisible();
-    await expect(page.getByRole("button", { name: `Trigger, When a contact gains the tag vip-${run}` })).toBeVisible();
+    await expect(page.getByRole("button", { name: `Trigger, When a contact gains the tag vip-${run}`, exact: true })).toBeVisible();
     automationPath = new URL(page.url()).pathname;
     await page.getByRole("main").getByRole("link", { name: "Automations" }).click();
     await expect(page.getByRole("link", { name: `Welcome ${run}` })).toBeVisible();
@@ -176,7 +176,7 @@ test("sign up, set up, design, test and launch a campaign", async ({ page }, tes
   await test.step("walk the automation's flowchart (MG-145)", async () => {
     await page.goto(automationPath);
     const chart = page.getByRole("region", { name: "Flowchart" });
-    const trigger = chart.getByRole("button", { name: `Trigger, When a contact gains the tag vip-${run}` });
+    const trigger = chart.getByRole("button", { name: `Trigger, When a contact gains the tag vip-${run}`, exact: true });
     await expect(trigger).toBeVisible();
     await expect(chart.getByRole("group", { name: "Yes path" })).toBeVisible();
     await expect(chart.getByRole("group", { name: "No path" })).toBeVisible();
@@ -197,8 +197,8 @@ test("sign up, set up, design, test and launch a campaign", async ({ page }, tes
       await page.keyboard.press(key);
       await expect(chart.getByRole("button", { name, exact: true })).toBeFocused();
     }
-    await chart.getByRole("button", { name: "Step 2, Wait 2 days" }).click();
-    await expect(chart.getByRole("button", { name: "Step 2, Wait 2 days" })).toHaveAttribute("aria-pressed", "true");
+    await chart.getByRole("button", { name: "Step 2, Wait 2 days", exact: true }).click();
+    await expect(chart.getByRole("button", { name: "Step 2, Wait 2 days", exact: true })).toHaveAttribute("aria-pressed", "true");
 
     if (testInfo.project.name !== "chromium") return;
     // Screenshots for the PR, at desktop and phone width, with axe on each.
