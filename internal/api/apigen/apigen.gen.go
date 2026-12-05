@@ -2870,6 +2870,15 @@ type Automation struct {
 	// LiveVersion The live version's number; null until the automation is first turned on.
 	LiveVersion *int `json:"live_version"`
 
+	// LoopStoppedAt When this automation was last part of a loop between
+	// automations that was stopped: one automation's add or remove
+	// tag step set off another's trigger more than 3 deep (counting
+	// from the person, form or API change that started it), so
+	// nothing more was started. Set on the automation whose trigger
+	// the event matched and on the one whose step made it. Null when
+	// no loop was stopped since the automation was last published.
+	LoopStoppedAt *time.Time `json:"loop_stopped_at"`
+
 	// Name Examples: Welcome series
 	Name string `json:"name"`
 

@@ -526,7 +526,7 @@ func (s *Service) publish(ctx context.Context, tx pgx.Tx, accountID string, a *a
 	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE automations SET status = $2, paused_reason = CASE WHEN $2 = 'paused' THEN paused_reason END,
-			live_version = $3, activated_at = coalesce(activated_at, $4), updated_at = $4
+			live_version = $3, activated_at = coalesce(activated_at, $4), loop_stopped_at = NULL, updated_at = $4
 		WHERE id = $1`, a.ID, status, version, now); err != nil {
 		return nil, err
 	}

@@ -210,6 +210,26 @@ import loop (`cmd/mailgoosed`, `runWorker`). Each pass:
 3. Logs counts at INFO (events, runs started, steps run, copies queued),
    like the send batches do.
 
+**As built (MG-140):** `automations.Service.Run` runs a pass every 2
+seconds in the worker (`RunPass`; straight away again when a part of the
+pass took 500). Events are taken in one transaction, each in a savepoint,
+so a failing event waits for the next pass and the rest go ahead; a run
+starts at its version's first step, due at once, so a tag added to a
+subscribed contact is carried out in the same pass. Due runs of active
+automations are taken one at a time, each in its own transaction, and a
+run moves through every step it can (tags, if/else, send) until it waits or
+ends; a run whose step fails is tried again a minute later
+(`RunRetryAfter`). A run waits *on* its wait step: the step is recorded
+unfinished when the wait starts and finished when it's over, so a publish
+keeps the wait's due time. A contact moved back to unconfirmed ends its runs
+(`contact_unconfirmed`, added to the reasons), and a deleted contact's runs
+end (`contact_deleted`) when they next come due. An event deeper than 3
+sets `loop_stopped_at` on the automations its trigger matched and on the
+one whose step made it (`automation_events.automation_id`); the API and
+`automation get` show it, and publishing clears it. Until MG-141, a send
+step records `skipped` and moves on. The other defaults are listed in
+`docs/decisions.md` (Dec 5, MG-140).
+
 ### Copies go through the campaign send pipeline
 
 Each send step of a published automation has a **backing campaign**: a row in
@@ -309,14 +329,14 @@ New tables (one migration per ticket, additive):
 - `automations`: id, account_id, name, status (`draft`, `active`,
   `paused`), `paused_reason`, `draft` (jsonb definition), `draft_version`
   (for optimistic saves, as emails have), `live_version` (null until turned
-  on), `activated_at`, created_at, updated_at.
+  on), `activated_at`, `loop_stopped_at` (MG-140), created_at, updated_at.
 - `automation_versions`: automation_id, version, definition (jsonb),
   published_at. Primary key (automation_id, version).
 - `automation_send_steps`: automation_id, step_id, campaign_id (the backing
   campaign). Unique (automation_id, step_id).
 - `automation_events`: id (bigserial), account_id, contact_id, type
   (`signed_up`, `tag_added`, `tag_removed`), tag_id, form_id, source, depth,
-  created_at, processed_at.
+  automation_id (whose step made it, MG-140), created_at, processed_at.
 - `automation_runs`: id (bigserial), account_id, automation_id, contact_id,
   version, status (`active`, `completed`, `exited`), step_id, due_at,
   copy_id (the `campaign_recipients` row it waits for), depth, started_at,

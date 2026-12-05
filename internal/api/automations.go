@@ -112,6 +112,7 @@ type automationJSON struct {
 	SendSteps             []automationSendStepJSON `json:"send_steps"`
 	Problems              []automationProblemJSON  `json:"problems"`
 	ActivatedAt           *time.Time               `json:"activated_at"`
+	LoopStoppedAt         *time.Time               `json:"loop_stopped_at"`
 	CreatedAt             time.Time                `json:"created_at"`
 	UpdatedAt             time.Time                `json:"updated_at"`
 }
@@ -146,6 +147,10 @@ func toAutomationJSON(a *automations.Automation) automationJSON {
 	if a.ActivatedAt != nil {
 		t := a.ActivatedAt.UTC()
 		out.ActivatedAt = &t
+	}
+	if a.LoopStoppedAt != nil {
+		t := a.LoopStoppedAt.UTC()
+		out.LoopStoppedAt = &t
 	}
 	return out
 }

@@ -7427,7 +7427,7 @@ components:
     Automation:
       type: object
       required: [id, name, status, paused_reason, draft, draft_version, live, live_version, has_unpublished_changes,
-        send_steps, problems, activated_at, created_at, updated_at]
+        send_steps, problems, activated_at, loop_stopped_at, created_at, updated_at]
       properties:
         id:
           type: string
@@ -7483,6 +7483,17 @@ components:
           type: [string, "null"]
           format: date-time
           description: When it was first turned on; null until then.
+        loop_stopped_at:
+          type: [string, "null"]
+          format: date-time
+          description: |
+            When this automation was last part of a loop between
+            automations that was stopped: one automation's add or remove
+            tag step set off another's trigger more than 3 deep (counting
+            from the person, form or API change that started it), so
+            nothing more was started. Set on the automation whose trigger
+            the event matched and on the one whose step made it. Null when
+            no loop was stopped since the automation was last published.
         created_at:
           type: string
           format: date-time

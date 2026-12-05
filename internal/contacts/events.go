@@ -61,6 +61,9 @@ type Origin struct {
 	Depth int
 	// FormID is the form behind a signup or confirmation, or empty.
 	FormID string
+	// AutomationID is the automation whose step made the change, or empty,
+	// so a loop between automations can be shown on both ends (MG-140).
+	AutomationID string
 }
 
 // AutomationEventRetention is how long a processed automation event is
@@ -70,7 +73,7 @@ const AutomationEventRetention = 7 * 24 * time.Hour
 // eventParams are the placeholders, in one statement, of the values every
 // event insert needs.
 type eventParams struct {
-	account, now, source, depth, form string
+	account, now, source, depth, form, automation string
 }
 
 // withEventParams appends the account and o's values to args and returns
@@ -84,19 +87,23 @@ func withEventParams(args []any, accountID string, o Origin, now time.Time) ([]a
 	if o.Depth < 0 {
 		return nil, eventParams{}, fmt.Errorf("contacts: negative event depth %d", o.Depth)
 	}
-	var form any
+	var form, automation any
 	if o.FormID != "" {
 		form = o.FormID
 	}
+	if o.AutomationID != "" {
+		automation = o.AutomationID
+	}
 	n := len(args)
 	p := eventParams{
-		account: fmt.Sprintf("$%d::uuid", n+1),
-		now:     fmt.Sprintf("$%d::timestamptz", n+2),
-		source:  fmt.Sprintf("$%d::text", n+3),
-		depth:   fmt.Sprintf("$%d::integer", n+4),
-		form:    fmt.Sprintf("$%d::uuid", n+5),
+		account:    fmt.Sprintf("$%d::uuid", n+1),
+		now:        fmt.Sprintf("$%d::timestamptz", n+2),
+		source:     fmt.Sprintf("$%d::text", n+3),
+		depth:      fmt.Sprintf("$%d::integer", n+4),
+		form:       fmt.Sprintf("$%d::uuid", n+5),
+		automation: fmt.Sprintf("$%d::uuid", n+6),
 	}
-	return append(args, accountID, now, string(o.Source), o.Depth, form), p, nil
+	return append(args, accountID, now, string(o.Source), o.Depth, form, automation), p, nil
 }
 
 // liveTriggers is a CTE of the account's active automations' live
@@ -120,8 +127,8 @@ func eventInsert(typ, from string, p eventParams) string {
 	if typ == EventSignedUp {
 		match = `(lt.form_id IS NULL OR lt.form_id = ` + p.form + `::text)`
 	}
-	return `INSERT INTO automation_events (account_id, contact_id, type, tag_id, form_id, source, depth, created_at)
-		SELECT ` + p.account + `, ch.contact_id, '` + typ + `', ch.tag_id, ` + p.form + `, ` + p.source + `, ` + p.depth + `, ` + p.now + `
+	return `INSERT INTO automation_events (account_id, contact_id, type, tag_id, form_id, source, depth, automation_id, created_at)
+		SELECT ` + p.account + `, ch.contact_id, '` + typ + `', ch.tag_id, ` + p.form + `, ` + p.source + `, ` + p.depth + `, ` + p.automation + `, ` + p.now + `
 		FROM ` + from + ` ch JOIN contacts c ON c.id = ch.contact_id AND c.status = 'subscribed'
 		WHERE EXISTS (SELECT 1 FROM live WHERE live.type = '` + typ + `')
 			AND EXISTS (SELECT 1 FROM live lt WHERE lt.type = '` + typ + `' AND ` + match + `)
@@ -193,7 +200,8 @@ func recordHeldTags(ctx context.Context, tx pgx.Tx, accountID, contactID string,
 // fires, with o's source and depth. It reports whether the contact changed:
 // false when it already had the tag (or didn't), or when the contact or the
 // tag isn't the account's. An automation's add tag and remove tag steps
-// call it with FromAutomation and their run's depth plus one.
+// call it with FromAutomation, their run's depth plus one and their
+// automation's id.
 func SetTag(ctx context.Context, tx pgx.Tx, accountID, contactID, tagID string, add bool, o Origin, now time.Time) (bool, error) {
 	if !uuidPattern.MatchString(contactID) || !uuidPattern.MatchString(tagID) {
 		return false, nil

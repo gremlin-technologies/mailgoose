@@ -98,8 +98,12 @@ type Automation struct {
 	LiveVersion *int
 	// ActivatedAt is when it was first turned on; nil until then.
 	ActivatedAt *time.Time
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	// LoopStoppedAt is when the runner last stopped a loop between
+	// automations on this one (MG-140); nil when it hasn't since the last
+	// publish.
+	LoopStoppedAt *time.Time
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
 
 	// Sends are the live version's send steps with the email each one's
 	// backing campaign holds (MG-139); empty until it's turned on.
@@ -129,6 +133,11 @@ func (e *VersionError) Error() string {
 type Service struct {
 	DB  *pgxpool.Pool
 	Now func() time.Time
+
+	// afterStep, when set, is called after each step the runner carries
+	// out, before its transaction commits; an error fails the run there.
+	// Tests use it to stand for a crash mid-step.
+	afterStep func(runID int64, stepID string) error
 }
 
 func (s *Service) now() time.Time {
@@ -153,7 +162,7 @@ func normalizeName(raw string) (string, error) {
 }
 
 const columns = `a.id, a.name, a.status, a.paused_reason, a.draft, a.draft_version, a.live_version, v.definition,
-	a.activated_at, a.created_at, a.updated_at`
+	a.activated_at, a.loop_stopped_at, a.created_at, a.updated_at`
 
 const from = ` FROM automations a LEFT JOIN automation_versions v ON v.automation_id = a.id AND v.version = a.live_version`
 
@@ -161,7 +170,7 @@ func scan(row pgx.Row) (*Automation, error) {
 	var a Automation
 	var draft, live []byte
 	err := row.Scan(&a.ID, &a.Name, &a.Status, &a.PausedReason, &draft, &a.DraftVersion, &a.LiveVersion, &live,
-		&a.ActivatedAt, &a.CreatedAt, &a.UpdatedAt)
+		&a.ActivatedAt, &a.LoopStoppedAt, &a.CreatedAt, &a.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}

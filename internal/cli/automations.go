@@ -55,6 +55,9 @@ type automation struct {
 	LiveVersion  *int                  `json:"live_version"`
 	Problems     []automationProblem   `json:"problems"`
 	ActivatedAt  *time.Time            `json:"activated_at"`
+	// LoopStoppedAt is when a loop between automations last stopped on
+	// this one, since it was last published.
+	LoopStoppedAt *time.Time `json:"loop_stopped_at"`
 	// HasUnpublishedChanges says the draft differs from the live version.
 	HasUnpublishedChanges bool `json:"has_unpublished_changes"`
 	// SendSteps are the live version's send steps and their emails.
@@ -185,6 +188,10 @@ func (a *App) printAutomation(au automation) {
 				fmt.Fprintf(a.Stdout, "Step %s's email changed since it was published.\n", st.StepID)
 			}
 		}
+	}
+	if au.LoopStoppedAt != nil {
+		fmt.Fprintf(a.Stdout, "Stopped a loop between automations on %s: tag steps set off automations more than 3 deep.\n",
+			au.LoopStoppedAt.UTC().Format(time.RFC3339))
 	}
 	if len(au.Problems) > 0 {
 		fmt.Fprintln(a.Stdout, "To fix before it can be turned on:")
