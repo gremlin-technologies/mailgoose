@@ -10,6 +10,12 @@ import type { Condition, Definition, Problem, Step } from "./flow";
 import { conditionFor } from "./Panel";
 import { conflictText } from "./AutomationPage";
 
+/** The text of the element's aria-describedby, as a screen reader reads its description. */
+function description(el: Element | null | undefined) {
+  const ids = el?.getAttribute("aria-describedby")?.split(" ") ?? [];
+  return ids.map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
+}
+
 // MG-146: editing in the automation builder. A fake API keeps the draft and
 // applies the step operations as the real one does, so what the page shows
 // after each change is what the API saved.
@@ -306,8 +312,8 @@ describe("editing the automation builder", () => {
     let menu = screen.getByRole("menu", { name: "Add a step" });
     const ifElse = within(menu).getByRole("menuitem", { name: "If/else" });
     expect(ifElse.getAttribute("aria-disabled")).toBe("true");
-    expect(ifElse).toHaveProperty("textContent", "If/elseGoes at the end of a path");
-    expect(within(menu).getAllByRole("menuitem").map((m) => m.querySelector(".menu-label")?.textContent)).toEqual([
+    expect(document.getElementById(ifElse.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Goes at the end of a path");
+    expect(within(menu).getAllByRole("menuitem").map((m) => m.textContent)).toEqual([
       "Send email",
       "Wait",
       "Add tag",
@@ -595,7 +601,7 @@ describe("editing the automation builder", () => {
     // Deleting the if/else asks first, naming the steps on its paths.
     await user.click(within(region).getByRole("button", { name: "More for Step 3, If opened Welcome" }));
     const branchMenu = screen.getByRole("menu", { name: "Step actions" });
-    expect(within(branchMenu).getByRole("menuitem", { name: "Delete" }).textContent).toContain("Takes the 2 steps on its paths with it");
+    expect(description(within(branchMenu).getByRole("menuitem", { name: "Delete" }))).toBe("Takes the 2 steps on its paths with it");
     await user.click(within(branchMenu).getByRole("menuitem", { name: "Delete" }));
     const dialog = screen.getByRole("dialog", { name: "Delete this if/else?" });
     expect(dialog.textContent).toContain("The 2 steps on its Yes and No paths go with it.");
@@ -623,7 +629,8 @@ describe("editing the automation builder", () => {
     await user.tab();
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Add a step after Step 2, Wait 2 days");
     await user.keyboard("{Enter}");
-    expect(document.activeElement?.textContent).toBe("Send emailSend one of your emails.");
+    expect(document.activeElement?.textContent).toBe("Send email");
+    expect(description(document.activeElement)).toBe("Send one of your emails.");
     await user.keyboard("{ArrowDown}{ArrowDown}");
     expect(document.activeElement?.textContent).toMatch(/^Add tag/);
     await user.keyboard("{Enter}");

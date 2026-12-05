@@ -525,7 +525,7 @@ describe("the Runs tab", () => {
     expect(within(rows[2]).getByText("Contact deleted")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Runs" }).getAttribute("aria-current")).toBe("page");
 
-    await user.click(within(rows[0]).getByRole("button", { name: "Take ana@example.com out" }));
+    await user.click(within(rows[0]).getByRole("button", { name: "Take out ana@example.com" }));
     const dialog = screen.getByRole("dialog", { name: "Take ana@example.com out?" });
     await user.click(within(dialog).getByRole("button", { name: "Take out" }));
     expect(await screen.findByText("Took ana@example.com out. They take no more steps.")).toBeTruthy();

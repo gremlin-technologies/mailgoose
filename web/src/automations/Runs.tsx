@@ -140,7 +140,7 @@ export function Runs({ automation: a, refs, onRemoved }: { automation: Automatio
                           <button
                             type="button"
                             className="button small"
-                            aria-label={`Take ${r.email ?? "this contact"} out`}
+                            aria-label={`Take out ${r.email ?? "this contact"}`}
                             onClick={() => setRemoving(r)}
                           >
                             Take out

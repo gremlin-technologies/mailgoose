@@ -151,32 +151,37 @@ export function MenuButton({
               <MenuRow key={item.label} item={item} onPick={() => pick(item)} />
             ))}
           </div>,
-          document.body,
+          // Inside the page's main landmark, so nothing on the page sits outside one.
+          document.querySelector("main") ?? document.body,
         )}
     </>
   );
 }
 
 function MenuRow({ item, onPick }: { item: MenuItem; onPick: () => void }) {
-  const labelId = useId();
+  // The item's name is its label alone, and the line under it describes it.
+  // The line sits beside the button, not in it, so the button's visible text
+  // is its whole name; the button's ::after covers the row, so a click on the
+  // line still picks the item.
   const aboutId = useId();
   return (
-    <button
-      type="button"
-      role="menuitem"
-      tabIndex={-1}
-      className={["menu-item", item.danger ? "danger" : ""].filter(Boolean).join(" ")}
-      aria-disabled={item.disabled || undefined}
-      aria-labelledby={labelId}
-      aria-describedby={item.about ? aboutId : undefined}
-      onClick={onPick}
-    >
-      <span id={labelId} className="menu-label">{item.label}</span>
+    <div role="none" className={["menu-row", item.danger ? "danger" : ""].filter(Boolean).join(" ")}>
+      <button
+        type="button"
+        role="menuitem"
+        tabIndex={-1}
+        className="menu-item"
+        aria-disabled={item.disabled || undefined}
+        aria-describedby={item.about ? aboutId : undefined}
+        onClick={onPick}
+      >
+        {item.label}
+      </button>
       {item.about && (
         <span id={aboutId} className="menu-about">
           {item.about}
         </span>
       )}
-    </button>
+    </div>
   );
 }
