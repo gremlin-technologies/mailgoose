@@ -143,7 +143,7 @@ test("a form with a dropdown, tag choices and consent is built and saved in the 
   if (testInfo.project.name === "chromium") {
     await test.step("axe finds nothing with a block selected", async () => {
       await page.emulateMedia({ reducedMotion: "reduce" });
-      const tab = canvas.getByRole("group", { name: "Team size block", exact: true }).getByRole("button", { name: "Edit", exact: true });
+      const tab = canvas.getByRole("group", { name: "Team size block", exact: true }).getByRole("button", { name: "Edit Team size", exact: true });
       await tab.click();
       await expect(tab).toHaveAttribute("aria-pressed", "true");
       await expect(page.getByRole("heading", { level: 2, name: "Team size", exact: true })).toBeVisible();

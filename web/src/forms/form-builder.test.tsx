@@ -158,8 +158,8 @@ describe("form builder", () => {
       within(block(group))
         .getAllByRole("button")
         .map((b) => b.getAttribute("aria-label"));
-    expect(names("Email")).toEqual(["Edit", "Move up", "Move down"]);
-    expect(names("Button")).toEqual(["Edit"]);
+    expect(names("Email")).toEqual(["Edit Email", "Move up", "Move down"]);
+    expect(names("Button")).toEqual(["Edit Button"]);
     expect(screen.getByRole("group", { name: "Form settings" })).toBeTruthy();
     expect(saveButton().disabled).toBe(true);
     // The saved form's own code, in a frame below.
@@ -173,7 +173,7 @@ describe("form builder", () => {
     // Add: the palette's buttons add before the button, and select what they add.
     await press(within(palette()).getByRole("button", { name: "Add first name" }));
     expect(order()).toEqual(["Email block", "First name block", "Button block"]);
-    expect(within(block("First name")).getByRole("button", { name: "Edit" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(block("First name")).getByRole("button", { name: /^Edit / }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByRole("heading", { level: 2, name: "First name" })).toBeTruthy();
     expect((within(palette()).getByRole("button", { name: "Add first name, already on the form" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText("Unsaved changes")).toBeTruthy();
@@ -191,7 +191,7 @@ describe("form builder", () => {
     expect((within(block("First name")).getByRole("button", { name: "Move down" }) as HTMLButtonElement).disabled).toBe(true);
 
     // Escape deselects (from inside the canvas: the disabled Move up let go of focus).
-    within(block("Heading")).getByRole("button", { name: "Edit" }).focus();
+    within(block("Heading")).getByRole("button", { name: /^Edit / }).focus();
     await userEvent.keyboard("{Escape}");
     expect(screen.getByRole("group", { name: "Form settings" })).toBeTruthy();
 

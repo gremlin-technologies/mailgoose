@@ -177,7 +177,7 @@ describe("designer", () => {
     expect(screen.queryByRole("list", { name: "Right column" })).toBeNull();
     const footer = screen.getByRole("group", { name: "Footer block" });
     // The footer can't be moved, copied or deleted; only its line of text can change.
-    expect(within(footer).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Edit"]);
+    expect(within(footer).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Edit Footer"]);
     expect(footer.getAttribute("draggable")).toBeNull();
     expect(screen.queryByTestId("zone-top-x-b_footer001")).toBeNull();
   });
@@ -231,7 +231,7 @@ describe("designer", () => {
     const user = userEvent.setup();
     renderApp(`/emails/${emailId}`, api.fetch);
     const columns = await screen.findByRole("group", { name: "Columns block" });
-    await user.click(tool(columns, "Edit"));
+    await user.click(tool(columns, "Edit Columns"));
     const layout = await screen.findByRole("group", { name: "Layout" });
     expect((within(layout).getByRole("radio", { name: "2 columns" }) as HTMLInputElement).checked).toBe(true);
     await user.click(within(layout).getByRole("radio", { name: "3 columns" }));
@@ -253,7 +253,7 @@ describe("designer", () => {
     await user.click(await screen.findByRole("button", { name: "Add text" }));
     const box = await screen.findByText("Write something here.");
     const block = box.closest("[role=group]") as HTMLElement;
-    await waitFor(() => expect(within(block).getByRole("button", { name: "Edit" }).getAttribute("aria-pressed")).toBe("true"));
+    await waitFor(() => expect(within(block).getByRole("button", { name: /^Edit / }).getAttribute("aria-pressed")).toBe("true"));
     expect(document.activeElement).toBe(box.closest("[role=textbox]"));
     expect(screen.getByRole("form", { name: "Text block settings" })).toBeTruthy();
   });

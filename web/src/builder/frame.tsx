@@ -71,7 +71,7 @@ export function BlockFrame<T extends string>({
     return (
       <div className={`${cls} locked`} role="group" aria-label={`${label} block`} onClick={pick}>
         <div className="block-bar">
-          <button type="button" className="block-tab" aria-label="Edit" aria-pressed={selected} title={locked.title} onClick={pick}>
+          <button type="button" className="block-tab" aria-label={`Edit ${label}`} aria-pressed={selected} title={locked.title} onClick={pick}>
             <Lock size={12} aria-hidden="true" />
             <span aria-hidden="true">{label}</span>
           </button>
@@ -103,7 +103,7 @@ export function BlockFrame<T extends string>({
         <button
           type="button"
           className="block-tab"
-          aria-label="Edit"
+          aria-label={`Edit ${label}`}
           aria-pressed={selected}
           title="Drag to move"
           draggable={!busy}
