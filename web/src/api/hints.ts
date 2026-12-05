@@ -94,7 +94,7 @@ export const WEB_HINTS: Record<string, string> = {
   segment_exists: "Pick a different name, or open the segment with that name.",
   segment_limit: "Delete a segment you no longer use first.",
   too_many_images: "Delete images you no longer use first.",
-  draft: "Check its fields, tags and messages, then make it live on its page.",
+  draft: "Press Edit form, check its fields, tags and messages, then press Save and take signups.",
   form_changed: "The form was changed somewhere else. Reload it, then make your change again.",
   tag_choices_empty: "Pick tags for its tag choices, or take them off the form, then save it.",
   form_not_ready: "Verify a sending domain on the Domains page, so the form can send confirmation emails.",

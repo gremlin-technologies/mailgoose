@@ -18,7 +18,8 @@ import { Designer } from "./designer/Designer";
 import { DomainDetail, Domains } from "./pages/Domains";
 import { Emails } from "./pages/Emails";
 import { Fields } from "./pages/Fields";
-import { FormEditor } from "./forms/FormEditor";
+import { FormBuilderPage } from "./forms/Builder";
+import { FormPage } from "./forms/FormPage";
 import { Forms } from "./pages/Forms";
 import { ImportContacts, ImportDetail } from "./pages/Imports";
 import { MailchimpBundlePage, MailchimpFetchProgress, MailchimpImport } from "./pages/Mailchimp";
@@ -113,7 +114,8 @@ export function AppRoutes() {
         <Route path="/campaigns/:id/report" element={<CampaignReport />} />
         <Route path="/campaigns/:id/report/:activity" element={<ReportRecipients />} />
         <Route path="/automations/:id" element={<AutomationPage />} />
-        <Route path="/forms/:id" element={<FormEditor />} />
+        <Route path="/forms/:id" element={<FormPage />} />
+        <Route path="/forms/:id/edit" element={<FormBuilderPage />} />
         <Route path="/billing" element={<Billing />} />
         <Route path="/test-addresses" element={<TestAddresses />} />
         <Route path="/sender-addresses" element={<SenderAddresses />} />

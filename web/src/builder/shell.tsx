@@ -3,7 +3,7 @@
 // panel, each scrolling on its own. The app's side menu is hidden while it's
 // open (styles.css, ".app:has(.editor)").
 import { ArrowLeft, type LucideIcon } from "lucide-react";
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, MouseEvent, ReactNode } from "react";
 import { Link } from "react-router";
 
 import type { Failure } from "../api/result";
@@ -12,11 +12,14 @@ import { nearestZone, zoneKey } from "./drag";
 import type { Zone } from "./tree";
 
 export function EditorShell({
+  className,
   back,
   backLabel,
+  onBack,
   title,
   bar,
   failure,
+  notice,
   preview,
   palette,
   properties,
@@ -27,13 +30,19 @@ export function EditorShell({
   deselect,
   children,
 }: {
+  /** Added to the shell's class, for an editor's own rules. */
+  className?: string;
   /** Where the back arrow goes, and its name. */
   back: string;
   backLabel: string;
+  /** A click on the back arrow, which can stop it to ask first (unsaved changes). */
+  onBack?: (e: MouseEvent<HTMLAnchorElement>) => void;
   title: ReactNode;
   /** The rest of the top bar, after the title: save state, view switch, the primary button. */
   bar: ReactNode;
   failure?: Failure;
+  /** Notices of the editor's own, under the bar (a conflict, a warning). */
+  notice?: ReactNode;
   /** Shown in place of the palette, canvas and properties (a preview). */
   preview?: ReactNode;
   palette: ReactNode;
@@ -52,9 +61,9 @@ export function EditorShell({
   children: ReactNode;
 }) {
   return (
-    <section className="editor">
+    <section className={className ? `editor ${className}` : "editor"}>
       <header className="editor-bar">
-        <Link to={back} className="editor-back" aria-label={backLabel} title={backLabel}>
+        <Link to={back} className="editor-back" aria-label={backLabel} title={backLabel} onClick={onBack}>
           <ArrowLeft size={18} aria-hidden="true" />
         </Link>
         <h1>{title}</h1>
@@ -65,6 +74,7 @@ export function EditorShell({
           <FailureNotice failure={failure} />
         </div>
       )}
+      {notice && <div className="editor-notice">{notice}</div>}
       {preview ? (
         <div className="editor-preview">{preview}</div>
       ) : (

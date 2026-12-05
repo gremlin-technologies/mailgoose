@@ -4,6 +4,83 @@ Newest first. Each entry says who decided and whether it's confirmed. Anything
 marked **recommended** is a proposal the owner hasn't confirmed yet; treat it as
 the default until the owner does, but don't build anything hard to undo on it.
 
+## 2026-12-05: The form builder, as built (MG-152; reversible defaults)
+
+MG-152 replaces the form page's switches with a full-window builder made
+from the shared parts (`web/src/forms/Builder.tsx`, `blocks.ts`,
+`canvas.tsx`, `details.tsx`, `settings.tsx`). No endpoint or command is
+new or changed: the builder reads the form, its tags and the contact
+fields, and saves with `PATCH /v1/forms/{id}` (the whole layout and
+`version`). Block properties and the width are MG-153's. Where the ticket
+and `docs/form-builder.md` left a choice:
+
+- **Two pages.** `/forms/{id}` is the form's page (counts, what stops
+  signups, the saved preview, the embed code, delete, and an "Edit form"
+  button); `/forms/{id}/edit` is the builder, whose back arrow goes to the
+  form's page. A new form opens in the builder; the list opens the form's
+  page. Other option: the builder at `/forms/{id}` with the rest in a
+  panel.
+- **Form settings moved as they were.** The name, tags for everyone, what
+  happens after signing up and the confirmation email are the properties
+  panel when no block is selected, saved with the layout by Save, so
+  nothing the old page edited is lost before MG-153. A selected block's
+  panel names it and says how to change it until MG-153 gives it
+  properties.
+- **Blocks that need something ask first**, in a panel on top of the
+  canvas, as the email designer does for an image: a contact field asks
+  "A text box" or "A dropdown list" and, for a dropdown, its options one a
+  line (trimmed, blank lines and repeats dropped, 1 to 50); tag choices
+  ask the question ("I'm interested in") and which tags, leaving out those
+  the form offers already; a hidden value asks which field (one the form
+  doesn't show or set) and the value; an image asks for the picture (the
+  shared `ImagePicker`) and its alt text. This is how a dropdown is made
+  before MG-153's properties exist. Other option: add a text box at once
+  and choose the input in the properties.
+- **What new blocks start as:** a field's label is its name (the field's,
+  for a contact field; a tag choice's is the tag's), optional; consent
+  "Yes, send me emails. I can unsubscribe at any time."; the content
+  blocks start as in the email designer ("A heading" at level 1, "Write
+  something here.", a 1px `#e4e4e7` divider, a 24px spacer).
+- **The palette greys what a form can have once:** the email always
+  ("already on the form", in its name and tooltip), first and last name,
+  consent and each contact field (shown or hidden) once used. Tag choices
+  and hidden values stay on, and their panel says when nothing is left to
+  offer, with a link to the Tags or Fields page. A link under the fields
+  makes a new field on the Fields page.
+- **Block buttons:** Duplicate only on content blocks; Delete on all but
+  the email and the button (asked once, by the shared frame); the email
+  can be moved; the button is locked last. A form holds 30 blocks; adding
+  a 31st says so without asking the server.
+- **New blocks have an id made in the page** (`new_…`), left out of the
+  save so the server makes its own; a selected new block stays selected
+  through the save by its place.
+- **The warning** comes with the first press of Save when the layout adds
+  a required field or consent, or makes a saved field required, on a form
+  that isn't a draft; the button then reads "Save anyway", and the second
+  press saves. Taking the field off again drops the warning.
+- **A stale save** (409 `form_changed`) keeps the page's changes and shows
+  an error with "Reload the form", which drops them and shows the form as
+  it is now, with its version.
+- **Leaving with unsaved changes** asks in a dialog from the back arrow and
+  the builder's links out (Fields, Tags); closing or reloading the tab gets
+  the browser's own question. The browser's own Back button isn't asked
+  about: the app's router (`BrowserRouter`) has no navigation blocker, and
+  the full-window editor hides the side menu, so the back arrow is the
+  usual way out.
+- **The preview sits below the canvas**: the saved form's own embed code in
+  a sandboxed frame, with Desktop (600) and Mobile (360) switches, fetched
+  again after each save; it says changes show once saved. The form's page
+  keeps its preview too.
+- **The canvas marks required fields** "(required)" as the embed code does
+  (MG-150): only on a form that isn't plain and mixes required and
+  optional fields.
+- **The draft problem's web wording** now points to the builder: "Press
+  Edit form, check its fields, tags and messages, then press Save and take
+  signups."
+- **Shared parts gained optional props only**, so the email designer is
+  unchanged: a palette item's `disabled` and `note`, a palette section's
+  `footer`, and the shell's `className`, `onBack` and `notice`.
+
 ## 2026-12-05: The email designer's drag-and-drop parts, shared (MG-151; reversible defaults)
 
 MG-151 moves the email designer's interaction parts into `web/src/builder/`

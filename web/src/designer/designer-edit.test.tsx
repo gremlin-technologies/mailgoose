@@ -85,7 +85,7 @@ const patches = (calls: { method: string; path: string; body: unknown }[], path:
 
 const canvas = () => screen.getByRole("list", { name: "Email content" });
 const properties = () => screen.getByRole("complementary", { name: "Properties" });
-const editButton = (name: string) => within(within(canvas()).getByRole("group", { name })).getByRole("button", { name: "Edit" });
+const editButton = (name: string) => within(within(canvas()).getByRole("group", { name })).getByRole("button", { name: /^Edit / });
 
 const holder = (html: string) => {
   const el = document.createElement("div");

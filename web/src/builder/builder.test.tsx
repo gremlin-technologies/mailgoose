@@ -267,13 +267,13 @@ describe("block frames", () => {
       within(screen.getByRole("group", { name: group }))
         .getAllByRole("button")
         .map((b) => b.getAttribute("aria-label"));
-    expect(names("Text block")).toEqual(["Edit", "Move up", "Move down", "Duplicate", "Delete"]);
-    expect(names("Email block")).toEqual(["Edit", "Move up", "Move down"]);
-    expect(names("Button block")).toEqual(["Edit"]);
+    expect(names("Text block")).toEqual(["Edit Text", "Move up", "Move down", "Duplicate", "Delete"]);
+    expect(names("Email block")).toEqual(["Edit Email", "Move up", "Move down"]);
+    expect(names("Button block")).toEqual(["Edit Button"]);
     const locked = screen.getByRole("group", { name: "Button block" });
     expect(locked.className).toContain("locked");
     expect(locked.getAttribute("draggable")).toBeNull();
-    expect(within(locked).getByRole("button", { name: "Edit" }).getAttribute("title")).toBe("Button, locked: it stays last");
+    expect(within(locked).getByRole("button", { name: /^Edit / }).getAttribute("title")).toBe("Button, locked: it stays last");
   });
 
   it("asks before deleting, with the editor's words", async () => {
@@ -316,7 +316,7 @@ describe("palette and shell", () => {
   it("selects a block on a click, and Escape or a click on empty canvas deselects", async () => {
     render(<Editor added={vi.fn()} />);
     const text = screen.getByRole("group", { name: "Text block" });
-    const tab = within(text).getByRole("button", { name: "Edit" });
+    const tab = within(text).getByRole("button", { name: /^Edit / });
     await userEvent.click(text);
     expect(tab.getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByText("Selected c")).toBeTruthy();

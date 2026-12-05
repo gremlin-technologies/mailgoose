@@ -74,7 +74,12 @@ test("upload a Mailchimp audience export, preview it and import it", async ({ pa
     const imported = page.url();
     await page.getByRole("link", { name: "Bakery news", exact: true }).click();
     await expect(page.getByText(/made this form as a draft/)).toBeVisible();
-    await page.getByRole("button", { name: "Save and take signups" }).click();
+    // The form's layout and settings are saved in its builder (MG-152).
+    await page.getByRole("link", { name: "Edit form", exact: true }).click();
+    await page.getByRole("button", { name: "Save and take signups", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+    await page.getByRole("link", { name: "Back to the form", exact: true }).click();
+    await expect(page.getByRole("link", { name: "Edit form", exact: true })).toBeVisible();
     await expect(page.getByText(/made this form as a draft/)).toBeHidden();
     await noViolations(page, "form saved");
     // WebKit's goBack can wait on a load that a client-side page change

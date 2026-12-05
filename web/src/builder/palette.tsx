@@ -10,9 +10,12 @@ import { startDrag } from "./drag";
  * One thing the palette adds. `item` is what a drag of it carries and what
  * a click adds: the block type, and anything else (a columns layout).
  * Shown as an icon over its label, named "Add <label>"; or, with a `glyph`,
- * as the glyph and `shown`, named `name` for screen readers only.
+ * as the glyph and `shown`, named `name` for screen readers only. A
+ * `disabled` item is greyed (a form's field already on it), and its `note`
+ * says why, as its tooltip and after its name ("Add email, already on the
+ * form").
  */
-export type PaletteItem<N extends { type: string }> = { key: string; item: N } & (
+export type PaletteItem<N extends { type: string }> = { key: string; item: N; disabled?: boolean; note?: string } & (
   | { icon: LucideIcon; label: string }
   | { glyph: ReactNode; shown: string; name: string }
 );
@@ -26,6 +29,8 @@ export type PaletteSection<N extends { type: string }> = {
   /** Added to each item's class. */
   itemClassName?: string;
   items: PaletteItem<N>[];
+  /** Shown under the items, such as a link to make more of them. */
+  footer?: ReactNode;
 };
 
 export function Palette<N extends { type: string }>({
@@ -57,9 +62,10 @@ export function Palette<N extends { type: string }>({
                 <button
                   type="button"
                   className={`palette-item${section.itemClassName ? ` ${section.itemClassName}` : ""}`}
-                  draggable={!busy}
-                  disabled={busy}
-                  aria-label={"icon" in it ? `Add ${it.label.toLowerCase()}` : undefined}
+                  draggable={!busy && !it.disabled}
+                  disabled={busy || it.disabled}
+                  title={it.note}
+                  aria-label={"icon" in it ? `Add ${it.label.toLowerCase()}${it.note ? `, ${it.note}` : ""}` : undefined}
                   onDragStart={(e) => startDrag(e, { kind: "new" as const, ...it.item }, setDrag)}
                   onDragEnd={endDrag}
                   onClick={() => add(it.item)}
@@ -81,6 +87,7 @@ export function Palette<N extends { type: string }>({
               </li>
             ))}
           </ul>
+          {section.footer && <div className="palette-footer">{section.footer}</div>}
         </Fragment>
       ))}
     </aside>

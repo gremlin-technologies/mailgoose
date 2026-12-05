@@ -11,7 +11,9 @@ MG-149 (the model, migration, checks, API and CLI) is built (Dec 5); its
 as-built choices are in `docs/decisions.md`, "Form layouts as blocks, as
 built". MG-150 (the embed code and signups for the new blocks) is built
 (Dec 5); its choices are in "Embed code and signups for form blocks, as
-built".
+built". MG-151 shared the email designer's parts (Dec 5). MG-152 (the
+builder: palette, canvas, drag and drop, save) is built (Dec 5); its choices
+are in "The form builder, as built".
 
 Lines marked **Default** are product choices made so the tickets can be built;
 each is reversible and listed again at the end for the owner to confirm or
