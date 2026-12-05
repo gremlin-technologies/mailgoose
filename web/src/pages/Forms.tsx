@@ -53,7 +53,7 @@ export function Forms() {
     const res = await attempt(() => api.POST("/v1/forms", { body: { name: name.trim(), double_opt_in: true } }));
     setBusy(false);
     if (!res.ok) return setFailure(res.failure);
-    if (res.data) navigate(`/forms/${res.data.id}`);
+    if (res.data) navigate(`/forms/${res.data.id}/edit`);
   }
 
   return (

@@ -84,3 +84,94 @@ test("a form with every block type passes axe and takes a signup", async ({ page
     expect(tagNames).not.toContain(`deals-${n.run}`);
   });
 });
+
+// MG-152: the same kinds of block built in the form builder, in the browser
+// only (the account's field and tag are made through the API first, as a
+// customer would have them already): a dropdown, tag choices and consent,
+// added from the palette, saved past the required-field warning, and the
+// API's layout matching what the canvas shows.
+
+type Block = { id: string; type: string; key?: string; input?: string; options?: string[]; choices?: { tag_id: string }[]; text?: string };
+
+test("a form with a dropdown, tag choices and consent is built and saved in the builder", async ({ page }, testInfo) => {
+  const n = names(testInfo.project.name);
+  await test.step("sign up with the emailed code", () => signUp(page, n));
+
+  const tagName = `news-${n.run}`;
+  let tagId = "";
+  await test.step("the account has a field and a tag", async () => {
+    const field = await page.request.post("/v1/contact-fields", { data: { name: "Team size" } });
+    expect(field.ok(), await field.text()).toBe(true);
+    const tag = await page.request.post("/v1/tags", { data: { name: tagName } });
+    expect(tag.ok(), await tag.text()).toBe(true);
+    tagId = ((await tag.json()) as { id: string }).id;
+  });
+
+  let formId = "";
+  await test.step("make a form, which opens in the builder", async () => {
+    await page.goto("/forms");
+    await page.getByLabel("New form", { exact: true }).fill(`Built ${n.run}`);
+    await page.getByRole("button", { name: "Create form", exact: true }).click();
+    await expect(page.getByRole("complementary", { name: "Blocks", exact: true })).toBeVisible();
+    formId = /\/forms\/([^/]+)\/edit$/.exec(new URL(page.url()).pathname)?.[1] ?? "";
+    expect(formId, "the builder's address").not.toBe("");
+  });
+
+  const palette = page.getByRole("complementary", { name: "Blocks", exact: true });
+  const canvas = page.getByRole("list", { name: "Form content", exact: true });
+  const shown = () => canvas.getByRole("group").evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
+
+  await test.step("add a dropdown, tag choices and consent from the palette", async () => {
+    await palette.getByRole("button", { name: "Add team size", exact: true }).click();
+    const field = page.getByRole("form", { name: "Add Team size", exact: true });
+    await field.getByRole("radio", { name: "A dropdown list", exact: true }).check();
+    await field.getByRole("textbox", { name: /^Options, one a line/ }).fill("Small\nLarge");
+    await field.getByRole("button", { name: "Add to form", exact: true }).click();
+    await expect(field).toBeHidden();
+
+    await palette.getByRole("button", { name: "Add tag choices", exact: true }).click();
+    const choices = page.getByRole("form", { name: "Add tag choices", exact: true });
+    await choices.getByRole("checkbox", { name: tagName, exact: true }).check();
+    await choices.getByRole("button", { name: "Add to form", exact: true }).click();
+    await expect(choices).toBeHidden();
+
+    await palette.getByRole("button", { name: "Add consent", exact: true }).click();
+    await expect(palette.getByRole("button", { name: "Add consent, already on the form", exact: true })).toBeDisabled();
+    expect(await shown()).toEqual(["Email block", "Team size block", "Tag choices block", "Consent block", "Button block"]);
+  });
+
+  if (testInfo.project.name === "chromium") {
+    await test.step("axe finds nothing with a block selected", async () => {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      const tab = canvas.getByRole("group", { name: "Team size block", exact: true }).getByRole("button", { name: "Edit", exact: true });
+      await tab.click();
+      await expect(tab).toHaveAttribute("aria-pressed", "true");
+      await expect(page.getByRole("heading", { level: 2, name: "Team size", exact: true })).toBeVisible();
+      const result = await new AxeBuilder({ page }).withTags(axeTags).exclude("iframe").analyze();
+      const found = result.violations.map((v) => `${v.id} (${v.impact}) ${v.help}: ${v.nodes.map((node) => node.target.join(" ")).join(", ")}`);
+      expect(found, "accessibility violations").toEqual([]);
+    });
+  }
+
+  await test.step("save past the warning about code already on a site", async () => {
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByText(/Code already on your site doesn't have this field/)).toBeVisible();
+    await page.getByRole("button", { name: "Save anyway", exact: true }).click();
+    await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+  });
+
+  await test.step("the API's layout is what the builder shows", async () => {
+    const res = await page.request.get(`/v1/forms/${formId}`);
+    expect(res.ok()).toBe(true);
+    const blocks = ((await res.json()) as { blocks: Block[] }).blocks;
+    expect(blocks.map((b) => b.type)).toEqual(["email", "field", "tag_choices", "consent", "button"]);
+    expect(blocks[1]).toMatchObject({ key: "team_size", input: "dropdown", options: ["Small", "Large"] });
+    expect(blocks[2].choices?.map((c) => c.tag_id)).toEqual([tagId]);
+    // Opened again, the builder draws the saved layout in the same order.
+    await page.reload();
+    await expect(canvas).toBeVisible();
+    expect(await shown()).toEqual(["Email block", "Team size block", "Tag choices block", "Consent block", "Button block"]);
+    await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+  });
+});

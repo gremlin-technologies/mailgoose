@@ -196,6 +196,21 @@ scope; they only show where an idea came from.
   one level of nesting (`Shape`: `nest`, `last`); merge tags and columns
   stay in `web/src/designer/`, whose markup is unchanged; the styles stay
   in place in `styles.css`.
+  MG-152 (Dec 5): the form builder (`web/src/forms/Builder.tsx`) at
+  `/forms/{id}/edit` in the shared `EditorShell`: a Fields palette (email
+  greyed, names, each contact field, tag choices, consent, hidden value;
+  each used once greyed) and a Content one, the canvas drawn at the form's
+  width with labels and words typed in place, add by drag or click
+  (before the button), Move up/Move down, Duplicate (content), Delete
+  (not email or button); a contact field, tag choices, hidden value or
+  image asks its details first (a dropdown's options there); the old
+  settings are the panel with nothing selected; Save sends the whole
+  layout and settings with `version` (new blocks without ids), warns
+  first on a new required field or consent unless a draft, and a 409
+  `form_changed` offers "Reload the form"; leaving unsaved asks; the
+  saved preview (Desktop 600, Mobile 360) sits below the canvas.
+  `/forms/{id}` keeps counts, problems, embed code and delete, with
+  "Edit form". No API change.
 - Import from Mailchimp (Nov 20): customers can bring their audiences, tags and
   email HTML over from Mailchimp, by uploading Mailchimp's export or (later)
   connecting with OAuth, in the web app, API and CLI. Tickets MG-69 to MG-78

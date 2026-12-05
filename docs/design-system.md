@@ -137,6 +137,15 @@ the app; the mascot keeps them.
   its button; items are 14px/500 with an optional 12px muted line, a
   `--surface-hover` fill on hover and focus, a greyed label when they
   can't be picked and the error text color for Delete.
+- **Form builder** (MG-152, `web/src/forms/`). The email editor's shell,
+  palette, frames and drop zones (below), with the form on the white
+  canvas at its own width: labels 600 weight over 40px boxes drawn with a
+  `#a1a1aa` edge (drawings, not inputs), tick boxes as 16px squares, a
+  hidden value as a dashed muted line, and the button's own colors. A
+  palette item that's on the form already is greyed with a tooltip. The
+  saved form's preview sits under the canvas with Desktop and Mobile in a
+  small segmented pair. Notices (a conflict, the required-field warning)
+  sit under the top bar.
 - **Automation lifecycle** (MG-147). The builder's top bar ends with the
   primary button and a 36px ⋯ menu button. Counts under a card are a
   12px muted pill on `--surface` (tabular figures); on a send card they're
