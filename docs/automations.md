@@ -425,6 +425,7 @@ is `mailgoose automation` (alias `automations`).
 | `GET /v1/automations/{id}/report` | `automation report <automation>` |
 | `GET /v1/automations/{id}/runs` | `automation runs <automation> [--status active]` |
 | `DELETE /v1/automations/{id}/runs/{run}` | `automation runs remove <automation> <run>` |
+| `POST /v1/tags/{tag}/contacts/preview` (MG-147: what a bulk tag change would start; changes nothing) | `tags add\|remove <tag> … --dry-run` |
 
 - Step operations take the draft's `draft_version` and refuse a stale one
   (409 `version_conflict`, with `details.current_draft_version`), as block
@@ -675,6 +676,38 @@ defaults are in `docs/decisions.md` (Dec 5, MG-145).
   opens the designer, whose Save and exit comes back to the step
   (`?step=`). Every other choice is in `docs/decisions.md` (Dec 5,
   MG-146).
+- **As built (MG-147):** the top bar has one primary button, **Turn on**
+  (a draft), **Resume** (paused) or **Publish changes** (active, with draft
+  changes or a send step's email edited since it was published), and a
+  ⋯ **More actions** menu: Test, Pause, Discard changes, Settings (the
+  repeat setting) and Delete. Items that can't be used are shown greyed
+  with why ("Pause it first" on Delete while active). The primary button
+  opens a dialog that asks the API for the summary (activate, publish or
+  resume without `confirm`), shows when it starts, the steps, the longest
+  way through, contacts in progress, each email (subject, From, replies,
+  changed since published), removed steps and the runs they end, test
+  mode, the shared-domain nudge and the email check's warnings, each
+  linked to its step; **Not yet** or the confirm button, which sends the
+  code back. A `not_ready` answer lists the problems, each a link that
+  closes the dialog and opens that step. A resume with nothing to publish
+  is done on the first call. Pause is at once (nothing is lost);
+  Discard changes and Delete ask first. **Test** asks for an address,
+  the owner's by default, and lists skipped steps with their problems.
+  On an active or paused automation each card shows its counts from
+  `GET …/report` under it, "38 here now · 412 passed", or on a send card
+  "412 sent · 61% opened · 9% clicked" (shares of delivered, as the
+  campaign report counts them; "N here now" first only when some wait
+  there), which opens that step's report in a dialog, since backing
+  campaigns have no page; an if/else's lines read "Yes · 300" and "No ·
+  112". A send card whose email changed since publishing says so. The
+  counts load once with the page and after each change, with "Count
+  again"; they don't poll. The loop warning (`loop_stopped_at`) shows
+  under the top bar. **Runs** (`?tab=runs`) lists runs, filtered by
+  status, with the step in words and **Take out** (asks first). Contacts'
+  bulk tag asks `POST /v1/tags/{tag}/contacts/preview` first and, when
+  any active automation would start, names each with its count before
+  applying; the email designer's settings show **Used in** with Delete
+  email; a contact's page lists its automations.
 
 ### Accessibility and keyboard
 

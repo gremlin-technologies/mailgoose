@@ -224,13 +224,19 @@ unique ignoring case.`,
 
 	change := func(use, op, path, short, verb string) *cobra.Command {
 		var sel selectionFlags
-		c := callsAll([]string{op, "listTags", "listContacts"}, &cobra.Command{
+		var dryRun bool
+		c := callsAll([]string{op, "previewTagChange", "listTags", "listContacts"}, &cobra.Command{
 			Use:   use + " <tag> [<contact>...]",
 			Short: short,
 			Long: short + `. Name contacts by address or id, or pick them with
---email, --name, --status or --tag (combined), or --all.`,
+--email, --name, --status or --tag (combined), or --all.
+
+With --dry-run nothing changes: it says how many contacts would change,
+and which active automations the change would start, for how many
+contacts. Show that to the person before a change that starts any.`,
 			Example: fmt.Sprintf(`  mailgoose tags %[1]s vip pat@example.com sam@example.com
-  mailgoose tags %[1]s customers --email @example.com --status subscribed`, use),
+  mailgoose tags %[1]s customers --email @example.com --status subscribed
+  mailgoose tags %[1]s vip --all --dry-run`, use),
 			Args: cobra.MinimumNArgs(1),
 			RunE: func(cmd *cobra.Command, args []string) error {
 				body, err := a.selectionBody(cmd.Context(), &sel, args[1:])
@@ -240,6 +246,9 @@ unique ignoring case.`,
 				id, err := a.tagID(cmd.Context(), args[0])
 				if err != nil {
 					return err
+				}
+				if dryRun {
+					return a.previewTagChange(cmd.Context(), id, args[0], use, body)
 				}
 				var out struct {
 					Matched int `json:"matched"`
@@ -257,6 +266,7 @@ unique ignoring case.`,
 			},
 		})
 		sel.register(c)
+		c.Flags().BoolVar(&dryRun, "dry-run", false, "change nothing; say what would change and which automations it would start")
 		return c
 	}
 
@@ -264,4 +274,40 @@ unique ignoring case.`,
 		change("add", "tagContacts", "/contacts", "Put a tag on contacts", "Tagged"),
 		change("remove", "untagContacts", "/contacts/remove", "Take a tag off contacts", "Untagged"))
 	return cmd
+}
+
+// tagChangePreview is previewTagChange's answer.
+type tagChangePreview struct {
+	Matched     int `json:"matched"`
+	Changed     int `json:"changed"`
+	Automations []struct {
+		ID       string `json:"id"`
+		Name     string `json:"name"`
+		Contacts int    `json:"contacts"`
+	} `json:"automations"`
+}
+
+// previewTagChange prints what tags add (change "add") or tags remove
+// would do with body's selection, and which automations it would start.
+func (a *App) previewTagChange(ctx context.Context, tagID, tagName, change string, body map[string]any) error {
+	body["change"] = change
+	var out tagChangePreview
+	if err := a.call(ctx, http.MethodPost, "/v1/tags/"+url.PathEscape(tagID)+"/contacts/preview", body, &out, true); err != nil {
+		return err
+	}
+	if a.jsonOut {
+		a.printJSON(out)
+		return nil
+	}
+	verb := map[string]string{"add": "gain", "remove": "lose"}[change]
+	fmt.Fprintf(a.Stdout, "Nothing changed. %d of %d selected contacts would %s %q.\n", out.Changed, out.Matched, verb, tagName)
+	if len(out.Automations) == 0 {
+		fmt.Fprintln(a.Stdout, "No active automation starts on it.")
+		return nil
+	}
+	fmt.Fprintln(a.Stdout, "It would start these active automations:")
+	for _, au := range out.Automations {
+		fmt.Fprintf(a.Stdout, "  %s (%s): %d %s\n", au.Name, au.ID, au.Contacts, plural(au.Contacts, "contact", "contacts"))
+	}
+	return nil
 }

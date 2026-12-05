@@ -1,19 +1,34 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { Link, useParams, useSearchParams } from "react-router";
+import { Ellipsis } from "lucide-react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { useApi } from "../api/context";
 import { attempt, type Failure, type Result } from "../api/result";
-import { Badge, FailureNotice, LoadFailed, Loading, useLoad, type Loaded } from "../components";
+import { Badge, FailureNotice, formatDate, LoadFailed, Loading, useLoad, type Loaded } from "../components";
 import { Dialog } from "../dialog";
 import { useEmails } from "../pages/Emails";
 import { useContactFields } from "../pages/Fields";
 import { useForms } from "../pages/Forms";
 import { useTags, type Tag } from "../pages/Tags";
 import { statusBadge, type Automation, type Named, type Trigger } from "./automation";
+import { reportSteps, type Report } from "./counts";
 import { fixCount, itemName, locate, newStep, problemItem, stepsInside, type Place, type StepType } from "./edit";
 import { flowMoves, type FlowItem, type FlowRefs } from "./flow";
-import { Flowchart, type FlowEditor } from "./Flowchart";
+import { Flowchart, type FlowEditor, type LiveView } from "./Flowchart";
+import { ConfirmDialog, LaunchDialog, SettingsDialog, StepReportDialog, TestDialog } from "./Lifecycle";
+import { launchWords, primaryAction, type LaunchAction } from "./lifecycle";
+import { MenuButton, type MenuItem } from "./menu";
+import { Runs } from "./Runs";
 import { SettingsPanel, type EmailSummary, type PanelActions, type PanelLists } from "./Panel";
+
+/** The builder's dialogs, one open at a time. */
+type Open =
+  | { kind: "launch"; action: LaunchAction }
+  | { kind: "test" }
+  | { kind: "settings" }
+  | { kind: "discard" }
+  | { kind: "delete" }
+  | { kind: "report"; stepId: string };
 
 /** What the page says when a save finds the draft changed elsewhere. */
 export const conflictText = "This automation was changed somewhere else, so it's been reloaded. Check it, then make your change again.";
@@ -26,6 +41,12 @@ export const conflictText = "This automation was changed somewhere else, so it's
  * made. Every change goes through one queue, in order, each with the
  * draft_version the one before it left, so the API's version check only
  * trips on a change made somewhere else; that reloads with a message.
+ *
+ * The top bar (MG-147) turns it on, publishes its changes or resumes it,
+ * each from a summary the person confirms, and its menu holds Test,
+ * Pause, Discard changes, Settings and Delete. Once it has a live version
+ * each card shows what it did, from the automation's report, and the Runs
+ * tab lists who's in it.
  */
 export function AutomationPage() {
   const api = useApi();
@@ -51,13 +72,40 @@ export function AutomationPage() {
   const chart = useRef<HTMLDivElement>(null);
   const focusNext = useRef<FlowItem | null>(null);
   const cancel = useRef<HTMLButtonElement>(null);
+  const navigate = useNavigate();
+  const [dialog, setDialog] = useState<Open | null>(null);
+  const [done, setDone] = useState<string>();
+  const [report, setReport] = useState<Loaded<Report> | null>(null);
+  const [reportTick, setReportTick] = useState(0);
+  const tab = params.get("tab") === "runs" ? "runs" : "chart";
+  const status = state.status === "ok" ? state.data.status : null;
+
+  // The report, once there's a live version: counted again after each
+  // change of state, and on Count again.
+  useEffect(() => {
+    // A draft has no live version to count; status never goes back to draft.
+    if (status === null || status === "draft") return;
+    let current = true;
+    void attempt(() => api.GET("/v1/automations/{automation_id}/report", { params: { path: { automation_id: id } } })).then((res) => {
+      if (!current) return;
+      if (res.ok && res.data) setReport({ status: "ok", data: res.data });
+      else if (!res.ok) setReport({ status: "failed", failure: res.failure });
+    });
+    return () => {
+      current = false;
+    };
+  }, [api, id, status, reportTick]);
+  const recount = useCallback(() => setReportTick((n) => n + 1), []);
 
   useEffect(() => {
     if (state.status === "ok") latest.current = state.data;
   }, [state]);
 
   useEffect(() => {
-    if (params.has("step")) setParams({}, { replace: true });
+    if (!params.has("step")) return;
+    const next = new URLSearchParams(params);
+    next.delete("step");
+    setParams(next, { replace: true });
   }, [params, setParams]);
 
   // Focus a card once it's drawn: after the panel closes, or a step is deleted or moved.
@@ -226,6 +274,26 @@ export function AutomationPage() {
     [insert, move, remove],
   );
 
+  /** Pauses at once: nothing is lost, and Resume brings it back. */
+  const pause = useCallback(async () => {
+    await queue.current;
+    const a = latest.current;
+    if (!a) return;
+    const res = await attempt(() => api.POST("/v1/automations/{automation_id}/pause", { params: { path: { automation_id: a.id } } }));
+    if (!res.ok) return setFailure(res.failure);
+    if (res.data) apply(res.data);
+    setFailure(undefined);
+    setDone("Paused. No one new starts it, and contacts in it hold where they are until you resume it.");
+    recount();
+  }, [api, apply, recount]);
+
+  /** Opens a dialog once the changes before it are saved, so it sees the draft as it is. */
+  const openDialog = useCallback(async (d: Open) => {
+    setDone(undefined);
+    await queue.current;
+    setDialog(d);
+  }, []);
+
   const select = useCallback((item: FlowItem | null) => {
     setFailure(undefined);
     setSelected(item);
@@ -277,6 +345,58 @@ export function AutomationPage() {
   const confirmStep = confirming ? locate(a.draft, confirming)?.step : undefined;
   const inside = confirmStep ? stepsInside(confirmStep) : 0;
 
+  const primary = primaryAction(a);
+  const live: LiveView | undefined =
+    a.status !== "draft" && report?.status === "ok"
+      ? {
+          steps: reportSteps(report.data),
+          changed: new Set(a.send_steps.filter((s) => s.email_changed_since_publish).map((s) => s.step_id)),
+          openReport: (stepId) => void openDialog({ kind: "report", stepId }),
+        }
+      : a.status !== "draft"
+        ? { steps: new Map(), changed: new Set(a.send_steps.filter((s) => s.email_changed_since_publish).map((s) => s.step_id)), openReport: () => {} }
+        : undefined;
+  const reported = dialog?.kind === "report" && report?.status === "ok" ? report.data.steps.find((s) => s.step_id === dialog.stepId) : undefined;
+  const menu: MenuItem[] = [
+    { label: "Test", about: "Send each email to yourself now", onSelect: () => void openDialog({ kind: "test" }) },
+    {
+      label: "Pause",
+      disabled: a.status !== "active",
+      about: a.status === "draft" ? "It isn't on yet" : a.status === "paused" ? "It's paused" : "Hold everyone where they are",
+      onSelect: () => void pause(),
+    },
+    {
+      label: "Discard changes",
+      disabled: a.status === "draft" || !a.has_unpublished_changes,
+      about: a.status === "draft" ? "Nothing's published yet" : a.has_unpublished_changes ? "Go back to what's live" : "No unpublished changes",
+      onSelect: () => void openDialog({ kind: "discard" }),
+    },
+    { label: "Settings", about: "Whether contacts can go through it more than once", onSelect: () => void openDialog({ kind: "settings" }) },
+    {
+      label: "Delete",
+      danger: true,
+      disabled: a.status === "active",
+      about: a.status === "active" ? "Pause it first" : undefined,
+      onSelect: () => void openDialog({ kind: "delete" }),
+    },
+  ];
+  const showStep = (item: FlowItem) => {
+    if (tab !== "chart") setParams({}, { replace: true });
+    focusNext.current = item;
+    select(item);
+  };
+  const tabLink = (to: "chart" | "runs", label: string) => (
+    <Link
+      to={{ search: to === "runs" ? "?tab=runs" : "" }}
+      replace
+      className="button small"
+      aria-current={tab === to ? "page" : undefined}
+      onClick={() => setDone(undefined)}
+    >
+      {label}
+    </Link>
+  );
+
   return (
     <section className="page automation-page">
       {crumb}
@@ -284,6 +404,7 @@ export function AutomationPage() {
         <Title name={a.name} rename={(name) => update({ name }, true)} />
         <div className="flow-head-state">
           <Badge tone={statusBadge[a.status].tone}>{statusBadge[a.status].label}</Badge>
+          {a.paused_reason === "suspended" && <Badge tone="warn">Paused by the suspension</Badge>}
           {a.has_unpublished_changes && <Badge tone="info">Unpublished changes</Badge>}
           {ready && a.problems.length > 0 && (
             <button type="button" className="button small flow-fixes" onClick={() => select(problemItem(a.problems[0]))}>
@@ -292,7 +413,32 @@ export function AutomationPage() {
             </button>
           )}
         </div>
+        <div className="flow-actions">
+          {primary && (
+            <button type="button" className="button primary" onClick={() => void openDialog({ kind: "launch", action: primary })}>
+              {launchWords[primary].button}
+            </button>
+          )}
+          <MenuButton label="More actions" menuLabel="Automation actions" className="button flow-menu" items={menu}>
+            <Ellipsis size={16} strokeWidth={1.75} aria-hidden="true" />
+          </MenuButton>
+        </div>
       </header>
+      {done && (
+        <div className="notice notice-good" role="status">
+          <p>{done}</p>
+        </div>
+      )}
+      {a.loop_stopped_at && (
+        <div className="notice notice-warn" role="note">
+          <p>
+            <strong>Stopped a loop between automations</strong> on {formatDate(a.loop_stopped_at)}. A tag step set off another
+            automation's trigger more than 3 deep, counting from the change that started it, so nothing more was started. Check
+            the tag steps and triggers of the automations that hand contacts to each other. Publishing clears this.
+          </p>
+        </div>
+      )}
+      {!open && failure && <FailureNotice failure={failure} />}
       {notice && (
         <div className="notice notice-warn" role="status">
           <p>{notice}</p>
@@ -303,20 +449,128 @@ export function AutomationPage() {
       ) : !ready ? (
         <Loading />
       ) : (
-        <div ref={chart} className={open ? "flow-builder with-panel" : "flow-builder"}>
-          <Flowchart definition={a.draft} refs={refs} problems={a.problems} selected={open} onSelect={select} editor={editor} />
-          {open && (
-            <SettingsPanel
-              key={`${open}:${reloads}`}
-              automation={a}
-              item={open}
-              refs={refs}
-              lists={panelLists}
-              actions={actions}
-              failure={failure}
-            />
+        <>
+          <div className="flow-tabs">
+            <nav className="segmented" aria-label="Automation views">
+              {tabLink("chart", "Flowchart")}
+              {tabLink("runs", "Runs")}
+            </nav>
+            {tab === "chart" && a.status !== "draft" && (
+              <p className="muted small flow-asof">
+                {report?.status === "ok" ? `Counts as of ${formatDate(report.data.as_of)}. ` : ""}
+                <button type="button" className="link" onClick={recount}>
+                  Count again
+                </button>
+              </p>
+            )}
+          </div>
+          {tab === "chart" && report?.status === "failed" && <LoadFailed failure={report.failure} retry={recount} />}
+          {tab === "runs" ? (
+            <Runs automation={a} refs={refs} onRemoved={recount} />
+          ) : (
+            <div ref={chart} className={open ? "flow-builder with-panel" : "flow-builder"}>
+              <Flowchart definition={a.draft} refs={refs} problems={a.problems} selected={open} onSelect={select} editor={editor} live={live} />
+              {open && (
+                <SettingsPanel
+                  key={`${open}:${reloads}`}
+                  automation={a}
+                  item={open}
+                  refs={refs}
+                  lists={panelLists}
+                  actions={actions}
+                  failure={failure}
+                />
+              )}
+            </div>
           )}
-        </div>
+        </>
+      )}
+      {dialog?.kind === "launch" && (
+        <LaunchDialog
+          automation={a}
+          action={dialog.action}
+          refs={refs}
+          onClose={() => setDialog(null)}
+          onShowStep={showStep}
+          onDone={(p) => {
+            apply(p.automation);
+            setDialog(null);
+            const ended = p.runs_ended > 0 ? ` ${p.runs_ended.toLocaleString()} on removed steps stopped there.` : "";
+            setDone(launchWords[dialog.action].done + ended);
+            recount();
+          }}
+        />
+      )}
+      {dialog?.kind === "test" && <TestDialog automation={a} refs={refs} onClose={() => setDialog(null)} onShowStep={showStep} />}
+      {dialog?.kind === "settings" && (
+        <SettingsDialog
+          automation={a}
+          onClose={() => setDialog(null)}
+          save={async (reentry) => {
+            const res = await run(
+              (cur) => attempt(() => api.PATCH("/v1/automations/{automation_id}", { params: { path: path(cur) }, body: { reentry } })),
+              (r) => r,
+              true,
+            );
+            // A conflict (null) reloaded the automation and says so.
+            if (res === null) return { ok: true };
+            return res.ok ? { ok: true } : { ok: false, failure: res.failure };
+          }}
+        />
+      )}
+      {dialog?.kind === "discard" && (
+        <ConfirmDialog
+          title="Discard the unpublished changes?"
+          action="Discard changes"
+          busyAction="Discarding…"
+          danger
+          onClose={() => setDialog(null)}
+          onConfirm={async () => {
+            const res = await run(
+              (cur) => attempt(() => api.POST("/v1/automations/{automation_id}/discard-changes", { params: { path: path(cur) } })),
+              (r) => r,
+              true,
+            );
+            if (res && !res.ok) return res.failure;
+            setDialog(null);
+            setSelected(null);
+            setDone("Discarded. The draft is what's live again.");
+            return undefined;
+          }}
+        >
+          <p>The draft goes back to the version that's live. Emails edited since they were published aren't changed back.</p>
+        </ConfirmDialog>
+      )}
+      {dialog?.kind === "delete" && (
+        <ConfirmDialog
+          title={`Delete ${a.name}?`}
+          action="Delete automation"
+          busyAction="Deleting…"
+          danger
+          onClose={() => setDialog(null)}
+          onConfirm={async () => {
+            await queue.current;
+            const res = await attempt(() => api.DELETE("/v1/automations/{automation_id}", { params: { path: { automation_id: a.id } } }));
+            if (!res.ok) return res.failure;
+            navigate("/automations");
+            return undefined;
+          }}
+        >
+          <p>
+            This can't be undone.
+            {report?.status === "ok" && report.data.all_time.active > 0
+              ? ` The ${report.data.all_time.active.toLocaleString()} ${report.data.all_time.active === 1 ? "contact" : "contacts"} in it stop where they are, and emails still waiting to go aren't sent.`
+              : ""}{" "}
+            Its emails stay on the Emails page.
+          </p>
+        </ConfirmDialog>
+      )}
+      {dialog?.kind === "report" && reported && (
+        <StepReportDialog
+          name={itemName(a.live ?? a.draft, dialog.stepId, refs, a.problems)}
+          step={reported}
+          onClose={() => setDialog(null)}
+        />
       )}
       {confirmStep && (
         <Dialog

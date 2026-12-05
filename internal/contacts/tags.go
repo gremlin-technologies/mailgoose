@@ -252,6 +252,102 @@ func (s *Service) changeTags(ctx context.Context, accountID, tagID string, sel S
 	return &ch, tx.Commit(ctx)
 }
 
+// TagChangePreview says what a bulk tag change would do, without doing it
+// (MG-147): how many contacts it selects and how many would gain or lose
+// the tag, and each active automation whose trigger the change would set
+// off.
+type TagChangePreview struct {
+	// Matched is how many of the account's contacts are selected.
+	Matched int
+	// Changed is how many would gain or lose the tag.
+	Changed int
+	// Automations are the active automations whose live trigger is this
+	// tag being added (or removed), by name.
+	Automations []AutomationStart
+}
+
+// AutomationStart is an active automation a tag change would set off, and
+// how many contacts would start a run in it.
+type AutomationStart struct {
+	ID   string
+	Name string
+	// Contacts counts the contacts that would change, are subscribed, have
+	// no run in the automation now, and never went through it or may go
+	// through it again (reentry): those the runner would start.
+	Contacts int
+}
+
+// PreviewTagChange works out what TagContacts (add) or UntagContacts would
+// do with the same selection, and which active automations it would start
+// and for how many contacts, changing nothing. Its counts are as of now; a
+// change made after it can differ.
+func (s *Service) PreviewTagChange(ctx context.Context, accountID, tagID string, sel Selection, add bool) (*TagChangePreview, error) {
+	selected, args, err := sel.query(accountID)
+	if err != nil {
+		return nil, err
+	}
+	tx, err := s.DB.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var exists bool
+	if err := tx.QueryRow(ctx, `SELECT true FROM tags WHERE account_id = $1 AND id = $2`, accountID, tagID).Scan(&exists); errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrTagNotFound
+	} else if err != nil {
+		return nil, err
+	}
+
+	has := "NOT EXISTS"
+	typ := EventTagAdded
+	if !add {
+		has = "EXISTS"
+		typ = EventTagRemoved
+	}
+	args = append(args, tagID)
+	tagArg := len(args)
+	with := fmt.Sprintf(`WITH sel AS (%s),
+		changing AS (
+			SELECT c.id, c.status FROM contacts c JOIN sel ON sel.id = c.id
+			WHERE c.account_id = $1 AND %s (SELECT 1 FROM contact_tags ct WHERE ct.contact_id = c.id AND ct.tag_id = $%d::uuid))`,
+		selected, has, tagArg)
+
+	p := TagChangePreview{Automations: []AutomationStart{}}
+	if err := tx.QueryRow(ctx, with+` SELECT (SELECT count(*) FROM sel), (SELECT count(*) FROM changing)`, args...).
+		Scan(&p.Matched, &p.Changed); err != nil {
+		return nil, err
+	}
+	args = append(args, typ)
+	typArg := len(args)
+	// The runner's rules (automations.startRuns): only subscribed contacts,
+	// one active run at a time, and without reentry any earlier run stops a
+	// new one.
+	rows, err := tx.Query(ctx, with+fmt.Sprintf(`
+		SELECT a.id::text, a.name, (
+			SELECT count(*) FROM changing ch
+			WHERE ch.status = 'subscribed' AND NOT EXISTS (
+				SELECT 1 FROM automation_runs r WHERE r.automation_id = a.id AND r.contact_id = ch.id
+					AND (r.status = 'active' OR NOT coalesce((v.definition->>'reentry')::boolean, false))))
+		FROM automations a JOIN automation_versions v ON v.automation_id = a.id AND v.version = a.live_version
+		WHERE a.account_id = $1 AND a.status = 'active' AND v.definition->'trigger'->>'type' = $%d::text
+			AND lower(v.definition->'trigger'->>'tag_id') = lower($%d::text)
+		ORDER BY lower(a.name), a.id`, typArg, tagArg), args...)
+	if err != nil {
+		return nil, err
+	}
+	starts, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (AutomationStart, error) {
+		var a AutomationStart
+		return a, r.Scan(&a.ID, &a.Name, &a.Contacts)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(starts) > 0 {
+		p.Automations = starts
+	}
+	return &p, nil
+}
+
 // TagsExist reports whether every id is one of the account's tags.
 func (s *Service) TagsExist(ctx context.Context, accountID string, ids []string) (bool, error) {
 	uniq := map[string]bool{}

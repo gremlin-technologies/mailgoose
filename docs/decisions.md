@@ -4,6 +4,55 @@ Newest first. Each entry says who decided and whether it's confirmed. Anything
 marked **recommended** is a proposal the owner hasn't confirmed yet; treat it as
 the default until the owner does, but don't build anything hard to undo on it.
 
+## 2026-12-05: Turning on, publishing, pausing and live counts, as built (MG-147; reversible defaults)
+
+MG-147 puts an automation's lifecycle in the web app: the top bar's
+primary button and menu, the launch-style dialogs, counts on the cards, the
+Runs tab, and automations on the Contacts, contact and email pages. One
+endpoint is new, `POST /v1/tags/{tag_id}/contacts/preview` (`previewTagChange`,
+CLI `mailgoose tags add|remove … --dry-run`): it takes the bulk tag
+change's selection and `change` (`add` or `remove`) and answers how many
+contacts match and would change, and each active automation whose live
+trigger is that change with how many contacts it would start (subscribed,
+not in it now, and not through it before unless it lets contacts through
+again), changing nothing. Where the ticket left a choice:
+
+- **The primary button:** Turn on (draft), Resume (paused), Publish
+  changes (active with draft changes or a send step's email edited since
+  publishing); an active automation with nothing to publish has none.
+- **The menu** always lists Test, Pause, Discard changes, Settings and
+  Delete; one that can't be used now is greyed with why (Delete while
+  active: "Pause it first", as the API refuses it). Other option: hide
+  them.
+- **Pause is at once**, with a notice, since nothing is lost and Resume
+  undoes it. Discard changes and Delete ask first. Resume with nothing to
+  publish is done on the first call, with no summary (the API needs no
+  code then).
+- **The launch dialog** follows the campaign launch's: it asks for the
+  summary when it opens, shows it with warnings linked to their steps,
+  and confirms with the summary's code (the agent's one-time code is the
+  CLI's). Problems (`not_ready`) are links that close the dialog and open
+  the step. An expired code offers "Get a new summary".
+- **Counts:** "38 here now · 412 passed" (passed = reached − here now);
+  a send card shows "N sent · X% opened · Y% clicked", opens and clicks
+  as shares of delivered like the campaign report, and "here now" only
+  when some wait there; "not tracked" with tracking off. Counts load with
+  the page and after each lifecycle change, with "Count again"; they
+  don't poll. A send step's report opens in a dialog (backing campaigns
+  have no page or endpoints).
+- **Runs** is a second view of the page, `?tab=runs`, 50 a page, filtered
+  by status; Take out asks first.
+- **The bulk tag dialog** shows only when some active automation would
+  start for at least one selected contact; otherwise the tag applies at
+  once as before. It lists each with its count, with Cancel focused.
+- **Emails:** the designer's email settings (and the HTML editor's) end
+  with "Used in", the automations that send it, linked; with none, a
+  Delete email button (asks first). The web app had no way to delete an
+  email before; the API's `email_in_use` refusal shows with its web
+  wording.
+- **Contacts:** a contact's page lists its automations (in progress, or
+  ended in the last 30 days, as the API gives them) after its tags.
+
 ## 2026-12-05: Editing in the automation builder, as built (MG-146; reversible defaults)
 
 MG-146 makes the flowchart at `/automations/{id}` editable: a **+** on the

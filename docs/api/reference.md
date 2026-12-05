@@ -1393,6 +1393,42 @@ Responses:
 - `429`: Rate limited (`rate_limited`), or, for an emailed code, too many wrong codes for the address (`too_many_wrong_codes`). [Error](#schema-error)
 - `503`: `service_unavailable`: a dependency the endpoint needs (the database, or Amazon SES for domains) isn't configured or reachable. Try again later. [Error](#schema-error)
 
+<a id="op-previewtagchange"></a>
+
+### Preview a bulk tag change
+
+`POST /v1/tags/{tag_id}/contacts/preview`
+
+- Operation: `previewTagChange`
+- CLI: `mailgoose tags add`, `mailgoose tags remove`
+
+Says what tagContacts (`change` `add`) or untagContacts (`remove`)
+would do with the same selection, changing nothing (MG-147): how
+many contacts are selected, how many would gain or lose the tag,
+and each active automation whose trigger the change would set off,
+with how many contacts would start a run in it. Those are the
+changed contacts that are subscribed, have no run in it now, and
+never went through it before or may go through it again. The web
+app asks before a change that starts any; an agent can show the
+same to the person first. The counts are as of now.
+
+| Parameter | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `tag_id` | path | string (uuid) | yes | The tag's `id`. |
+
+Request body (`application/json`, required): [TagChangePreviewRequest](#schema-tagchangepreviewrequest)
+
+Responses:
+
+- `200`: What the change would do. [TagChangePreview](#schema-tagchangepreview)
+- `400`: The request is malformed. [Error](#schema-error)
+- `401`: `unauthenticated`: no API key or session cookie, or the session has ended. `invalid_api_key`: the key is wrong or revoked. [Error](#schema-error)
+- `403`: `cross_origin_request`: a browser sent this from another site. Only the web app's own origin may change things with a session cookie. [Error](#schema-error)
+- `404`: `not_found`: there's no such thing in this account. [Error](#schema-error)
+- `422`: The request is well formed but a field is wrong. `code` says which problem, such as `invalid_email`, `invalid_account_name`, `account_name_not_allowed`, `terms_not_accepted` or `invalid_code`. [Error](#schema-error)
+- `429`: Rate limited (`rate_limited`), or, for an emailed code, too many wrong codes for the address (`too_many_wrong_codes`). [Error](#schema-error)
+- `503`: `service_unavailable`: a dependency the endpoint needs (the database, or Amazon SES for domains) isn't configured or reachable. Try again later. [Error](#schema-error)
+
 <a id="tag-contact-fields"></a>
 
 ## Contact fields
@@ -5326,6 +5362,39 @@ Exactly one of `contact_ids` and `filter`.
 | --- | --- | --- | --- |
 | `matched` | integer | yes | How many of the account's contacts were selected. |
 | `changed` | integer | yes | How many gained or lost the tag; the others already had it or didn't. |
+
+<a id="schema-tagchangepreviewrequest"></a>
+
+### TagChangePreviewRequest
+
+The change, and the contacts chosen as for tagContacts: exactly one
+of `contact_ids` and `filter`.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `change` | string: one of `add`, `remove` | yes | `add` previews tagContacts; `remove` untagContacts. |
+| `contact_ids` | array of string (uuid) |  |  |
+| `filter` | [ContactFilter](#schema-contactfilter) |  |  |
+
+<a id="schema-tagchangepreview"></a>
+
+### TagChangePreview
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `matched` | integer | yes | How many of the account's contacts are selected. |
+| `changed` | integer | yes | How many would gain or lose the tag. |
+| `automations` | array of [TagChangeAutomation](#schema-tagchangeautomation) | yes | The active automations whose live trigger is this tag being added (or removed), by name; empty when none is. |
+
+<a id="schema-tagchangeautomation"></a>
+
+### TagChangeAutomation
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | string (uuid) | yes |  |
+| `name` | string | yes |  |
+| `contacts` | integer | yes | How many contacts would start a run: those that would change, are subscribed, have no run in it now, and never went through it or may go through it again. |
 
 <a id="schema-segmentconditions"></a>
 

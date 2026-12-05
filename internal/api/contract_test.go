@@ -196,6 +196,18 @@ var contractCases = map[string][]contractCase{
 		{name: "rate limited", server: fullKey(rateLimitedAuthServer), before: send(bearer(request(http.MethodGet, "/v1/tags"))), req: bearer(tagPath(http.MethodPost, "/contacts/remove", `{"contact_ids":["00000000-0000-4000-8000-000000000000"]}`)), status: http.StatusTooManyRequests},
 		{name: "no database", server: serverWith(nil), req: bearer(tagPath(http.MethodPost, "/contacts/remove", `{"contact_ids":["00000000-0000-4000-8000-000000000000"]}`)), status: http.StatusServiceUnavailable},
 	},
+	"previewTagChange": {
+		{name: "by ids", server: draftKey(authServer), before: activeAutomation, req: bearer(tagPath(http.MethodPost, "/contacts/preview", `{"change":"add","contact_ids":["00000000-0000-4000-8000-000000000000"]}`)), status: http.StatusOK},
+		{name: "by filter", server: fullKey(authServer), before: addedTag, req: bearer(tagPath(http.MethodPost, "/contacts/preview", `{"change":"remove","filter":{"status":"subscribed"}}`)), status: http.StatusOK},
+		{name: "malformed", server: fullKey(authServer), before: addedTag, req: bearer(tagPath(http.MethodPost, "/contacts/preview", `{"change":"add","contact_ids":"x"}`)), status: http.StatusBadRequest},
+		{name: "unknown tag", server: fullKey(authServer), req: bearer(tagPath(http.MethodPost, "/contacts/preview", `{"change":"add","contact_ids":["00000000-0000-4000-8000-000000000000"]}`)), status: http.StatusNotFound},
+		{name: "no change", server: fullKey(authServer), before: addedTag, req: bearer(tagPath(http.MethodPost, "/contacts/preview", `{"contact_ids":["00000000-0000-4000-8000-000000000000"]}`)), status: http.StatusUnprocessableEntity},
+		{name: "no selection", server: fullKey(authServer), before: addedTag, req: bearer(tagPath(http.MethodPost, "/contacts/preview", `{"change":"add"}`)), status: http.StatusUnprocessableEntity},
+		{name: "no credentials", server: authServer, req: tagPath(http.MethodPost, "/contacts/preview", `{"change":"add","contact_ids":["00000000-0000-4000-8000-000000000000"]}`), status: http.StatusUnauthorized},
+		{name: "from another site", server: authServer, before: signedIn, req: fromAnotherSite(withSession(tagPath(http.MethodPost, "/contacts/preview", `{"change":"add","contact_ids":["00000000-0000-4000-8000-000000000000"]}`))), status: http.StatusForbidden},
+		{name: "rate limited", server: fullKey(rateLimitedAuthServer), before: send(bearer(request(http.MethodGet, "/v1/tags"))), req: bearer(tagPath(http.MethodPost, "/contacts/preview", `{"change":"add","contact_ids":["00000000-0000-4000-8000-000000000000"]}`)), status: http.StatusTooManyRequests},
+		{name: "no database", server: serverWith(nil), req: bearer(tagPath(http.MethodPost, "/contacts/preview", `{"change":"add","contact_ids":["00000000-0000-4000-8000-000000000000"]}`)), status: http.StatusServiceUnavailable},
+	},
 	"listContactFields": {
 		{name: "listed", server: draftKey(authServer), before: addedField, req: bearer(request(http.MethodGet, "/v1/contact-fields?limit=5")), status: http.StatusOK},
 		{name: "bad cursor", server: fullKey(authServer), req: bearer(request(http.MethodGet, "/v1/contact-fields?cursor="+EncodeCursor("x"))), status: http.StatusBadRequest},

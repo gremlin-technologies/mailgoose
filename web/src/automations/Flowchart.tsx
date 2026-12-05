@@ -4,7 +4,8 @@
 // small inline SVG connectors between them. No canvas and no graph library.
 // Clicking a card selects it, and the selection is the caller's (selected,
 // onSelect). With an editor (MG-146) each connector gets a + that inserts a
-// step, and each step card a menu to move or delete it.
+// step, and each step card a menu to move or delete it. An active or paused
+// automation (MG-147) shows what it did under each card, from its report.
 import { Ellipsis, Mail, Minus, Plus, Split, TagIcon, TagX, Timer, Zap, type LucideIcon } from "lucide-react";
 import {
   Fragment,
@@ -20,6 +21,7 @@ import {
 } from "react";
 
 import type { Trigger } from "./automation";
+import { armCount, stepCountText, type StepReport } from "./counts";
 import {
   branchOnlyAtEnd,
   insertName,
@@ -60,6 +62,16 @@ export type FlowEditor = {
   remove: (id: string, ask: boolean) => void;
 };
 
+/** What an active or paused automation shows on its cards (MG-147). */
+export type LiveView = {
+  /** The report's steps by id; a step that isn't published yet has none. */
+  steps: Map<string, StepReport>;
+  /** Send steps whose email changed since the automation was published. */
+  changed: Set<string>;
+  /** Opens a send step's email report. */
+  openReport: (stepId: string) => void;
+};
+
 type Props = {
   definition: Definition;
   refs: FlowRefs;
@@ -69,12 +81,15 @@ type Props = {
   onSelect: (item: FlowItem | null) => void;
   /** Makes the chart editable; without it, it's read-only. */
   editor?: FlowEditor;
+  /** Counts and notes from the live version, when there is one. */
+  live?: LiveView;
 };
 
 /** What every card needs from the chart: selection, problems, the words' lookups and focus moves. */
 type Chart = {
   definition: Definition;
   editor?: FlowEditor;
+  live?: LiveView;
   refs: FlowRefs;
   problems: Problem[];
   steps: Step[];
@@ -94,7 +109,7 @@ const icons: Record<Step["type"], LucideIcon> = {
 };
 
 /** The automation's draft as a flowchart, with zoom controls, in a pannable viewport. */
-export function Flowchart({ definition, refs, problems, selected, onSelect, editor }: Props) {
+export function Flowchart({ definition, refs, problems, selected, onSelect, editor, live }: Props) {
   const moves = useMemo(() => flowMoves(definition), [definition]);
   const cards = useRef(new Map<FlowItem, HTMLButtonElement>());
   const register = useCallback((item: FlowItem, el: HTMLButtonElement | null) => {
@@ -108,7 +123,7 @@ export function Flowchart({ definition, refs, problems, selected, onSelect, edit
     el.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     return true;
   }, []);
-  const chart: Chart = { definition, editor, refs, problems, steps: definition.steps, selected, onSelect, moves, register, focus };
+  const chart: Chart = { definition, editor, live, refs, problems, steps: definition.steps, selected, onSelect, moves, register, focus };
 
   return (
     <Viewport>
@@ -457,31 +472,81 @@ function StepCard({ step, place, chart }: { step: Step; place: string; chart: Ch
       {chart.editor && <StepMenu step={step} chart={chart} editor={chart.editor} />}
     </div>
   );
-  if (step.type !== "branch") return card;
+  if (step.type !== "branch") {
+    return (
+      <>
+        {card}
+        <StepMeta step={step} chart={chart} />
+      </>
+    );
+  }
+  const counted = chart.live?.steps.get(step.id);
   return (
     <>
       {card}
+      <StepMeta step={step} chart={chart} />
       <Line short />
       <div className="flow-branch">
         <div className="flow-arm" role="group" aria-label="Yes path">
           <SplitLine side="yes" />
           <div className="flow-arm-body">
-            <span className="flow-arm-label" aria-hidden="true">
-              Yes
-            </span>
+            <ArmLabel side="yes" count={armCount(counted, "yes")} />
             <Path steps={step.yes} side="yes" path={`${step.id}:yes`} chart={chart} />
           </div>
         </div>
         <div className="flow-arm" role="group" aria-label="No path">
           <SplitLine side="no" />
           <div className="flow-arm-body">
-            <span className="flow-arm-label" aria-hidden="true">
-              No
-            </span>
+            <ArmLabel side="no" count={armCount(counted, "no")} />
             <Path steps={step.no} side="no" path={`${step.id}:no`} chart={chart} />
           </div>
         </div>
       </div>
     </>
+  );
+}
+
+/**
+ * The "Yes" or "No" pill at the top of an if/else's path; with counts, how
+ * many runs went that way ("Yes · 120"). The group already says which path
+ * it is, so screen readers get the count alone.
+ */
+function ArmLabel({ side, count }: { side: "yes" | "no"; count: number | null }) {
+  const word = side === "yes" ? "Yes" : "No";
+  return (
+    <>
+      <span className="flow-arm-label" aria-hidden="true">
+        {count === null ? word : `${word} · ${count.toLocaleString()}`}
+      </span>
+      {count !== null && <span className="visually-hidden">{`${count.toLocaleString()} went down the ${word} path.`}</span>}
+    </>
+  );
+}
+
+/**
+ * What a step did, under its card, when the automation is live: "38 here
+ * now · 412 passed", or for a send step what its email did, which opens
+ * the email's report; and on a send step whose email was edited since it
+ * was published, a note that the change isn't sent yet.
+ */
+function StepMeta({ step, chart }: { step: Step; chart: Chart }) {
+  const live = chart.live;
+  if (!live) return null;
+  const counted = live.steps.get(step.id);
+  const changed = step.type === "send_email" && live.changed.has(step.id);
+  if (!counted && !changed) return null;
+  const text = counted ? stepCountText(counted) : null;
+  return (
+    <div className="flow-meta">
+      {text &&
+        (counted?.report ? (
+          <button type="button" className="link flow-counts" onClick={() => live.openReport(step.id)}>
+            <span className="visually-hidden">{`Report for ${itemName(chart.definition, step.id, chart.refs, chart.problems)}:`}</span> {text}
+          </button>
+        ) : (
+          <span className="flow-counts">{text}</span>
+        ))}
+      {changed && <span className="flow-changed">Email changed since it was published</span>}
+    </div>
   );
 }

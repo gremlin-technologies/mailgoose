@@ -312,6 +312,7 @@ describe("draft campaign", () => {
         settings: { subject: "May", preview_text: "", from_name: "", from_email: null, reply_to: null, background_color: "#f4f4f5", content_width: 600 },
         blocks: [{ id: "b_footer001", type: "footer", text: "" }],
       },
+      automations: [],
       created_at: "2026-11-18T10:00:00Z",
       updated_at: "2026-11-18T10:00:00Z",
     };

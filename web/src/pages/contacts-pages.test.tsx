@@ -128,6 +128,11 @@ describe("contacts list", () => {
         bodies.push({ path: "remove", body });
         return { status: 200, body: { matched: 3, changed: 1 } };
       },
+      // An automation on VIP that would start no one (all already went through it).
+      [`POST /v1/tags/${tagVip.id}/contacts/preview`]: (body) => {
+        bodies.push({ path: "preview", body });
+        return { status: 200, body: { matched: 2, changed: 2, automations: [{ id: "a1", name: "VIP welcome", contacts: 0 }] } };
+      },
     });
     const user = userEvent.setup();
     renderApp("/contacts", api.fetch);
@@ -140,7 +145,11 @@ describe("contacts list", () => {
     await user.selectOptions(within(bar).getByLabelText("Tag"), tagVip.id);
     await user.click(within(bar).getByRole("button", { name: "Add tag" }));
     expect(await screen.findByText("Tagged 2 contacts VIP.")).toBeTruthy();
-    expect(bodies[0]).toEqual({ path: "add", body: { contact_ids: [contact(1).id, contact(3).id] } });
+    expect(bodies.slice(0, 2)).toEqual([
+      { path: "preview", body: { change: "add", contact_ids: [contact(1).id, contact(3).id] } },
+      { path: "add", body: { contact_ids: [contact(1).id, contact(3).id] } },
+    ]);
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByRole("region", { name: "Selected contacts" })).toBeNull();
 
     await user.click(screen.getByRole("checkbox", { name: "Select every contact on this page" }));
@@ -149,7 +158,63 @@ describe("contacts list", () => {
     await user.selectOptions(within(bar2).getByLabelText("Tag"), tagVip.id);
     await user.click(within(bar2).getByRole("button", { name: "Remove tag" }));
     expect(await screen.findByText("Took VIP off 1 contact.")).toBeTruthy();
-    expect(bodies[1]).toEqual({ path: "remove", body: { contact_ids: [contact(1).id, contact(2).id, contact(3).id] } });
+    expect(bodies.slice(2)).toEqual([
+      { path: "preview", body: { change: "remove", contact_ids: [contact(1).id, contact(2).id, contact(3).id] } },
+      { path: "remove", body: { contact_ids: [contact(1).id, contact(2).id, contact(3).id] } },
+    ]);
+  });
+
+  it("names the automations a tag would start, and for how many, before tagging (MG-147)", async () => {
+    const calls: string[] = [];
+    const api = fakeApi({
+      ...signedIn,
+      "GET /v1/tags": tagsRoute([tagNews, tagVip]),
+      "GET /v1/contacts": () => ({ status: 200, body: { data: [contact(1), contact(2), contact(3)], next_cursor: null } }),
+      [`POST /v1/tags/${tagVip.id}/contacts/preview`]: () => {
+        calls.push("preview");
+        return {
+          status: 200,
+          body: {
+            matched: 3,
+            changed: 3,
+            automations: [
+              { id: "33333333-3333-4333-8333-333333333333", name: "VIP welcome", contacts: 2 },
+              { id: "44444444-4444-4444-8444-444444444444", name: "VIP gift", contacts: 3 },
+              { id: "55555555-5555-4555-8555-555555555555", name: "Once only", contacts: 0 },
+            ],
+          },
+        };
+      },
+      [`POST /v1/tags/${tagVip.id}/contacts`]: () => {
+        calls.push("add");
+        return { status: 200, body: { matched: 3, changed: 3 } };
+      },
+    });
+    const user = userEvent.setup();
+    renderApp("/contacts", api.fetch);
+
+    await user.click(await screen.findByRole("checkbox", { name: "Select every contact on this page" }));
+    const bar = screen.getByRole("region", { name: "Selected contacts" });
+    await user.selectOptions(within(bar).getByLabelText("Tag"), tagVip.id);
+    await user.click(within(bar).getByRole("button", { name: "Add tag" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Add VIP and start automations?" });
+    const items = within(dialog)
+      .getAllByRole("listitem")
+      .map((li) => li.textContent);
+    expect(items).toEqual(["VIP welcome for 2 contacts", "VIP gift for 3 contacts"]);
+    expect(within(dialog).getByRole("link", { name: "VIP welcome" }).getAttribute("href")).toBe("/automations/33333333-3333-4333-8333-333333333333");
+    expect(calls).toEqual(["preview"]);
+
+    // Cancel tags no one; going ahead tags them.
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(calls).toEqual(["preview"]);
+
+    await user.click(within(bar).getByRole("button", { name: "Add tag" }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Add tag and start" }));
+    expect(await screen.findByText("Tagged 3 contacts VIP.")).toBeTruthy();
+    expect(calls).toEqual(["preview", "preview", "add"]);
   });
 });
 
@@ -1046,5 +1111,38 @@ describe("column matching", () => {
     });
     // Nothing to say, nothing sent.
     expect(fieldRequest(preview, {}, [])).toEqual({});
+  });
+});
+
+describe("contact page automations (MG-147)", () => {
+  it("lists the automations the contact is in, or went through lately", async () => {
+    const c = contact(1, {
+      automations: [
+        { id: "33333333-3333-4333-8333-333333333333", name: "Welcome", run_id: 1, status: "active", started_at: "2026-12-01T10:00:00Z", ended_at: null, end_reason: null },
+        { id: "44444444-4444-4444-8444-444444444444", name: "VIP gift", run_id: 2, status: "exited", started_at: "2026-11-20T10:00:00Z", ended_at: "2026-11-21T10:00:00Z", end_reason: "removed" },
+      ],
+    });
+    const api = fakeApi({
+      ...signedIn,
+      "GET /v1/tags": tagsRoute([tagNews, tagVip]),
+      [`GET /v1/contacts/${c.id}`]: () => ({ status: 200, body: c }),
+    });
+    renderApp(`/contacts/${c.id}`, api.fetch);
+    const heading = await screen.findByRole("heading", { name: "Automations" });
+    const panel = heading.parentElement as HTMLElement;
+    expect(within(panel).getByRole("link", { name: "Welcome" }).getAttribute("href")).toBe("/automations/33333333-3333-4333-8333-333333333333");
+    expect(within(panel).getByText("In progress")).toBeTruthy();
+    expect(within(panel).getByText("Ended early")).toBeTruthy();
+  });
+
+  it("says when the contact is in none", async () => {
+    const c = contact(2, { automations: [] });
+    const api = fakeApi({
+      ...signedIn,
+      "GET /v1/tags": tagsRoute([tagNews, tagVip]),
+      [`GET /v1/contacts/${c.id}`]: () => ({ status: 200, body: c }),
+    });
+    renderApp(`/contacts/${c.id}`, api.fetch);
+    expect(await screen.findByText("Not in any automation, and none in the last 30 days.")).toBeTruthy();
   });
 });

@@ -29,6 +29,7 @@ function server(html: string, extra: Record<string, (body: unknown) => { status:
     kind: "html",
     version: 2,
     document: { schema_version: 1, settings: { ...settings }, html },
+    automations: [],
     created_at: "2026-11-18T10:00:00Z",
     updated_at: "2026-11-18T10:00:00Z",
   };

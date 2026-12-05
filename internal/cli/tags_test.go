@@ -36,6 +36,8 @@ func tagsStub(t *testing.T) (*harness, *[]seenRequest) {
 			_, _ = w.Write([]byte(strings.Replace(vip, `"vip"`, `"gold"`, 1)))
 		case r.Method == http.MethodDelete && r.URL.Path == one:
 			_, _ = w.Write([]byte(`{"contacts_untagged":2,"campaigns_updated":0}`))
+		case r.Method == http.MethodPost && r.URL.Path == one+"/contacts/preview":
+			_, _ = w.Write([]byte(`{"matched":2,"changed":1,"automations":[{"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Welcome","contacts":1}]}`))
 		case r.Method == http.MethodPost && (r.URL.Path == one+"/contacts" || r.URL.Path == one+"/contacts/remove"):
 			_, _ = w.Write([]byte(`{"matched":2,"changed":1}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/contacts":
@@ -123,5 +125,38 @@ func TestContactsListByTag(t *testing.T) {
 	}
 	if q := (*seen)[len(*seen)-1].query; !strings.Contains(q, "tag_id="+testTagID) {
 		t.Errorf("query %q", q)
+	}
+}
+
+// MG-147: --dry-run previews the change, naming the automations it would
+// start, and changes nothing.
+func TestTagsDryRun(t *testing.T) {
+	h, seen := tagsStub(t)
+	if code := h.run("tags", "add", "vip", "pat@example.com", "--dry-run"); code != ExitOK {
+		t.Fatalf("dry run: exit %d %s", code, h.errOut)
+	}
+	last := (*seen)[len(*seen)-1]
+	if last.method != http.MethodPost || last.path != "/v1/tags/"+testTagID+"/contacts/preview" || last.body["change"] != "add" {
+		t.Errorf("request = %+v", last)
+	}
+	for _, r := range *seen {
+		if r.path == "/v1/tags/"+testTagID+"/contacts" {
+			t.Errorf("a dry run tagged contacts: %+v", r)
+		}
+	}
+	out := h.out.String()
+	if !strings.Contains(out, "Nothing changed. 1 of 2 selected contacts would gain \"vip\"") || !strings.Contains(out, "Welcome (aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa): 1 contact") {
+		t.Errorf("output = %s", out)
+	}
+	h.out.Reset()
+	if code := h.run("tags", "remove", "vip", "--all", "--dry-run", "--json"); code != ExitOK {
+		t.Fatalf("dry run --json: exit %d %s", code, h.errOut)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(h.out.Bytes(), &got); err != nil || got["changed"] != 1.0 || len(got["automations"].([]any)) != 1 {
+		t.Errorf("json = %s (%v)", h.out, err)
+	}
+	if last = (*seen)[len(*seen)-1]; last.body["change"] != "remove" || last.body["filter"] == nil {
+		t.Errorf("remove request = %+v", last)
 	}
 }

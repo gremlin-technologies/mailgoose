@@ -423,6 +423,17 @@ automations a contact is in, or was in during the last 30 days, under
 `automations`, with each `run_id`. A key limited to drafts can read reports
 and runs, but not take a contact out.
 
+Tagging contacts can start runs: a tag added (or removed) by you fires the
+automations that start on it. Before tagging many contacts, see what it
+would start, change nothing, and tell the person:
+
+```sh
+mailgoose tags add VIP --status subscribed --dry-run --json
+```
+
+It answers how many contacts would change and each active automation it
+would start, with how many contacts (`automations[].contacts`).
+
 ## Moving from Mailchimp
 
 mailgoose reads Mailchimp's own export, or a connected Mailchimp account, and

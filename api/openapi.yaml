@@ -2255,6 +2255,56 @@ paths:
           $ref: "#/components/responses/TooManyRequests"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /v1/tags/{tag_id}/contacts/preview:
+    post:
+      operationId: previewTagChange
+      summary: Preview a bulk tag change
+      description: |
+        Says what tagContacts (`change` `add`) or untagContacts (`remove`)
+        would do with the same selection, changing nothing (MG-147): how
+        many contacts are selected, how many would gain or lose the tag,
+        and each active automation whose trigger the change would set off,
+        with how many contacts would start a run in it. Those are the
+        changed contacts that are subscribed, have no run in it now, and
+        never went through it before or may go through it again. The web
+        app asks before a change that starts any; an agent can show the
+        same to the person first. The counts are as of now.
+      tags: [tags]
+      security:
+        - apiKey: []
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/TagId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TagChangePreviewRequest"
+      responses:
+        "200":
+          description: What the change would do.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TagChangePreview"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /v1/contact-fields:
     get:
       operationId: listContactFields
@@ -7186,6 +7236,59 @@ components:
         changed:
           type: integer
           description: How many gained or lost the tag; the others already had it or didn't.
+    TagChangePreviewRequest:
+      type: object
+      additionalProperties: false
+      required: [change]
+      description: |
+        The change, and the contacts chosen as for tagContacts: exactly one
+        of `contact_ids` and `filter`.
+      properties:
+        change:
+          type: string
+          enum: [add, remove]
+          description: "`add` previews tagContacts; `remove` untagContacts."
+        contact_ids:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items:
+            type: string
+            format: uuid
+        filter:
+          $ref: "#/components/schemas/ContactFilter"
+    TagChangePreview:
+      type: object
+      required: [matched, changed, automations]
+      properties:
+        matched:
+          type: integer
+          description: How many of the account's contacts are selected.
+        changed:
+          type: integer
+          description: How many would gain or lose the tag.
+        automations:
+          type: array
+          description: |
+            The active automations whose live trigger is this tag being
+            added (or removed), by name; empty when none is.
+          items:
+            $ref: "#/components/schemas/TagChangeAutomation"
+    TagChangeAutomation:
+      type: object
+      required: [id, name, contacts]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        contacts:
+          type: integer
+          description: |
+            How many contacts would start a run: those that would change,
+            are subscribed, have no run in it now, and never went through
+            it or may go through it again.
     SegmentConditions:
       type: object
       additionalProperties: false

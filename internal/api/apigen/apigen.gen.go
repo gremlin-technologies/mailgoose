@@ -2110,6 +2110,24 @@ func (e SpacerBlockType) Valid() bool {
 	}
 }
 
+// Defines values for TagChangePreviewRequestChange.
+const (
+	TagChangePreviewRequestChangeAdd    TagChangePreviewRequestChange = "add"
+	TagChangePreviewRequestChangeRemove TagChangePreviewRequestChange = "remove"
+)
+
+// Valid indicates whether the value is a known member of the TagChangePreviewRequestChange enum.
+func (e TagChangePreviewRequestChange) Valid() bool {
+	switch e {
+	case TagChangePreviewRequestChangeAdd:
+		return true
+	case TagChangePreviewRequestChangeRemove:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TagStepType.
 const (
 	TagStepTypeAddTag    TagStepType = "add_tag"
@@ -6454,6 +6472,43 @@ type TagChange struct {
 	Matched int `json:"matched"`
 }
 
+// TagChangeAutomation defines model for TagChangeAutomation.
+type TagChangeAutomation struct {
+	// Contacts How many contacts would start a run: those that would change,
+	// are subscribed, have no run in it now, and never went through
+	// it or may go through it again.
+	Contacts int    `json:"contacts"`
+	Id       string `json:"id"`
+	Name     string `json:"name"`
+}
+
+// TagChangePreview defines model for TagChangePreview.
+type TagChangePreview struct {
+	// Automations The active automations whose live trigger is this tag being
+	// added (or removed), by name; empty when none is.
+	Automations []TagChangeAutomation `json:"automations"`
+
+	// Changed How many would gain or lose the tag.
+	Changed int `json:"changed"`
+
+	// Matched How many of the account's contacts are selected.
+	Matched int `json:"matched"`
+}
+
+// TagChangePreviewRequest The change, and the contacts chosen as for tagContacts: exactly one
+// of `contact_ids` and `filter`.
+type TagChangePreviewRequest struct {
+	// Change `add` previews tagContacts; `remove` untagContacts.
+	Change     TagChangePreviewRequestChange `json:"change"`
+	ContactIds *[]string                     `json:"contact_ids,omitempty"`
+
+	// Filter Matches contacts as `listContacts` does; fields left out don't filter.
+	Filter *ContactFilter `json:"filter,omitempty"`
+}
+
+// TagChangePreviewRequestChange `add` previews tagContacts; `remove` untagContacts.
+type TagChangePreviewRequestChange string
+
 // TagDeleted defines model for TagDeleted.
 type TagDeleted struct {
 	// CampaignsUpdated How many draft or scheduled campaigns had the tag among their recipients.
@@ -7767,6 +7822,9 @@ type RenameTagJSONRequestBody = RenameTagRequest
 
 // TagContactsJSONRequestBody defines body for TagContacts for application/json ContentType.
 type TagContactsJSONRequestBody = ContactSelection
+
+// PreviewTagChangeJSONRequestBody defines body for PreviewTagChange for application/json ContentType.
+type PreviewTagChangeJSONRequestBody = TagChangePreviewRequest
 
 // UntagContactsJSONRequestBody defines body for UntagContacts for application/json ContentType.
 type UntagContactsJSONRequestBody = ContactSelection
@@ -9312,6 +9370,9 @@ type ServerInterface interface {
 	// TagContacts Tag contacts
 	// (POST /v1/tags/{tag_id}/contacts)
 	TagContacts(w http.ResponseWriter, r *http.Request, tagId TagId)
+	// PreviewTagChange Preview a bulk tag change
+	// (POST /v1/tags/{tag_id}/contacts/preview)
+	PreviewTagChange(w http.ResponseWriter, r *http.Request, tagId TagId)
 	// UntagContacts Untag contacts
 	// (POST /v1/tags/{tag_id}/contacts/remove)
 	UntagContacts(w http.ResponseWriter, r *http.Request, tagId TagId)
@@ -14025,6 +14086,32 @@ func (siw *ServerInterfaceWrapper) TagContacts(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// PreviewTagChange operation middleware
+func (siw *ServerInterfaceWrapper) PreviewTagChange(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "tag_id" -------------
+	var tagId TagId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tag_id", r.PathValue("tag_id"), &tagId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tag_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PreviewTagChange(w, r, tagId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // UntagContacts operation middleware
 func (siw *ServerInterfaceWrapper) UntagContacts(w http.ResponseWriter, r *http.Request) {
 
@@ -14337,6 +14424,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/v1/tags/{tag_id}", wrapper.RenameTag)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/tags/{tag_id}/contacts", wrapper.TagContacts)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/tags/{tag_id}/contacts/remove", wrapper.UntagContacts)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/tags/{tag_id}/contacts/preview", wrapper.PreviewTagChange)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/contact-fields", wrapper.ListContactFields)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/contact-fields", wrapper.CreateContactField)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/v1/contact-fields/{field_id}", wrapper.DeleteContactField)

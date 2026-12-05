@@ -133,6 +133,20 @@ scope; they only show where an idea came from.
   key always asks. "N things to fix" selects the first problem; the name
   renames in place. The designer's Save and exit comes back to
   `/automations/:id?step=…`.
+  MG-147 (Dec 5): the top bar's one primary button is Turn on, Publish
+  changes or Resume (`primaryAction` in `lifecycle.ts`), each through a
+  launch-style dialog (summary, warnings and problems linked to their
+  steps, confirm sending the code; a resume with nothing to publish goes
+  at once); a More actions menu holds Test, Pause (at once), Discard
+  changes, Settings (repeat) and Delete (paused or draft only). Active
+  and paused charts show the report's counts under each card (`counts.ts`;
+  opens and clicks as shares of delivered; a send card's numbers open its
+  report in a dialog) and Yes and No counts on the lines; `?tab=runs` lists
+  runs with Take out. Bulk tagging on Contacts asks the new `POST
+  /v1/tags/{tag}/contacts/preview` (CLI `tags add|remove --dry-run`) and
+  names the automations it would start, and for how many, before it
+  applies; emails show "Used in" with Delete email; contacts list their
+  automations.
 - Form builder (Dec 4, owner ask; spec proposed): signup forms become a
   list of blocks edited by drag and drop with the email designer's shared
   parts (`web/src/builder/`): email, names, contact fields (text or

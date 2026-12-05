@@ -12,6 +12,7 @@ import { byLine, fillSample, issuesOf, maxFileBytes, type HtmlIssue } from "./ht
 import { useMergeFields } from "./mergefields";
 import type { Width } from "./Preview";
 import { EmailProperties, type Settings } from "./properties";
+import { EmailUsage } from "./usage";
 
 type Email = components["schemas"]["Email"];
 type HtmlDocument = components["schemas"]["HtmlDocument"];
@@ -195,6 +196,7 @@ export function HtmlEditor({ email, replace, reload }: { email: Email; replace: 
       </div>
       <div className="panel html-settings">
         <EmailProperties name={name} settings={settings} set={(f) => edit(EMAIL, f)} html />
+        <EmailUsage email={email} />
       </div>
     </section>
   );

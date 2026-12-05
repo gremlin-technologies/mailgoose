@@ -149,3 +149,48 @@ func TestEventSource(t *testing.T) {
 		}
 	}
 }
+
+// MG-147: previewing a bulk tag change names the active automations it
+// would start, and for how many contacts, and changes nothing.
+func TestPreviewTagChange(t *testing.T) {
+	s := draftKey(authServer)(t)
+	h := s.Handler()
+	activeAutomation(t, h)
+	tag, _ := addedTags.Load(t)
+	auto, _ := addedAutomations.Load(t)
+	do := func(req func(*testing.T) *http.Request) (int, map[string]any) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, bearer(req)(t))
+		var body map[string]any
+		_ = json.Unmarshal(rec.Body.Bytes(), &body)
+		return rec.Code, body
+	}
+	_, pat := do(jsonRequest(http.MethodPost, "/v1/contacts", `{"email":"pat@example.com"}`))
+	_, sam := do(jsonRequest(http.MethodPost, "/v1/contacts", `{"email":"sam@example.org","status":"unconfirmed"}`))
+	ids := `["` + pat["id"].(string) + `","` + sam["id"].(string) + `"]`
+	path := "/v1/tags/" + tag.(string) + "/contacts/preview"
+
+	code, p := do(jsonRequest(http.MethodPost, path, `{"change":"add","contact_ids":`+ids+`}`))
+	if code != http.StatusOK || p["matched"] != 2.0 || p["changed"] != 2.0 {
+		t.Fatalf("preview: %d %v", code, p)
+	}
+	autos := p["automations"].([]any)
+	if len(autos) != 1 {
+		t.Fatalf("automations = %v", autos)
+	}
+	// Sam is unconfirmed, so only Pat would start a run.
+	if a := autos[0].(map[string]any); a["id"] != auto || a["name"] != "Welcome" || a["contacts"] != 1.0 {
+		t.Errorf("automation = %v", a)
+	}
+	if _, c := do(request(http.MethodGet, "/v1/contacts/"+pat["id"].(string))); len(c["tags"].([]any)) != 0 {
+		t.Errorf("the preview tagged pat: %v", c["tags"])
+	}
+	// Nothing watches for the tag coming off.
+	if code, p = do(jsonRequest(http.MethodPost, path, `{"change":"remove","contact_ids":`+ids+`}`)); code != http.StatusOK || p["changed"] != 0.0 || len(p["automations"].([]any)) != 0 {
+		t.Errorf("remove preview: %d %v", code, p)
+	}
+	if code, p = do(jsonRequest(http.MethodPost, path, `{"change":"move","contact_ids":`+ids+`}`)); code != http.StatusUnprocessableEntity || p["error"].(map[string]any)["code"] != "invalid_change" {
+		t.Errorf("bad change: %d %v", code, p)
+	}
+}
