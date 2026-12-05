@@ -4,6 +4,64 @@ Newest first. Each entry says who decided and whether it's confirmed. Anything
 marked **recommended** is a proposal the owner hasn't confirmed yet; treat it as
 the default until the owner does, but don't build anything hard to undo on it.
 
+## 2026-12-05: Send steps in automation runs, as built (MG-141; reversible defaults)
+
+MG-141 connects runs to the backing campaigns: a send step queues the
+run's copy with `sending.QueueCopy` (MG-138), stores its row on the run
+(`automation_runs.copy_id`) and holds the run at the step until the copy is
+sent, skipped or failed; the step then records `sent`, `skipped` or
+`failed` and the run moves on. The runner reaches the send pipeline through
+an interface, `automations.Copies`, which the worker fills with
+`sending.AutomationCopies`, since the sending package imports automations.
+Migration 00064 adds `automation_run_steps.reason`,
+`automations.credits_noticed_at` and an index on the active runs waiting on
+a copy. No endpoint, CLI command or web text changed. Where the ticket and
+`docs/automations.md` left a choice, this is what was built:
+
+- **Each pass wakes the runs whose copies are done** (one statement, after
+  the events and before the due runs), so the next step follows in the
+  same pass and two sends in a row go out in order. A run waiting on its
+  copy is also looked at every hour (`CopyCheckEvery`) as a backstop.
+- **A send step's reason is a code in `automation_run_steps.reason`**
+  beside the person's `detail`: `no_credits`, `tester_limit`,
+  `waited_too_long`, `test_mode`, `suppressed` (the pipeline skipped the
+  copy because its contact couldn't get email), `send_failed`,
+  `cancelled` (any other skip, such as an ended backing campaign) and
+  `no_campaign` (the step has no backing campaign in use). A sent copy has
+  none. Other option: the code as the start of `detail`, as the copies'
+  own `error` does.
+- **No credits:** nothing is queued; the step stays unfinished with reason
+  `no_credits`, and the run tries again every hour (`CreditsRetryEvery`).
+  Seven days after the run reached the step (`CreditsMaxWait`) the step is
+  recorded `skipped` (`no_credits`) without trying again, even if credits
+  came back that hour, and the run moves on. Paused time counts toward the
+  seven days, as it does for a held copy.
+- **The credits notice** goes from notices@ to the account's first user,
+  at most once in 24 hours per automation while any of its runs finds no
+  credits (stamped on `automations.credits_noticed_at` after the run's
+  transaction commits, so two workers never both send). It names the
+  automation and points to the Billing page, not to a CLI command. No ops
+  alert.
+- **A tester out of tester credits skips the step at once**
+  (`tester_limit`) rather than waiting, since tester credits don't come
+  back by buying. Other option: wait as for credits.
+- **A held copy skipped after 7 days moves the run on** with `skipped`
+  (`waited_too_long`), as "When a copy can't go out" says. The run doesn't
+  end, so the `waited_too_long` end reason MG-139 allowed stays unused.
+- **A run that leaves a send step because its contact can't get mail
+  records the copy first**: a copy skipped because the contact bounced
+  shows `skipped` (`suppressed`) on the step, then the run exits with
+  `contact_bounced` as before.
+- **`copy_id` is cleared when the run leaves the step** (moving on,
+  exiting or completing), so it always means "waiting on this copy"; the
+  copy is still found through `campaign_recipients.run_id`.
+- **Retries never queue twice.** The step is recorded before it queues and
+  both share the run's transaction; a run that comes back to an unfinished
+  send step without a `copy_id` asks `QueueCopy` again, which answers the
+  copy it queued before. A run reaching a send step with no
+  `Service.Copies` set fails and is retried, rather than skipping.
+- **The pass log** gains `copies_queued` and `copies_done`.
+
 ## 2026-12-05: The automation runner, as built (MG-140; reversible defaults)
 
 MG-140 adds the runner: `automations.Service.Run`, a worker loop every 2

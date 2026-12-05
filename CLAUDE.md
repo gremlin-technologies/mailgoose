@@ -82,8 +82,16 @@ scope; they only show where an idea came from.
   retried in a minute), 500 a pass; every step is recorded in
   `automation_run_steps` before it acts, so it runs at most once per run;
   a run waits on its wait step; events deeper than 3 set
-  `loop_stopped_at` (in the API; publishing clears it); a send step is a
+  `loop_stopped_at` (in the API; publishing clears it); a send step was a
   stub (`skipped`) until MG-141.
+  MG-141 (Dec 5): a send step queues the run's copy through
+  `automations.Copies` (`sending.AutomationCopies` in the worker), keeps
+  it in `copy_id` and holds the run until the copy is sent, skipped or
+  failed (each pass wakes those runs); the step records the outcome with
+  a code in `automation_run_steps.reason`; with no credits the run retries
+  hourly, the owner hears once a day per automation, and after 7 days the
+  step is skipped (`no_credits`); a held copy skipped after 7 days moves
+  the run on (`waited_too_long`).
 - Form builder (Dec 4, owner ask; spec proposed): signup forms become a
   list of blocks edited by drag and drop with the email designer's shared
   parts (`web/src/builder/`): email, names, contact fields (text or
