@@ -52,9 +52,15 @@ func (s *Server) signupRoutes(mux *http.ServeMux, now func() time.Time) {
 	mux.HandleFunc("POST "+signupPathPrefix+"{form_id}", func(w http.ResponseWriter, r *http.Request) {
 		s.signupPost(w, r, limits)
 	})
+	// The form's hosted page (MG-155).
+	mux.HandleFunc("GET "+signupPathPrefix+"{form_id}", s.hostedPageGet)
 	mux.HandleFunc(signupPathPrefix, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+			writePage(w, http.StatusNotFound, hostedNotFoundPage)
+			return
+		}
 		allowAnyOrigin(w)
-		w.Header().Set("Allow", "POST, OPTIONS")
+		w.Header().Set("Allow", "GET, HEAD, POST, OPTIONS")
 		writeSignupError(w, r, &Error{Status: http.StatusMethodNotAllowed, Code: "method_not_allowed",
 			Message: "Signup forms take posts only.", Hint: "Sign up through the form on the website you came from."})
 	})
@@ -260,7 +266,8 @@ func (s *Server) signupPost(w http.ResponseWriter, r *http.Request, limits *sign
 		writeJSON(w, http.StatusOK, map[string]string{"message": f.SuccessMessage})
 		return
 	}
-	writePage(w, http.StatusOK, page{Title: "Thanks!", Body: []string{f.SuccessMessage}, Back: backURL(r)})
+	back, backText := hostedBack(r, s.webURL(r), res.Hosted)
+	writePage(w, http.StatusOK, page{Title: "Thanks!", Body: []string{f.SuccessMessage}, Back: back, BackText: backText})
 }
 
 var formNotFound = NotFound("form_not_found", "This signup form doesn't exist any more.")
@@ -336,7 +343,8 @@ func writeSignupError(w http.ResponseWriter, r *http.Request, e *Error) {
 			title = "Please try again tomorrow"
 		}
 	}
-	writePage(w, e.Status, page{Title: title, Body: []string{e.Message}, Back: backURL(r)})
+	back, backText := hostedBack(r, "", false)
+	writePage(w, e.Status, page{Title: title, Body: []string{e.Message}, Back: back, BackText: backText})
 }
 
 // backURL is the page the form was on, for a link back to it. It's the

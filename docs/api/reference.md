@@ -3871,7 +3871,7 @@ and a success message and confirmation email that fit it. `blocks`
 gives the whole layout instead; `fields` and `button_text` work as
 in updateForm. Everyone who signs up gets the form's tags.
 `mailgoose form embed` (getFormEmbed) gives the code to put it on a
-site.
+site, and `hosted_url` is the form's own page, a link to share.
 
 Request body (`application/json`, required): [CreateFormRequest](#schema-createformrequest)
 
@@ -3881,7 +3881,7 @@ Responses:
 - `400`: The request is malformed. [Error](#schema-error)
 - `401`: `unauthenticated`: no API key or session cookie, or the session has ended. `invalid_api_key`: the key is wrong or revoked. [Error](#schema-error)
 - `403`: `cross_origin_request`: a browser sent this from another site. Only the web app's own origin may change things with a session cookie. [Error](#schema-error)
-- `422`: `invalid_form`: a part of the form breaks a rule; `details.field` names it (such as `redirect_url`, `fields[1].name` or `blocks[3].options`). `unknown_tag`: a tag id, in `tag_ids` or a tag choice, isn't one of the account's tags. `unknown_field`: a `field` or `hidden` block's key isn't one of the account's contact fields. Both give the place in `details.field` when it's a block's. [Error](#schema-error)
+- `422`: `invalid_form`: a part of the form breaks a rule; `details.field` names it (such as `redirect_url`, `fields[1].name` or `blocks[3].options`); a text or consent link that isn't a full web address, or that a merge tag decides, is one too (`blocks[2].text`). `unknown_tag`: a tag id, in `tag_ids` or a tag choice, isn't one of the account's tags. `unknown_field`: a `field` or `hidden` block's key isn't one of the account's contact fields. Both give the place in `details.field` when it's a block's. `unsafe_link`: a text or consent link is on Google's phishing and malware lists, as the email check finds them; `details.field` and `details.url` name it. [Error](#schema-error)
 - `429`: Rate limited (`rate_limited`), or, for an emailed code, too many wrong codes for the address (`too_many_wrong_codes`). [Error](#schema-error)
 - `503`: `service_unavailable`: a dependency the endpoint needs (the database, or Amazon SES for domains) isn't configured or reachable. Try again later. [Error](#schema-error)
 
@@ -3931,7 +3931,9 @@ words. With `blocks`, a `fields` or `button_text` that's what the
 form has now changes nothing, so a form as getForm gives it can be
 sent back with only its blocks changed. An empty `redirect_url`
 removes it, so the form shows its success message instead. Embed code already on a site keeps
-working, but shows the fields it was made with until it's replaced.
+working, but shows the fields it was made with until it's replaced;
+the hosted page shows the saved form at once. `hosted` switches the
+page on or off, and `page_title` sets its title.
 
 | Parameter | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
@@ -3947,7 +3949,7 @@ Responses:
 - `403`: `cross_origin_request`: a browser sent this from another site. Only the web app's own origin may change things with a session cookie. [Error](#schema-error)
 - `404`: `not_found`: there's no such thing in this account. [Error](#schema-error)
 - `409`: `form_changed`: the form was saved since the `version` given, so nothing changed. `details.current_version` is its version now; get the form again and make the change on that. [Error](#schema-error)
-- `422`: `invalid_form`: a part of the form breaks a rule; `details.field` names it (such as `redirect_url`, `fields[1].name` or `blocks[3].options`). `unknown_tag`: a tag id, in `tag_ids` or a tag choice, isn't one of the account's tags. `unknown_field`: a `field` or `hidden` block's key isn't one of the account's contact fields. Both give the place in `details.field` when it's a block's. [Error](#schema-error)
+- `422`: `invalid_form`: a part of the form breaks a rule; `details.field` names it (such as `redirect_url`, `fields[1].name` or `blocks[3].options`); a text or consent link that isn't a full web address, or that a merge tag decides, is one too (`blocks[2].text`). `unknown_tag`: a tag id, in `tag_ids` or a tag choice, isn't one of the account's tags. `unknown_field`: a `field` or `hidden` block's key isn't one of the account's contact fields. Both give the place in `details.field` when it's a block's. `unsafe_link`: a text or consent link is on Google's phishing and malware lists, as the email check finds them; `details.field` and `details.url` name it. [Error](#schema-error)
 - `429`: Rate limited (`rate_limited`), or, for an emailed code, too many wrong codes for the address (`too_many_wrong_codes`). [Error](#schema-error)
 - `503`: `service_unavailable`: a dependency the endpoint needs (the database, or Amazon SES for domains) isn't configured or reachable. Try again later. [Error](#schema-error)
 
@@ -4001,6 +4003,7 @@ tick boxes named `tags`, one for each tag id; consent is a tick box
 posting `consent=yes`. A hidden value has no input: the server
 applies it to every signup. A post may also be JSON with the same
 names, `tags` a list and `consent` `"yes"` or `true`.
+`hosted_url` is the form's own page, which draws the same form.
 
 | Parameter | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
@@ -7638,6 +7641,10 @@ Type: [FormFieldInputBlock](#schema-formfieldinputblock) or [FormContactFieldBlo
 | `confirm_text` | string | yes | The confirmation email's text, above its confirm link. |
 | `signups` | integer | yes | How many submissions the form has taken, bots' left out. A person who signs up twice counts twice. |
 | `confirmations` | integer | yes | How many confirm links from the form's confirmation emails have been used. |
+| `hosted` | boolean | yes | Whether the form's own page is on: a link to share where there's no site to put the form on, at `hosted_url`. On for every form unless switched off; when off, the page answers 404 and the embed code still works. |
+| `hosted_url` | string (uri) or null | yes | The form's own page, which draws the form and takes signups (with or without JavaScript); null when `hosted` is off. A draft form's page says it isn't taking signups yet, and the page of an account that can't take signups says so. The page isn't indexed by search engines. |
+| `page_title` | string | yes | The hosted page's title; empty means the account's name, which is what the page then shows. |
+| `hosted_signups` | integer | yes | How many of `signups` came through the hosted page. Their consent records have `source` `hosted`. |
 | `draft` | boolean | yes | True for a form a Mailchimp import made that hasn't been saved since: it takes no signups, and its public endpoint answers 403 `form_draft`. Saving it (any `PATCH`, even an empty one) makes it live. |
 | `problems` | array of [FormProblem](#schema-formproblem) |  | Only on getting one form: what stops it taking signups, empty when it can. `draft`: a Mailchimp import made the form and it hasn't been saved yet. `no_verified_from`: the form uses double opt-in and the account has no From address on a verified sending domain to send the confirmation email from. `signup_cap_reached`: the form has added its daily cap of new contacts (1,000 by default) in the last 24 hours, so its public endpoint answers 429 `form_signup_limit` until older signups age out; the message says when. `tag_choices_empty`: a `tag_choices` block offers no tags, since the tags it offered were deleted, so the form leaves it out; signups still work. |
 | `created_at` | string (date-time) | yes |  |
@@ -7710,6 +7717,8 @@ Type: [FormFieldInputBlock](#schema-formfieldinputblock) or [FormContactFieldBlo
 | `double_opt_in` | boolean |  |  |
 | `confirm_subject` | string |  |  |
 | `confirm_text` | string |  |  |
+| `hosted` | boolean |  | Switches the form's own page on or off (on when left out); see Form's `hosted`. |
+| `page_title` | string |  | The hosted page's title, one line; empty for the account's name. |
 
 <a id="schema-updateformrequest"></a>
 
@@ -7729,6 +7738,8 @@ Type: [FormFieldInputBlock](#schema-formfieldinputblock) or [FormContactFieldBlo
 | `double_opt_in` | boolean |  |  |
 | `confirm_subject` | string |  |  |
 | `confirm_text` | string |  |  |
+| `hosted` | boolean |  | Switches the form's own page on or off; see Form's `hosted`. |
+| `page_title` | string |  | The hosted page's title, one line; empty for the account's name. |
 
 <a id="schema-formembed"></a>
 
@@ -7737,6 +7748,7 @@ Type: [FormFieldInputBlock](#schema-formfieldinputblock) or [FormContactFieldBlo
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `action_url` | string | yes | Where the form posts. |
+| `hosted_url` | string (uri) or null | yes | The form's own page, a link to share instead of the code; null when the form's `hosted` is off. |
 | `html` | string | yes | The form, with its styles. Works without JavaScript. |
 | `script` | string | yes | Optional. Paste it after the form to show the result in the page. |
 

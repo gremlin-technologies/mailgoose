@@ -191,6 +191,9 @@ func serve(ctx context.Context, log *slog.Logger) error {
 		alerts := &sending.OpsAlert{Mail: sender, From: mail.Address{Name: "mailgoose", Email: "alerts@" + cfg.SystemSendingDomain},
 			To: cfg.OpsAlertEmail, Log: log.With("component", "alerts")}
 		srv.LinkSafety = newLinkSafety(cfg, log)
+		// A form's text and consent links are looked up when it's saved
+		// (MG-155), with the same cache.
+		srv.Forms.Safety = srv.LinkSafety
 		// Who customers' email goes from (MG-85): their verified domain, or
 		// the shared sending domain for a verified sender.
 		srv.Senders = &senders.Resolver{DB: pool, Domains: srv.Domains, Shared: cfg.SharedSendingDomain}

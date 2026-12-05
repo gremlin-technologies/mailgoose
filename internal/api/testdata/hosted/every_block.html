@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="light">
+<title>Pat&#39;s Bakery</title>
+<style>
+:root{--bg:#faf5ef;--surface:#fff;--text:#473e3b;--muted:#6b5f5a;--border:#ebddd2;--accent:#5562a3;--accent-hover:#47528a;--accent-text:#fff;--focus:#5562a3;--mark:#f68a3f}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px 16px;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body>div{width:100%;display:grid;justify-items:center}
+main{width:100%;max-width:440px;background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:32px 28px}
+main::before{content:"";display:block;width:36px;height:4px;border-radius:2px;background:var(--mark);margin-bottom:20px}
+h1{font-size:22px;line-height:1.3;margin:0 0 12px;overflow-wrap:anywhere}
+p{margin:0 0 12px;overflow-wrap:anywhere}
+.small{color:var(--muted);font-size:14px;margin-top:20px}
+button:not(.mg-button){font:inherit;font-weight:600;width:100%;margin-top:12px;padding:12px 16px;border:0;border-radius:10px;background:var(--accent);color:var(--accent-text);cursor:pointer}
+button:not(.mg-button):hover{background:var(--accent-hover)}
+button:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+input:focus-visible,select:focus-visible{outline:3px solid var(--focus);outline-offset:1px}
+a{color:var(--accent)}
+a:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+footer{margin-top:20px;color:var(--muted);font-size:13px;text-align:center}
+footer a{color:var(--muted)}
+</style>
+</head>
+<body>
+<div>
+<main style="max-width:578px">
+<h1>Pat&#39;s Bakery</h1>
+<form class="mg-form" data-mg-form="3f1c9a2e-6b7d-4c1e-9f0a-1b2c3d4e5f60" action="https://app.mailgoose.example/f/3f1c9a2e-6b7d-4c1e-9f0a-1b2c3d4e5f60" method="post" accept-charset="utf-8">
+  <h2 style="text-align:center">Join the flock</h2>
+  <div class="mg-text"><p>Tips <strong>every</strong> week.</p><ul><li>Short</li><li><em>Useful</em></li></ul><p>See <a href="https://example.com/about">our site</a> or you.</p></div>
+  <div class="mg-image" style="text-align:center"><img src="https://example.com/goose.png" alt="A goose waving" width="120"></div>
+  <label class="mg-field">Email (required)
+    <input type="email" name="email" autocomplete="email" placeholder="you@example.com" required>
+  </label>
+  <label class="mg-field">First name
+    <input type="text" name="first_name" autocomplete="given-name">
+  </label>
+  <label class="mg-field">Last name (required)
+    <input type="text" name="last_name" autocomplete="family-name" required>
+  </label>
+  <label class="mg-field">Company
+    <input type="text" name="field_company" maxlength="500" placeholder="Acme &amp; Co">
+  </label>
+  <label class="mg-field">Team size (required)
+    <select name="field_size" required>
+      <option value="">Choose…</option>
+      <option value="1-10">1-10</option>
+      <option value="11-50">11-50</option>
+      <option value="51+ &#34;big&#34;">51+ &#34;big&#34;</option>
+    </select>
+  </label>
+  <hr class="mg-divider" style="border-top:2px solid #e4e4e7">
+  <fieldset class="mg-choices">
+    <legend>I&#39;m interested in (required)</legend>
+    <label class="mg-check"><input type="checkbox" name="tags" value="0b0e8e0a-1111-4c1e-9f0a-1b2c3d4e5f60"> News</label>
+    <label class="mg-check"><input type="checkbox" name="tags" value="0b0e8e0a-2222-4c1e-9f0a-1b2c3d4e5f60"> Deals &amp; offers</label>
+  </fieldset>
+  <div class="mg-spacer" style="height:16px"></div>
+  <label class="mg-check"><input type="checkbox" name="consent" value="yes" required> I agree to the <a href="https://example.com/privacy">privacy policy</a> and <strong>want</strong> emails. (required)</label>
+  <div class="mg-hp" aria-hidden="true"><label>Leave this empty<input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
+  <input type="hidden" name="_mg_ts" value="1800000000.PIIBerX-YCs8wS7qLdY_kGvWKcb0HwSHYeopNXm4JgU">
+  <button type="submit" class="mg-button">Count me in</button>
+  <p class="mg-note" role="status" hidden></p>
+</form>
+<style>
+.mg-form{display:grid;gap:12px;max-width:420px;font:inherit;color:inherit}
+.mg-form .mg-field{display:grid;gap:4px}
+.mg-form input{font:inherit;padding:10px 12px;border:1px solid #c8c8d0;border-radius:6px}
+.mg-form .mg-button{font:inherit;font-weight:600;padding:10px 16px;border:0;border-radius:6px;background:#5562a3;color:#fff;cursor:pointer}
+.mg-form .mg-button[disabled]{opacity:.6;cursor:default}
+.mg-form .mg-hp{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
+.mg-form select{font:inherit;padding:10px 12px;border:1px solid #c8c8d0;border-radius:6px}
+.mg-form .mg-choices{display:grid;gap:8px;margin:0;padding:0;border:0;min-width:0}
+.mg-form .mg-choices legend{padding:0;margin:0 0 4px}
+.mg-form .mg-check{display:flex;gap:8px;align-items:flex-start}
+.mg-form .mg-check input{flex:none;margin:.2em 0 0;padding:0}
+.mg-form h2,.mg-form h3,.mg-form h4{margin:0;line-height:1.3}
+.mg-form h2{font-size:1.5em}
+.mg-form h3{font-size:1.25em}
+.mg-form h4{font-size:1.1em}
+.mg-form .mg-text>*{margin:0 0 8px}
+.mg-form .mg-text>:last-child{margin-bottom:0}
+.mg-form .mg-text ul,.mg-form .mg-text ol{padding-left:24px}
+.mg-form .mg-image img{display:inline-block;max-width:100%;height:auto;border:0}
+.mg-form .mg-divider{margin:0;border:0;border-top:1px solid #c8c8d0}
+.mg-form[data-mg-form="3f1c9a2e-6b7d-4c1e-9f0a-1b2c3d4e5f60"]{max-width:520px}
+.mg-form[data-mg-form="3f1c9a2e-6b7d-4c1e-9f0a-1b2c3d4e5f60"] .mg-button{background:#1f7a4d;justify-self:center}
+</style>
+<script>
+(function () {
+  var form = document.querySelector('form[data-mg-form="3f1c9a2e-6b7d-4c1e-9f0a-1b2c3d4e5f60"]');
+  if (!form || !window.fetch || !window.URLSearchParams || !window.FormData) return;
+  var opened = Date.now();
+  form.addEventListener('submit', function (event) {
+    event.preventDefault();
+    var data = new URLSearchParams(new FormData(form));
+    data.set('_mg_ms', String(Date.now() - opened));
+    var button = form.querySelector('.mg-button');
+    var note = form.querySelector('.mg-note');
+    button.disabled = true;
+    fetch(form.action, { method: 'POST', body: data, headers: { Accept: 'application/json' } })
+      .then(function (res) {
+        return res.json().then(function (body) { return { ok: res.ok, body: body }; });
+      })
+      .then(function (res) {
+        if (res.ok && res.body.redirect_url) {
+          window.location.href = res.body.redirect_url;
+          return;
+        }
+        note.textContent = res.ok ? res.body.message
+          : (res.body.error && res.body.error.message) || 'Something went wrong. Please try again.';
+        note.hidden = false;
+        button.disabled = false;
+        if (res.ok) form.reset();
+      })
+      .catch(function () { form.submit(); });
+  });
+})();
+</script>
+<p class="small">Signing up for emails from Pat&#39;s Bakery</p>
+</main>
+<footer><a href="https://mailgoose.app/?ref=hosted-form">Made with mailgoose</a> · <a href="mailto:abuse@mailgoose.example?subject=Report%20a%20signup%20form%20page&amp;body=The%20page%3A%20https%3A%2F%2Fapp.mailgoose.example%2Ff%2F3f1c9a2e-6b7d-4c1e-9f0a-1b2c3d4e5f60%0A%0AWhat%27s%20wrong%20with%20it%3A%0A">Report this page</a></footer>
+</div>
+</body>
+</html>

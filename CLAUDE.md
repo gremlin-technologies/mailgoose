@@ -29,8 +29,8 @@ already use.
   Built Dec 5 (MG-135 to MG-148); its defaults are open for the owner.
 - `docs/form-builder.md`: the drag-and-drop signup form builder (blocks,
   field types, embed code, signups, API and CLI) and the email designer parts
-  it shares. Built Dec 5 (MG-149 to MG-154; MG-155's hosted page still to
-  build); its defaults are open for the owner.
+  it shares, and each form's hosted page. Built Dec 5 (MG-149 to
+  MG-155); its defaults are open for the owner.
 - `docs/account-states.md`: the states that hold back an account's sending
   (sign-up review, test mode, tester accounts, slices, throttles, pauses,
   suspensions), who sets and clears each, the admin commands, and the rules
@@ -158,8 +158,8 @@ scope; they only show where an idea came from.
   completes) and in `scripts/e2e-cli.sh` up to the first copy;
   `TestGuideFlagsExist` checks the guide's flags. `docs/automations.md`
   is marked built.
-- Form builder (Dec 4, owner ask; built Dec 5, MG-149 to MG-154; the
-  hosted page, MG-155, still to build): signup forms become a
+- Form builder (Dec 4, owner ask; built Dec 5, MG-149 to MG-155, the
+  hosted page included): signup forms become a
   list of blocks edited by drag and drop with the email designer's shared
   parts (`web/src/builder/`): email, names, contact fields (text or
   dropdown), tag choices, consent, hidden values, content blocks and one
@@ -235,6 +235,24 @@ scope; they only show where an idea came from.
   `web/e2e/form-blocks.spec.ts` takes a builder-made form through its
   embed code to a confirmed contact with its field and tag.
   `docs/form-builder.md` is marked built up to MG-154.
+  MG-155 (Dec 5): `GET /f/{form_id}` (the form's post address) is the
+  form's hosted page (`internal/api/hosted.go`, `signups.HostedPage`):
+  the form from `forms.MakeHostedEmbed`, whose stamp signs a hosted mark,
+  on the public pages' layout (light only), `page_title` or the account's
+  name as title and heading, "Signing up for emails from {account}",
+  "Made with mailgoose" for free and tester accounts, "Report this page"
+  (`mailto:` the abuse address), `noindex` and `X-Robots-Tag`, a CSP
+  running only the embed script by hash; off or unknown is 404, draft or
+  closed a 403 page. Migration 00067 adds `hosted` (true), `page_title`
+  (100 characters) and `hosted_signup_count`, and consent `source`
+  `hosted`; the API adds `hosted_url` (null when off, also on the embed)
+  and `hosted_signups`; every form save checks text and consent links
+  (`invalid_form`, and Web Risk's `unsafe_link`); `form update --hosted
+  on|off --page-title`, and `form get` and `form embed` print the link;
+  the form page's "Share a link" panel (link, Copy, Open, a switch that
+  saves at once) and a "Through its page" count, the title in Form
+  settings. The page's golden is checked with axe in
+  `web/src/forms/hosted.test.ts`. `docs/form-builder.md` is marked built.
 - Import from Mailchimp (Nov 20): customers can bring their audiences, tags and
   email HTML over from Mailchimp, by uploading Mailchimp's export or (later)
   connecting with OAuth, in the web app, API and CLI. Tickets MG-69 to MG-78

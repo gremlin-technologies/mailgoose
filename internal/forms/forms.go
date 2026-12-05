@@ -16,6 +16,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/gremlin-technologies/mailgoose/internal/linkrisk"
 )
 
 // The fields a form can ask for. Email is always one, and required.
@@ -35,6 +37,8 @@ const (
 	MaxConfirmSubjectChars = 200
 	MaxConfirmTextChars    = 2000
 	MaxTags                = 20
+	// MaxPageTitleChars is the most a hosted page's title holds (MG-155).
+	MaxPageTitleChars = 100
 )
 
 // Defaults for what a new form leaves out.
@@ -133,8 +137,15 @@ type Form struct {
 	// audience such a form was made for, nil for any other form.
 	Draft             bool
 	MailchimpAudience *string
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
+	// Hosted is true when the form's own page at HostedPath is on
+	// (MG-155). PageTitle is that page's title; empty means the account's
+	// name. HostedSignups counts the submissions that came through the
+	// page, which Signups counts too.
+	Hosted        bool
+	PageTitle     string
+	HostedSignups int
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
 }
 
 // Asks reports whether the form has the field.
@@ -165,6 +176,8 @@ type Changes struct {
 	DoubleOptIn    *bool
 	ConfirmSubject *string
 	ConfirmText    *string
+	Hosted         *bool
+	PageTitle      *string
 }
 
 // Cursor is the keyset position of the last form on a page.
@@ -176,16 +189,22 @@ type Cursor struct {
 // Service stores forms.
 type Service struct {
 	DB *pgxpool.Pool
+	// Safety looks the links in a form's text and consent up on the
+	// phishing and malware lists when it's saved (MG-155), as an email's
+	// are before it's sent (MG-64); nil skips that.
+	Safety *linkrisk.Checker
 }
 
 const columns = `id, account_id, name, blocks, width, version, success_message, redirect_url, double_opt_in,
-	confirm_subject, confirm_text, signing_key, signup_count, confirm_count, draft, mailchimp_audience, created_at, updated_at`
+	confirm_subject, confirm_text, signing_key, signup_count, confirm_count, draft, mailchimp_audience,
+	hosted, page_title, hosted_signup_count, created_at, updated_at`
 
 func scan(row pgx.Row) (*Form, error) {
 	var f Form
 	var blocks []json.RawMessage
 	err := row.Scan(&f.ID, &f.AccountID, &f.Name, &blocks, &f.Width, &f.Version, &f.SuccessMessage, &f.RedirectURL,
-		&f.DoubleOptIn, &f.ConfirmSubject, &f.ConfirmText, &f.SigningKey, &f.Signups, &f.Confirmations, &f.Draft, &f.MailchimpAudience, &f.CreatedAt, &f.UpdatedAt)
+		&f.DoubleOptIn, &f.ConfirmSubject, &f.ConfirmText, &f.SigningKey, &f.Signups, &f.Confirmations, &f.Draft, &f.MailchimpAudience,
+		&f.Hosted, &f.PageTitle, &f.HostedSignups, &f.CreatedAt, &f.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -247,6 +266,9 @@ func apply(f *Form, c Changes) error {
 	if err := checkLayout(f.Blocks); err != nil {
 		return err
 	}
+	if err := checkLinks(f.Blocks); err != nil {
+		return err
+	}
 	f.derive()
 	if c.DoubleOptIn != nil {
 		f.DoubleOptIn = *c.DoubleOptIn
@@ -281,6 +303,15 @@ func apply(f *Form, c Changes) error {
 	}
 	if f.ConfirmText == "" || utf8.RuneCountInString(f.ConfirmText) > MaxConfirmTextChars {
 		return invalid("confirm_text", "the confirmation text is 1 to %d characters", MaxConfirmTextChars)
+	}
+	if c.Hosted != nil {
+		f.Hosted = *c.Hosted
+	}
+	if c.PageTitle != nil {
+		f.PageTitle = strings.TrimSpace(*c.PageTitle)
+	}
+	if utf8.RuneCountInString(f.PageTitle) > MaxPageTitleChars || strings.ContainsAny(f.PageTitle, "\r\n") {
+		return invalid("page_title", "the page title is one line of up to %d characters, or empty for the account's name", MaxPageTitleChars)
 	}
 	return nil
 }
@@ -332,6 +363,7 @@ func newForm(accountID string) *Form {
 		Width:          DefaultWidth,
 		Version:        1,
 		DoubleOptIn:    true,
+		Hosted:         true,
 		ConfirmSubject: DefaultConfirmSubject,
 		ConfirmText:    DefaultConfirmText,
 	}
@@ -353,6 +385,9 @@ func (s *Service) Create(ctx context.Context, accountID string, c Changes) (*For
 	if err := apply(f, c); err != nil {
 		return nil, err
 	}
+	if err := s.checkSafety(ctx, f.Blocks); err != nil {
+		return nil, err
+	}
 	key := make([]byte, 32)
 	if _, err := rand.Read(key); err != nil {
 		return nil, err
@@ -368,10 +403,10 @@ func (s *Service) Create(ctx context.Context, accountID string, c Changes) (*For
 		}
 		if err := tx.QueryRow(ctx, `
 			INSERT INTO forms (account_id, name, blocks, width, success_message, redirect_url, double_opt_in,
-				confirm_subject, confirm_text, signing_key)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+				confirm_subject, confirm_text, signing_key, hosted, page_title)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
 			accountID, f.Name, blocks, f.Width, f.SuccessMessage, f.RedirectURL, f.DoubleOptIn,
-			f.ConfirmSubject, f.ConfirmText, key).Scan(&id); err != nil {
+			f.ConfirmSubject, f.ConfirmText, key, f.Hosted, f.PageTitle).Scan(&id); err != nil {
 			return err
 		}
 		if c.TagIDs != nil {
@@ -388,6 +423,16 @@ func (s *Service) Create(ctx context.Context, accountID string, c Changes) (*For
 // Update changes a form. Saving a draft form, even with no changes, makes
 // it live. Every save adds one to the form's version.
 func (s *Service) Update(ctx context.Context, accountID, id string, c Changes) (*Form, error) {
+	// A new layout's links are looked up before the form is locked, since
+	// a lookup may wait on Web Risk. A layout that doesn't parse is
+	// refused by apply, below.
+	if c.Blocks != nil {
+		if blocks, err := parseBlocks(*c.Blocks, false); err == nil {
+			if err := s.checkSafety(ctx, blocks); err != nil {
+				return nil, err
+			}
+		}
+	}
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		f, err := scan(tx.QueryRow(ctx, `SELECT `+columns+` FROM forms WHERE account_id = $1 AND id = $2 FOR UPDATE`, accountID, id))
 		if err != nil {
@@ -412,10 +457,11 @@ func (s *Service) Update(ctx context.Context, accountID, id string, c Changes) (
 		}
 		if _, err := tx.Exec(ctx, `
 			UPDATE forms SET name = $3, blocks = $4, width = $5, version = version + 1, success_message = $6, redirect_url = $7,
-				double_opt_in = $8, confirm_subject = $9, confirm_text = $10, draft = false, updated_at = now()
+				double_opt_in = $8, confirm_subject = $9, confirm_text = $10, hosted = $11, page_title = $12,
+				draft = false, updated_at = now()
 			WHERE account_id = $1 AND id = $2`,
 			accountID, id, f.Name, blocks, f.Width, f.SuccessMessage, f.RedirectURL, f.DoubleOptIn,
-			f.ConfirmSubject, f.ConfirmText); err != nil {
+			f.ConfirmSubject, f.ConfirmText, f.Hosted, f.PageTitle); err != nil {
 			return err
 		}
 		if c.TagIDs != nil {

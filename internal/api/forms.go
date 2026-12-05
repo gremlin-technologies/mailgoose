@@ -3,12 +3,15 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/gremlin-technologies/mailgoose/internal/api/apigen"
 	"github.com/gremlin-technologies/mailgoose/internal/forms"
+	"github.com/gremlin-technologies/mailgoose/internal/linkrisk"
 )
 
 // formsCaller is requireCaller for the form endpoints, which also need the
@@ -29,9 +32,21 @@ func (s *Server) formError(w http.ResponseWriter, r *http.Request, err error) bo
 	var inv *forms.InvalidError
 	var ref *forms.RefError
 	var changed *forms.ChangedError
+	var unsafe *forms.UnsafeLinkError
 	switch {
 	case err == nil:
 		return false
+	case errors.As(err, &unsafe):
+		kinds := make([]string, 0, len(unsafe.Threats))
+		for _, t := range unsafe.Threats {
+			if d := linkrisk.Describe(t); !slices.Contains(kinds, d) {
+				kinds = append(kinds, d)
+			}
+		}
+		WriteError(w, Unprocessable("unsafe_link", fmt.Sprintf("The form can't be saved: the link %s in %s is on Google's list of %s sites.",
+			unsafe.Link, unsafe.Field, strings.Join(kinds, " and "))).
+			WithHint("Take the link out, or link to another page.").
+			WithDetails(map[string]any{"field": unsafe.Field, "url": unsafe.Link}))
 	case errors.As(err, &inv):
 		msg := inv.Message
 		if strings.HasPrefix(inv.Field, "blocks") {
@@ -76,11 +91,24 @@ func validFormID(w http.ResponseWriter, id string) bool {
 	return true
 }
 
-func formJSON(f *forms.Form) apigen.Form {
+// hostedURL is a form's own page under base (the app's public URL), or nil
+// when the form has it switched off (MG-155).
+func hostedURL(f *forms.Form, base string) *string {
+	if !f.Hosted {
+		return nil
+	}
+	u := base + forms.HostedPath(f.ID)
+	return &u
+}
+
+// formJSON is a form as the API gives it; base is the app's public URL,
+// for its hosted page.
+func formJSON(f *forms.Form, base string) apigen.Form {
 	out := apigen.Form{Id: f.ID, Name: f.Name, Width: f.Width, Version: f.Version, Blocks: make([]apigen.FormBlock, len(f.Blocks)),
 		ButtonText: f.ButtonText, SuccessMessage: f.SuccessMessage,
 		RedirectUrl: f.RedirectURL, DoubleOptIn: f.DoubleOptIn, ConfirmSubject: f.ConfirmSubject,
 		ConfirmText: f.ConfirmText, Signups: f.Signups, Confirmations: f.Confirmations, Draft: f.Draft,
+		Hosted: f.Hosted, HostedUrl: hostedURL(f, base), PageTitle: f.PageTitle, HostedSignups: f.HostedSignups,
 		CreatedAt: f.CreatedAt.UTC(), UpdatedAt: f.UpdatedAt.UTC(),
 		Fields: make([]apigen.FormField, len(f.Fields)), Tags: make([]apigen.TagRef, len(f.Tags))}
 	for i, fl := range f.Fields {
@@ -164,7 +192,7 @@ func (s *Server) ListForms(w http.ResponseWriter, r *http.Request, _ apigen.List
 	page := NewPage(fs, pr.Limit, formCursor)
 	out := apigen.FormList{Data: make([]apigen.Form, len(page.Data)), NextCursor: page.NextCursor}
 	for i, f := range page.Data {
-		out.Data[i] = formJSON(f)
+		out.Data[i] = formJSON(f, s.webURL(r))
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -183,12 +211,12 @@ func (s *Server) CreateForm(w http.ResponseWriter, r *http.Request) {
 	f, err := s.Forms.Create(r.Context(), c.AccountID, forms.Changes{
 		Name: &req.Name, Blocks: formBlocks(req.Blocks), Width: req.Width, Fields: formFields(req.Fields), TagIDs: req.TagIds, ButtonText: req.ButtonText,
 		SuccessMessage: req.SuccessMessage, RedirectURL: req.RedirectUrl, DoubleOptIn: req.DoubleOptIn,
-		ConfirmSubject: req.ConfirmSubject, ConfirmText: req.ConfirmText,
+		ConfirmSubject: req.ConfirmSubject, ConfirmText: req.ConfirmText, Hosted: req.Hosted, PageTitle: req.PageTitle,
 	})
 	if s.formError(w, r, err) {
 		return
 	}
-	writeJSON(w, http.StatusCreated, formJSON(f))
+	writeJSON(w, http.StatusCreated, formJSON(f, s.webURL(r)))
 }
 
 // GetForm is GET /v1/forms/{form_id}.
@@ -201,7 +229,7 @@ func (s *Server) GetForm(w http.ResponseWriter, r *http.Request, id string) {
 	if s.formError(w, r, err) {
 		return
 	}
-	out := formJSON(f)
+	out := formJSON(f, s.webURL(r))
 	problems := []apigen.FormProblem{}
 	if s.Signups != nil {
 		ps, err := s.Signups.Problems(r.Context(), f)
@@ -232,12 +260,12 @@ func (s *Server) UpdateForm(w http.ResponseWriter, r *http.Request, id string) {
 	f, err := s.Forms.Update(r.Context(), c.AccountID, id, forms.Changes{
 		Name: req.Name, Blocks: formBlocks(req.Blocks), Width: req.Width, Version: req.Version, Fields: formFields(req.Fields), TagIDs: req.TagIds, ButtonText: req.ButtonText,
 		SuccessMessage: req.SuccessMessage, RedirectURL: req.RedirectUrl, DoubleOptIn: req.DoubleOptIn,
-		ConfirmSubject: req.ConfirmSubject, ConfirmText: req.ConfirmText,
+		ConfirmSubject: req.ConfirmSubject, ConfirmText: req.ConfirmText, Hosted: req.Hosted, PageTitle: req.PageTitle,
 	})
 	if s.formError(w, r, err) {
 		return
 	}
-	writeJSON(w, http.StatusOK, formJSON(f))
+	writeJSON(w, http.StatusOK, formJSON(f, s.webURL(r)))
 }
 
 // DeleteForm is DELETE /v1/forms/{form_id}.
@@ -267,5 +295,5 @@ func (s *Server) GetFormEmbed(w http.ResponseWriter, r *http.Request, id string)
 		now = s.Now
 	}
 	e := forms.MakeEmbed(f, s.webURL(r), now())
-	writeJSON(w, http.StatusOK, apigen.FormEmbed{ActionUrl: e.ActionURL, Html: e.HTML, Script: e.Script})
+	writeJSON(w, http.StatusOK, apigen.FormEmbed{ActionUrl: e.ActionURL, Html: e.HTML, Script: e.Script, HostedUrl: hostedURL(f, s.webURL(r))})
 }

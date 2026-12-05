@@ -56,7 +56,7 @@ func (s *Service) ExportCSV(ctx context.Context, accountID string, f Filter, w i
 		FROM contacts
 		LEFT JOIN LATERAL (SELECT k.form_id AS signup_form, k.created_at AS signup_at, k.ip AS signup_ip,
 				k.confirmed_at AS signup_confirmed
-			FROM consents k WHERE k.contact_id = contacts.id AND k.source = 'form' ORDER BY k.created_at DESC, k.id DESC LIMIT 1) sc ON true
+			FROM consents k WHERE k.contact_id = contacts.id AND k.source IN ('form', 'hosted') ORDER BY k.created_at DESC, k.id DESC LIMIT 1) sc ON true
 		WHERE account_id = $1`, []any{accountID})
 	q += ` ORDER BY created_at, id`
 	rows, err := s.DB.Query(ctx, q, args...)
@@ -148,7 +148,8 @@ type Consent struct {
 	// FormID is nil once the form is deleted, and for an import; Wording
 	// still says what it showed.
 	FormID *string
-	// Source is "form" or "import".
+	// Source is "form", "hosted" (through a form's hosted page, MG-155) or
+	// "import".
 	Source string
 	// IP is where a form signup was posted from; nil for an import.
 	IP *string

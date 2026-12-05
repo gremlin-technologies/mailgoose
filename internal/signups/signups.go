@@ -44,6 +44,12 @@ const (
 	ConfirmPrefix = "/confirm/"
 	// tokenPrefix starts every confirm token, so its format can change.
 	tokenPrefix = "c1"
+	// SourceForm is a form signup's consent record's source when it came
+	// through the embed code (or the API).
+	SourceForm = "form"
+	// SourceHosted is a form signup's consent record's source when it came
+	// through the form's hosted page (MG-155).
+	SourceHosted = "hosted"
 )
 
 var (
@@ -165,6 +171,9 @@ type Result struct {
 	Dropped bool
 	// ConfirmSent is true when a confirmation email went out.
 	ConfirmSent bool
+	// Hosted is true for a post from the form's hosted page (MG-155): its
+	// stamp says so.
+	Hosted bool
 }
 
 // Submit takes a post to a form. baseURL is the app's public URL, for the
@@ -189,8 +198,14 @@ func (s *Service) Submit(ctx context.Context, formID string, sub Submission, bas
 		res.Dropped = true
 		return res, nil
 	}
-	if _, err := forms.CheckStamp(f.SigningKey, f.ID, strings.TrimSpace(sub.Stamp)); err != nil {
+	stamped, err := forms.ReadStamp(f.SigningKey, f.ID, strings.TrimSpace(sub.Stamp))
+	if err != nil {
 		return nil, ErrBadStamp
+	}
+	res.Hosted = stamped.Hosted
+	source := SourceForm
+	if stamped.Hosted {
+		source = SourceHosted
 	}
 	in, err := fieldsOf(f, sub)
 	if err != nil {
@@ -264,12 +279,13 @@ func (s *Service) Submit(ctx context.Context, formID string, sub Submission, bas
 			sentAt = &now
 		}
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO consents (account_id, contact_id, form_id, ip, wording, created_at, confirm_token_hash, confirm_expires_at, confirm_sent_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-			f.AccountID, su.ContactID, f.ID, sub.IP, wording, now, tokenHash, expires, sentAt); err != nil {
+			INSERT INTO consents (account_id, contact_id, form_id, source, ip, wording, created_at, confirm_token_hash, confirm_expires_at, confirm_sent_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+			f.AccountID, su.ContactID, f.ID, source, sub.IP, wording, now, tokenHash, expires, sentAt); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `UPDATE forms SET signup_count = signup_count + 1 WHERE id = $1`, f.ID)
+		_, err = tx.Exec(ctx, `UPDATE forms SET signup_count = signup_count + 1,
+			hosted_signup_count = hosted_signup_count + CASE WHEN $2 THEN 1 ELSE 0 END WHERE id = $1`, f.ID, stamped.Hosted)
 		return err
 	})
 	var capped *CapError

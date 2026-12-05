@@ -157,6 +157,35 @@ func okLink(href string) bool {
 // text block may hold, so Lint can report them; they render as plain text.
 var mdLink = regexp.MustCompile(`\[[^\]]+\]\(([^)]*)\)`)
 
+// LinkProblems says what's wrong with each [text](target) link in a text
+// block's or a form's Markdown that a text block may not hold, in Lint's
+// words; none when every link is fine. Forms check their text and consent
+// with it when saved (MG-155), as Lint checks an email's text blocks.
+func LinkProblems(s string) []string {
+	var out []string
+	for _, l := range badLinks(s) {
+		out = append(out, badLinkMessage(l))
+	}
+	return out
+}
+
+// WebLinks lists the http and https targets of the [text](target) links in
+// s that a text block may hold, in order, for the phishing and malware
+// lookups (MG-64).
+func WebLinks(s string) []string {
+	var out []string
+	for _, m := range mdLink.FindAllStringSubmatch(s, -1) {
+		href := strings.TrimSpace(m[1])
+		if !okLink(href) || strings.Contains(href, "{{") {
+			continue
+		}
+		if u, err := url.Parse(href); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
+			out = append(out, href)
+		}
+	}
+	return out
+}
+
 func badLinks(s string) []string {
 	var out []string
 	for _, m := range mdLink.FindAllStringSubmatch(s, -1) {

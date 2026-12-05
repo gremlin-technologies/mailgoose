@@ -39,6 +39,20 @@ type Embed struct {
 // a form of email, names and a button alone, with the default width and
 // button, renders exactly as forms did before blocks.
 func MakeEmbed(f *Form, baseURL string, now time.Time) Embed {
+	return makeEmbed(f, baseURL, Stamp(f.SigningKey, f.ID, now))
+}
+
+// MakeHostedEmbed is the form as its hosted page draws it (MG-155): the
+// embed code, stamped as the page loads with a stamp that marks its
+// signups as the page's.
+func MakeHostedEmbed(f *Form, baseURL string, now time.Time) Embed {
+	return makeEmbed(f, baseURL, HostedStamp(f.SigningKey, f.ID, now))
+}
+
+// HostedPath is the form's own page (MG-155): the address it posts to.
+func HostedPath(formID string) string { return ActionPath(formID) }
+
+func makeEmbed(f *Form, baseURL, stamp string) Embed {
 	action := baseURL + ActionPath(f.ID)
 	var b strings.Builder
 	w := func(parts ...string) {
@@ -62,7 +76,7 @@ func MakeEmbed(f *Form, baseURL string, now time.Time) Embed {
 	// readers, so only a bot fills it in.
 	w(`  <div class="mg-hp" aria-hidden="true"><label>Leave this empty<input type="text" name="`, HoneypotField,
 		`" tabindex="-1" autocomplete="off"></label></div>`, "\n")
-	w(`  <input type="hidden" name="`, StampField, `" value="`, Stamp(f.SigningKey, f.ID, now), `">`, "\n")
+	w(`  <input type="hidden" name="`, StampField, `" value="`, stamp, `">`, "\n")
 	w(`  <button type="submit" class="mg-button">`, esc(f.ButtonText), "</button>\n")
 	w(`  <p class="mg-note" role="status" hidden></p>`, "\n")
 	w("</form>\n")

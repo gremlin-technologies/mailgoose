@@ -1,6 +1,7 @@
 // One signup form's page: its signup and confirmation counts (FRM-6), what
 // stops it taking signups, a preview of the saved form and its embed code to
-// copy (FRM-2), and deleting it. Its layout and settings are edited in the
+// copy (FRM-2), its own page's link to share with its on/off switch and how
+// many signed up there (MG-155), and deleting it. Its layout and settings are edited in the
 // form builder (MG-152, Builder.tsx), which "Edit form" opens; an image
 // without alt text is a warning here, as in emails (MG-153).
 import { useCallback, useState } from "react";
@@ -57,6 +58,12 @@ export function FormPage() {
           <dt>Confirmed</dt>
           <dd>{f.confirmations.toLocaleString()}</dd>
         </div>
+        {(f.hosted || f.hosted_signups > 0) && (
+          <div className="tile">
+            <dt>Through its page</dt>
+            <dd>{f.hosted_signups.toLocaleString()}</dd>
+          </div>
+        )}
       </dl>
       {f.problems && f.problems.length > 0 && (
         <div className="notice notice-warn" role="status">
@@ -78,14 +85,15 @@ export function FormPage() {
           </p>
         </div>
       )}
-      <EmbedPanel formId={f.id} />
+      <EmbedPanel form={f} />
       <DeleteForm form={f} />
     </section>
   );
 }
 
-/** The saved form as it looks on a site, and its code to copy. */
-function EmbedPanel({ formId }: { formId: string }) {
+/** The saved form as it looks on a site, its code to copy, and its own page's link. */
+function EmbedPanel({ form }: { form: Form }) {
+  const formId = form.id;
   const api = useApi();
   const load = useCallback(() => attempt(() => api.GET("/v1/forms/{form_id}/embed", { params: { path: { form_id: formId } } })), [api, formId]);
   const { state, reload } = useLoad<Embed>(load);
@@ -114,7 +122,59 @@ function EmbedPanel({ formId }: { formId: string }) {
           <CopyButton value={e.script} label="script" />
         </div>
       </section>
+      <SharePanel form={form} />
     </div>
+  );
+}
+
+/**
+ * The form's own page (MG-155): its link to copy or open, and the switch
+ * that turns it on or off. The switch saves at once.
+ */
+function SharePanel({ form }: { form: Form }) {
+  const api = useApi();
+  const [f, setForm] = useState(form);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<Failure>();
+
+  async function turn(on: boolean) {
+    setBusy(true);
+    setFailure(undefined);
+    const res = await attempt(() => api.PATCH("/v1/forms/{form_id}", { params: { path: { form_id: f.id } }, body: { hosted: on } }));
+    setBusy(false);
+    if (!res.ok) return setFailure(res.failure);
+    if (res.data) setForm(res.data);
+  }
+
+  return (
+    <section className="panel stack" aria-label="Share a link">
+      <h2>Share a link</h2>
+      <p className="muted small">
+        The form on a page of its own, for a social profile, a QR code or an email: no site needed. It always shows the saved form.
+      </p>
+      <label className="check">
+        <input type="checkbox" role="switch" checked={f.hosted} disabled={busy} onChange={(e) => void turn(e.target.checked)} />
+        <span>
+          Page on
+          <small className="muted"> Turned off, the link shows nothing. The form on your site keeps working either way.</small>
+        </span>
+      </label>
+      {f.hosted_url ? (
+        <div className="link-copy">
+          <input readOnly value={f.hosted_url} aria-label="Page link" className="code" onFocus={(e) => e.target.select()} />
+          <div className="row">
+            <CopyButton value={f.hosted_url} label="page link" />
+            <a className="button small" href={f.hosted_url} target="_blank" rel="noreferrer" aria-label="Open the page">
+              Open
+            </a>
+          </div>
+        </div>
+      ) : (
+        <p className="muted small">The page is off.</p>
+      )}
+      <p className="muted small">The page title is in the form's settings: press Edit form.</p>
+      <FailureNotice failure={failure} />
+    </section>
   );
 }
 

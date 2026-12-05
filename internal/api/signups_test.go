@@ -346,10 +346,11 @@ func TestFormSignupRefusals(t *testing.T) {
 			t.Fatalf("%s: %d %s", path, rec.Code, rec.Body)
 		}
 	}
+	// GET is the form's hosted page (MG-155); other methods aren't taken.
 	rec = httptest.NewRecorder()
-	f.h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, forms.ActionPath(f.form), nil))
-	if rec.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("GET: %d", rec.Code)
+	f.h.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, forms.ActionPath(f.form), nil))
+	if rec.Code != http.StatusMethodNotAllowed || rec.Header().Get("Allow") != "GET, HEAD, POST, OPTIONS" {
+		t.Fatalf("DELETE: %d %v", rec.Code, rec.Header())
 	}
 
 	// A double opt-in form with nothing to send from refuses signups and

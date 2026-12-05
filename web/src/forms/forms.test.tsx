@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -35,6 +35,10 @@ function form(over: Partial<Form> = {}): Form {
     signups: 42,
     confirmations: 30,
     draft: false,
+    hosted: true,
+    hosted_url: `https://app.mailgoose.app/f/${formId}`,
+    page_title: "",
+    hosted_signups: 5,
     problems: [],
     created_at: "2026-11-18T10:00:00Z",
     updated_at: "2026-11-18T10:00:00Z",
@@ -62,6 +66,12 @@ function server(start: Form) {
       };
     },
     [`DELETE ${base}`]: () => ({ status: 204 }),
+    // The share panel's switch (MG-155): the link is null while the page is off.
+    [`PATCH ${base}`]: (body) => {
+      const hosted = (body as { hosted: boolean }).hosted;
+      state.form = { ...state.form, hosted, hosted_url: hosted ? `https://app.mailgoose.app/f/${formId}` : null };
+      return { status: 200, body: state.form };
+    },
   });
   return { ...api, state };
 }
@@ -78,6 +88,7 @@ describe("form settings", () => {
       confirmSubject: "Confirm",
       confirmText: "Please confirm.",
       width: 480,
+      pageTitle: " Bakery news ",
     });
     expect(body).toEqual({
       name: "Signup",
@@ -88,6 +99,7 @@ describe("form settings", () => {
       confirm_subject: "Confirm",
       confirm_text: "Please confirm.",
       width: 480,
+      page_title: "Bakery news",
     });
   });
 
@@ -102,6 +114,7 @@ describe("form settings", () => {
       confirmSubject: "Confirm",
       confirmText: "Please confirm.",
       width: 420,
+      pageTitle: "",
     };
     expect(bodyOf(values, "Thanks!").success_message).toBe("Thanks!");
     expect(bodyOf({ ...values, successMessage: "Welcome!" }, "Thanks!").success_message).toBe("Welcome!");
@@ -131,7 +144,7 @@ describe("form page", () => {
     const user = userEvent.setup();
     renderApp(`/forms/${formId}`, api.fetch);
     const counts = await screen.findByLabelText("Counts");
-    expect(counts.textContent).toBe("Signups42Confirmed30");
+    expect(counts.textContent).toBe("Signups42Confirmed30Through its page5");
     const preview = await screen.findByTitle("Form preview");
     expect(preview.getAttribute("sandbox")).toBe("");
     expect(preview.getAttribute("srcdoc")).toContain('<form class="mg-form"');
@@ -143,6 +156,33 @@ describe("form page", () => {
     expect(screen.queryByRole("form", { name: "Form options" })).toBeNull();
     await user.click(screen.getByRole("link", { name: "Edit form" }));
     await waitFor(() => expect(screen.getByTestId("location").textContent).toBe(`/forms/${formId}/edit`));
+  });
+
+  it("shares the form's own page: its link to copy and open, and a switch that turns it off and on", async () => {
+    const api = server(form());
+    const user = userEvent.setup();
+    renderApp(`/forms/${formId}`, api.fetch);
+    const share = await screen.findByRole("region", { name: "Share a link" });
+    const link = within(share).getByLabelText("Page link") as HTMLInputElement;
+    expect(link.value).toBe(`https://app.mailgoose.app/f/${formId}`);
+    expect(within(share).getByRole("button", { name: "Copy page link" })).toBeTruthy();
+    const open = within(share).getByRole("link", { name: "Open the page" });
+    expect(open.getAttribute("href")).toBe(`https://app.mailgoose.app/f/${formId}`);
+    expect(open.getAttribute("target")).toBe("_blank");
+
+    const toggle = within(share).getByRole("switch", { name: /Page on/ });
+    expect((toggle as HTMLInputElement).checked).toBe(true);
+    await user.click(toggle);
+    await waitFor(() => expect(within(share).getByText("The page is off.")).toBeTruthy());
+    const patch = api.calls.find((c) => c.method === "PATCH");
+    expect(patch?.body).toEqual({ hosted: false });
+    expect(within(share).queryByLabelText("Page link")).toBeNull();
+    expect((within(share).getByRole("switch", { name: /Page on/ }) as HTMLInputElement).checked).toBe(false);
+
+    await user.click(within(share).getByRole("switch", { name: /Page on/ }));
+    expect(((await within(share).findByLabelText("Page link")) as HTMLInputElement).value).toBe(`https://app.mailgoose.app/f/${formId}`);
+    // The page's words name no CLI commands (MG-121).
+    expect(share.textContent).not.toMatch(/mailgoose (form|--)/);
   });
 
   it("says what stops signups, in the web app's words", async () => {

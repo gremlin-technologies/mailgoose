@@ -3501,7 +3501,7 @@ paths:
         gives the whole layout instead; `fields` and `button_text` work as
         in updateForm. Everyone who signs up gets the form's tags.
         `mailgoose form embed` (getFormEmbed) gives the code to put it on a
-        site.
+        site, and `hosted_url` is the form's own page, a link to share.
       tags: [forms]
       security:
         - apiKey: []
@@ -3583,7 +3583,9 @@ paths:
         form has now changes nothing, so a form as getForm gives it can be
         sent back with only its blocks changed. An empty `redirect_url`
         removes it, so the form shows its success message instead. Embed code already on a site keeps
-        working, but shows the fields it was made with until it's replaced.
+        working, but shows the fields it was made with until it's replaced;
+        the hosted page shows the saved form at once. `hosted` switches the
+        page on or off, and `page_title` sets its title.
       tags: [forms]
       security:
         - apiKey: []
@@ -3672,6 +3674,7 @@ paths:
         posting `consent=yes`. A hidden value has no input: the server
         applies it to every signup. A post may also be JSON with the same
         names, `tags` a list and `consent` `"yes"` or `true`.
+        `hosted_url` is the form's own page, which draws the same form.
       tags: [forms]
       security:
         - apiKey: []
@@ -7062,7 +7065,11 @@ components:
                 description: Null once the form is deleted; `wording` still says what it showed.
               source:
                 type: string
-                enum: [form, import]
+                enum: [form, hosted, import]
+                description: >-
+                  `form` for a signup through a form's embed code or its
+                  endpoint, `hosted` for one through the form's hosted page,
+                  `import` for an import.
               ip:
                 type: [string, "null"]
                 description: The address a form signup was posted from; null for an import.
@@ -11460,7 +11467,8 @@ components:
     Form:
       type: object
       required: [id, name, blocks, width, version, fields, tags, button_text, success_message, redirect_url, double_opt_in,
-        confirm_subject, confirm_text, signups, confirmations, draft, created_at, updated_at]
+        confirm_subject, confirm_text, signups, confirmations, draft, hosted, hosted_url, page_title, hosted_signups,
+        created_at, updated_at]
       properties:
         id:
           type: string
@@ -11522,6 +11530,32 @@ components:
         confirmations:
           type: integer
           description: How many confirm links from the form's confirmation emails have been used.
+        hosted:
+          type: boolean
+          description: >-
+            Whether the form's own page is on: a link to share where
+            there's no site to put the form on, at `hosted_url`. On for
+            every form unless switched off; when off, the page answers 404
+            and the embed code still works.
+        hosted_url:
+          type: [string, "null"]
+          format: uri
+          description: >-
+            The form's own page, which draws the form and takes signups
+            (with or without JavaScript); null when `hosted` is off. A
+            draft form's page says it isn't taking signups yet, and the
+            page of an account that can't take signups says so. The page
+            isn't indexed by search engines.
+          examples: ["https://app.mailgoose.app/f/3f1c9a2e-6b7d-4c1e-9f0a-1b2c3d4e5f60"]
+        page_title:
+          type: string
+          maxLength: 100
+          description: The hosted page's title; empty means the account's name, which is what the page then shows.
+        hosted_signups:
+          type: integer
+          description: >-
+            How many of `signups` came through the hosted page. Their
+            consent records have `source` `hosted`.
         draft:
           type: boolean
           description: >-
@@ -11667,6 +11701,13 @@ components:
         confirm_text:
           type: string
           maxLength: 2000
+        hosted:
+          type: boolean
+          description: Switches the form's own page on or off (on when left out); see Form's `hosted`.
+        page_title:
+          type: string
+          maxLength: 100
+          description: The hosted page's title, one line; empty for the account's name.
     UpdateFormRequest:
       type: object
       additionalProperties: false
@@ -11718,13 +11759,24 @@ components:
         confirm_text:
           type: string
           maxLength: 2000
+        hosted:
+          type: boolean
+          description: Switches the form's own page on or off; see Form's `hosted`.
+        page_title:
+          type: string
+          maxLength: 100
+          description: The hosted page's title, one line; empty for the account's name.
     FormEmbed:
       type: object
-      required: [action_url, html, script]
+      required: [action_url, html, script, hosted_url]
       properties:
         action_url:
           type: string
           description: Where the form posts.
+        hosted_url:
+          type: [string, "null"]
+          format: uri
+          description: The form's own page, a link to share instead of the code; null when the form's `hosted` is off.
         html:
           type: string
           description: The form, with its styles. Works without JavaScript.
@@ -13967,10 +14019,15 @@ components:
       description: |
         `invalid_form`: a part of the form breaks a rule; `details.field`
         names it (such as `redirect_url`, `fields[1].name` or
-        `blocks[3].options`). `unknown_tag`: a tag id, in `tag_ids` or a
+        `blocks[3].options`); a text or consent link that isn't a full
+        web address, or that a merge tag decides, is one too
+        (`blocks[2].text`). `unknown_tag`: a tag id, in `tag_ids` or a
         tag choice, isn't one of the account's tags. `unknown_field`: a
         `field` or `hidden` block's key isn't one of the account's contact
         fields. Both give the place in `details.field` when it's a block's.
+        `unsafe_link`: a text or consent link is on Google's phishing and
+        malware lists, as the email check finds them; `details.field` and
+        `details.url` name it.
       headers:
         X-Request-Id:
           $ref: "#/components/headers/X-Request-Id"

@@ -39,6 +39,12 @@ type form struct {
 	// Draft is true for a form a Mailchimp import made that hasn't been
 	// saved: it takes no signups.
 	Draft bool `json:"draft"`
+	// Hosted is whether the form's own page is on, at HostedURL (MG-155);
+	// PageTitle its title, empty for the account's name.
+	Hosted        bool    `json:"hosted"`
+	HostedURL     *string `json:"hosted_url"`
+	PageTitle     string  `json:"page_title"`
+	HostedSignups int     `json:"hosted_signups"`
 	// Problems is only on getting one form; nil otherwise.
 	Problems  []formProblem `json:"problems,omitempty"`
 	CreatedAt time.Time     `json:"created_at"`
@@ -65,9 +71,10 @@ type formPage struct {
 }
 
 type formEmbed struct {
-	ActionURL string `json:"action_url"`
-	HTML      string `json:"html"`
-	Script    string `json:"script"`
+	ActionURL string  `json:"action_url"`
+	HTML      string  `json:"html"`
+	Script    string  `json:"script"`
+	HostedURL *string `json:"hosted_url"`
 }
 
 func formIDArg(arg string) (string, error) {
@@ -81,10 +88,10 @@ func formPath(id string) string { return "/v1/forms/" + url.PathEscape(id) }
 
 // formFlags are the parts of a form create and update both take.
 type formFlags struct {
-	file, name, firstName, lastName, button, success, redirect, confirmSubject, confirmText string
-	tags                                                                                    []string
-	noTags, doubleOptIn                                                                     bool
-	width                                                                                   int
+	file, name, firstName, lastName, button, success, redirect, confirmSubject, confirmText, hosted, pageTitle string
+	tags                                                                                                       []string
+	noTags, doubleOptIn                                                                                        bool
+	width                                                                                                      int
 }
 
 func (f *formFlags) register(cmd *cobra.Command, update bool) {
@@ -105,6 +112,8 @@ func (f *formFlags) register(cmd *cobra.Command, update bool) {
 	fl.BoolVar(&f.doubleOptIn, "double-opt-in", true, "email people a link to confirm before they're subscribed")
 	fl.StringVar(&f.confirmSubject, "confirm-subject", "", "the confirmation email's subject")
 	fl.StringVar(&f.confirmText, "confirm-text", "", "the confirmation email's text, above its link")
+	fl.StringVar(&f.hosted, "hosted", "", "the form's own page, a link to share: on or off (default on)")
+	fl.StringVar(&f.pageTitle, "page-title", "", `the page's title, up to 100 characters ("" for the account's name)`)
 	if update {
 		fl.BoolVar(&f.noTags, "no-tags", false, "take every tag off the form")
 	}
@@ -141,7 +150,7 @@ func (a *App) formBody(ctx context.Context, cmd *cobra.Command, f *formFlags, fi
 				body["tag_ids"] = ids
 			}
 		}
-		for _, k := range []string{"id", "tags", "signups", "confirmations", "draft", "problems", "created_at", "updated_at"} {
+		for _, k := range []string{"id", "tags", "signups", "confirmations", "draft", "problems", "hosted_url", "hosted_signups", "created_at", "updated_at"} {
 			delete(body, k)
 		}
 		if raw, ok := body["fields"]; ok && fields != nil {
@@ -155,7 +164,7 @@ func (a *App) formBody(ctx context.Context, cmd *cobra.Command, f *formFlags, fi
 	}
 	flags := cmd.Flags()
 	for flag, key := range map[string]string{"name": "name", "button": "button_text", "success-message": "success_message",
-		"redirect-url": "redirect_url", "confirm-subject": "confirm_subject", "confirm-text": "confirm_text"} {
+		"redirect-url": "redirect_url", "confirm-subject": "confirm_subject", "confirm-text": "confirm_text", "page-title": "page_title"} {
 		if flags.Changed(flag) {
 			v, _ := flags.GetString(flag)
 			body[key] = v
@@ -163,6 +172,16 @@ func (a *App) formBody(ctx context.Context, cmd *cobra.Command, f *formFlags, fi
 	}
 	if flags.Changed("double-opt-in") {
 		body["double_opt_in"] = f.doubleOptIn
+	}
+	if flags.Changed("hosted") {
+		switch strings.ToLower(strings.TrimSpace(f.hosted)) {
+		case "on":
+			body["hosted"] = true
+		case "off":
+			body["hosted"] = false
+		default:
+			return nil, usageError(fmt.Sprintf("--hosted takes on or off, not %q.", f.hosted), "")
+		}
 	}
 	if flags.Changed("width") {
 		body["width"] = f.width
@@ -242,6 +261,9 @@ func (a *App) printForm(f form, verb string) {
 	if verb != "" {
 		fmt.Fprintf(a.Stdout, "%s form %q (%s).\n", verb, f.Name, f.ID)
 		fmt.Fprintf(a.Stdout, "Get its embed code with `mailgoose form embed %s`.\n", f.ID)
+		if f.HostedURL != nil {
+			fmt.Fprintf(a.Stdout, "Its own page, to share as a link: %s\n", *f.HostedURL)
+		}
 		return
 	}
 	tags := make([]string, len(f.Tags))
@@ -263,6 +285,18 @@ func (a *App) printForm(f form, verb string) {
 		fmt.Fprintf(tw, "Status:\tdraft from your Mailchimp import: it takes no signups until you save it (mailgoose form update %s --live)\n", f.ID)
 	}
 	fmt.Fprintf(tw, "Width:\t%d pixels\n", f.Width)
+	if f.HostedURL != nil {
+		fmt.Fprintf(tw, "Page:\t%s\n", *f.HostedURL)
+		title := f.PageTitle
+		if title == "" {
+			title = "the account's name"
+		} else {
+			title = strconv.Quote(title)
+		}
+		fmt.Fprintf(tw, "Page title:\t%s\n", title)
+	} else {
+		fmt.Fprintf(tw, "Page:\toff (mailgoose form update %s --hosted on)\n", f.ID)
+	}
 	fmt.Fprintf(tw, "Tags:\t%s\n", orDash(strings.Join(tags, ", ")))
 	fmt.Fprintf(tw, "After signup:\t%s\n", after)
 	fmt.Fprintf(tw, "Double opt-in:\t%s\n", doi)
@@ -270,6 +304,9 @@ func (a *App) printForm(f form, verb string) {
 		fmt.Fprintf(tw, "Confirm subject:\t%q\n", f.ConfirmSubject)
 	}
 	fmt.Fprintf(tw, "Signups:\t%d\n", f.Signups)
+	if f.HostedSignups > 0 {
+		fmt.Fprintf(tw, "From its page:\t%d\n", f.HostedSignups)
+	}
 	if f.DoubleOptIn || f.Confirmations > 0 {
 		fmt.Fprintf(tw, "Confirmed:\t%d\n", f.Confirmations)
 	}
@@ -390,7 +427,9 @@ confirm before they're subscribed.
 
 "mailgoose form embed <id>" prints the code to paste into a page: a plain
 HTML form that works without JavaScript, and an optional script that shows
-the result in the page.`,
+the result in the page. Every form also has its own page, a link to share
+where there's no site to put it on: "mailgoose form get <id>" prints it,
+and --hosted off on "mailgoose form update" switches it off.`,
 	}
 
 	var limit int
@@ -528,6 +567,7 @@ Any update saves the form, which makes a draft from a Mailchimp import live.
 --live saves it as it is.`,
 		Example: `  mailgoose form update 3f1c... --button "Join" --last-name off
   mailgoose form update 3f1c... --width 560
+  mailgoose form update 3f1c... --page-title "Pat's Bakery news" --hosted on
   mailgoose form update 3f1c... --file footer.json
   mailgoose form update 3f1c... --live`,
 		Args: cobra.ExactArgs(1),
@@ -598,7 +638,8 @@ taking signups.`,
 		Long: `Prints the code to paste into a page where the form should appear. The form
 is plain HTML and works without JavaScript; the script after it is optional
 and shows the result in the page instead of leaving it. --no-script leaves
-the script out.`,
+the script out. The first lines name the form's own page, a link to share
+instead of the code, when it's on.`,
 		Example: `  mailgoose form embed 3f1c... > signup.html`,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -618,6 +659,9 @@ the script out.`,
 				return nil
 			}
 			fmt.Fprintln(a.Stdout, "<!-- mailgoose signup form -->")
+			if e.HostedURL != nil {
+				fmt.Fprintf(a.Stdout, "<!-- Its own page, to share as a link instead: %s -->\n", *e.HostedURL)
+			}
 			fmt.Fprint(a.Stdout, e.HTML)
 			if e.Script != "" {
 				fmt.Fprintln(a.Stdout, "<!-- Optional: shows the result in the page instead of leaving it -->")

@@ -2361,6 +2361,19 @@ h3.canvas-heading {
   resize: vertical;
 }
 
+/* A form's own page's link (MG-155): the link, then Copy and Open. */
+.link-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.link-copy .code {
+  width: 100%;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8125rem;
+}
+
 @media (max-width: 60rem) {
   .form-editor {
     grid-template-columns: 1fr;
