@@ -129,7 +129,7 @@ test("sign up, set up, design, test and launch a campaign", async ({ page }, tes
     const ifName = `Step 3, If opened ${mail}`;
 
     await add("Add a step after the trigger", "Send email");
-    await settings("Send email").getByLabel("Email", { exact: true }).selectOption({ label: mail });
+    await settings("Send email").getByRole("combobox", { name: "Email", exact: true }).selectOption({ label: mail });
     await expect(chart.getByRole("button", { name: `Step 1, Send email ${mail}`, exact: true })).toBeVisible();
     await expect(settings("Send email").getByText(`Spring is here ${run}`, { exact: true })).toBeVisible();
 
@@ -138,13 +138,13 @@ test("sign up, set up, design, test and launch a campaign", async ({ page }, tes
     await expect(chart.getByRole("button", { name: "Step 2, Wait 2 days", exact: true })).toBeVisible();
 
     await add("Add a step after Step 2, Wait 2 days", "If/else");
-    await settings("If/else").getByLabel("Contacts go down the Yes path when they").selectOption({ label: "opened the email of" });
+    await settings("If/else").getByRole("combobox", { name: "Contacts go down the Yes path when they" }).selectOption({ label: "opened the email of" });
     await expect(chart.getByRole("button", { name: ifName, exact: true })).toBeVisible();
 
     await add(`Add the first step on the Yes path of ${ifName}`, "Wait");
     await expect(chart.getByRole("button", { name: "Yes path, step 1, Wait 1 day", exact: true })).toBeVisible();
     await add(`Add the first step on the No path of ${ifName}`, "Send email");
-    await settings("Send email").getByLabel("Email", { exact: true }).selectOption({ label: mail });
+    await settings("Send email").getByRole("combobox", { name: "Email", exact: true }).selectOption({ label: mail });
     await expect(chart.getByRole("button", { name: `No path, step 1, Send email ${mail}`, exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: /things? to fix$/ })).toHaveCount(0);
     await page.keyboard.press("Escape");
