@@ -4,9 +4,9 @@ mailgoose designs emails, sends them to a list of contacts, and collects
 subscribers with signup forms. Everything the web app does, the `mailgoose`
 CLI does too, so you can work for the person you help from their terminal.
 
-This guide covers one campaign from start to finish, an automation that
-welcomes new customers, and moving a person's lists and emails over from
-Mailchimp. Every command has more in its `--help`, with examples.
+This guide covers one campaign from start to finish, a signup form with a
+dropdown, tag choices and a consent box, an automation that welcomes new
+customers, and moving a person's lists and emails over from Mailchimp. Every command has more in its `--help`, with examples.
 `mailgoose commands --json` lists them all.
 
 ## Ground rules
@@ -310,6 +310,109 @@ field limit, and an import over it is refused (`field_limit`) with nothing
 made, so ask the person before adding fields. An existing contact's field
 values are overwritten by the file's non-blank cells; say so before
 importing a file of people who are already contacts.
+
+### A worked example: a signup form
+
+The person wants a signup form for their site's footer that asks for a team
+size from a list, lets people pick what they want to hear about, and asks
+them to agree to the privacy policy.
+
+**1. The fields and tags it uses.** A dropdown fills one of the account's
+contact fields, and tag choices offer the account's own tags, so make any
+that are missing first (`mailgoose fields list --json` and
+`mailgoose tags list --json` show what's there). Note each tag's `id`:
+
+```sh
+mailgoose fields create "Team size" --json        # key: team_size
+mailgoose fields create Origin --json             # key: origin
+mailgoose tags create product-news --json         # id: <news-tag-id>
+mailgoose tags create events --json               # id: <events-tag-id>
+```
+
+**2. The layout.** A form is a list of blocks, top to bottom, ending with
+its button. Write it to `form.json`, with the two tag ids in place:
+
+```json
+{
+  "name": "Footer signup",
+  "blocks": [
+    {"type": "heading", "text": "Get our newsletter"},
+    {"type": "email", "label": "Email", "placeholder": "you@example.com"},
+    {"type": "first_name", "label": "First name"},
+    {"type": "field", "key": "team_size", "input": "dropdown", "label": "Team size", "required": true,
+     "options": ["Just me", "2 to 10", "11 or more"]},
+    {"type": "tag_choices", "question": "I'm interested in", "choices": [
+      {"tag_id": "<news-tag-id>", "label": "Product news"},
+      {"tag_id": "<events-tag-id>", "label": "Events"}
+    ]},
+    {"type": "consent", "text": "I agree to the [privacy policy](https://example.com/privacy) and to getting emails."},
+    {"type": "hidden", "key": "origin", "value": "footer"},
+    {"type": "button", "text": "Sign me up"}
+  ]
+}
+```
+
+- `field` shows a contact field, by its `key`: `"input": "text"` (the
+  default) or `"dropdown"` with 1 to 50 `options`. A dropdown stores the
+  picked option's words in the field.
+- `tag_choices` offers 1 to 20 of the account's tags as tick boxes, by
+  `tag_id`, each with a `label` (the tag's name if left out). A ticked box
+  adds its tag; nothing removes one. `"required": true` asks for at least
+  one.
+- `consent` is a box people must tick, with up to 500 characters of text
+  (bold, italic and links). Use the person's own privacy page.
+- `hidden` sets a contact field on every signup. It isn't in the page, so
+  nobody can change it.
+- `heading`, `text`, `image`, `divider` and `spacer` are the email blocks of
+  section 3 (an image takes no link). `email` and `button` come once each,
+  and the button is last. A form holds up to 30 blocks, and `"width"` sets
+  its width (280 to 720 pixels, 420 by default).
+
+**3. Make it, and check it.**
+
+```sh
+mailgoose form create --file form.json --json
+mailgoose form get <form-id> --json
+```
+
+`problems` in the second answer should be empty; anything there says what
+stops signups, or what needs a look. Without `--json`, `form get` prints the layout as a numbered list, which is
+the easiest thing to show the person. Double opt-in is on unless the file
+says `"double_opt_in": false`: people get an email with a link, and become
+subscribed contacts when they use it.
+
+**4. The embed code.**
+
+```sh
+mailgoose form embed <form-id> > signup.html
+```
+
+The person pastes it into their page where the form should go. It's plain
+HTML that works without JavaScript, then an optional script that shows the
+thank-you message in the page. Someone who picks "2 to 10", ticks Events and
+confirms becomes a contact with `team_size` set to `2 to 10`, `origin` to
+`footer`, and the tag `events`. Someone who's already a contact keeps the
+values they have (only blank fields are filled) and gains the tags.
+
+**Changing a form that's already on a site.** The embed code is a copy of
+the form as it was saved, but each signup is checked against the form as it
+is now. So before saving a change, tell the person what it does to code
+already on their site: a new required field, consent box or required tag
+choices, a dropdown option or tag choice taken away, or a field made
+required, makes signups from the old code fail until they replace it with
+the new embed code. Other changes don't stop the old code, but it shows the
+old layout until it's replaced. Either way, give them the new code after
+saving:
+
+```sh
+mailgoose form get <form-id> --json > form.json
+mailgoose form update <form-id> --file form.json --json
+mailgoose form embed <form-id> > signup.html
+```
+
+The file carries the form's `version`: if the form was changed elsewhere
+since you read it (the web app, another agent), nothing is saved and you
+get `form_changed`. Read it again and make the change on the new copy.
 
 ## Automations
 

@@ -448,6 +448,16 @@ async function saveAll(api: ReturnType<typeof server>) {
   return patches(api)[before].body as { blocks: Record<string, unknown>[] } & Record<string, unknown>;
 }
 
+/**
+ * Puts words in an empty box in one input event. Typing them key by key
+ * re-renders the whole builder per letter, which made the long tests below
+ * run past vitest's 5 seconds on a busy CI runner.
+ */
+async function fill(user: ReturnType<typeof userEvent.setup>, box: HTMLElement, words: string) {
+  await user.click(box);
+  await user.paste(words);
+}
+
 describe("block properties", () => {
   it("sets the field blocks' properties, saves them and reads them back", async () => {
     const api = await open(form({ blocks: every }));
@@ -455,11 +465,11 @@ describe("block properties", () => {
 
     let panel = await selectBlock("Email");
     expect(within(panel).queryByLabelText("Required")).toBeNull();
-    await user.type(within(panel).getByLabelText(/^Placeholder/), "you@example.com");
+    await fill(user, within(panel).getByLabelText(/^Placeholder/), "you@example.com");
 
     panel = await selectBlock("First name");
     await user.clear(within(panel).getByLabelText("Label"));
-    await user.type(within(panel).getByLabelText("Label"), "Your first name");
+    await fill(user, within(panel).getByLabelText("Label"), "Your first name");
     // The label typed in the panel is the one on the canvas.
     expect(within(block("First name")).getByRole("textbox", { name: "First name label" }).textContent).toBe("Your first name");
     await user.type(within(panel).getByLabelText(/^Placeholder/), "Pat");
@@ -467,11 +477,11 @@ describe("block properties", () => {
 
     // A contact field becomes a dropdown: its options are added, reordered and removed.
     panel = await selectBlock("Team size");
-    await user.type(within(panel).getByLabelText(/^Placeholder/), "How many?");
+    await fill(user, within(panel).getByLabelText(/^Placeholder/), "How many?");
     await user.click(within(panel).getByLabelText("A dropdown list"));
     expect(within(panel).queryByLabelText(/^Placeholder/)).toBeNull();
     expect(within(panel).getByText("Option 1 is empty. Type it, or remove it.")).toBeTruthy();
-    await user.type(within(panel).getByLabelText("Option 1"), "Small");
+    await fill(user, within(panel).getByLabelText("Option 1"), "Small");
     for (const o of ["Large", "Medium", "Huge"]) {
       await user.click(within(panel).getByRole("button", { name: "Add an option" }));
       // The new option's box has the focus, ready to type in.
@@ -487,15 +497,15 @@ describe("block properties", () => {
     // Tag choices: the question, each choice's label, another tag, and a tag made here.
     panel = await selectBlock("Tag choices");
     await user.clear(within(panel).getByLabelText("Question"));
-    await user.type(within(panel).getByLabelText("Question"), "Pick your topics");
+    await fill(user, within(panel).getByLabelText("Question"), "Pick your topics");
     await user.clear(within(panel).getByLabelText("Label for news"));
-    await user.type(within(panel).getByLabelText("Label for news"), "Monthly news");
+    await fill(user, within(panel).getByLabelText("Label for news"), "Monthly news");
     const offer = within(panel).getByLabelText("Offer another tag");
     // news is offered already, so only vip is left to pick.
     expect([...(offer as HTMLSelectElement).options].map((o) => o.textContent)).toEqual(["Choose a tag", "vip", "New tag…"]);
     await user.selectOptions(offer, vip.id);
     await user.selectOptions(within(panel).getByLabelText("Offer another tag"), "new");
-    await user.type(within(panel).getByLabelText("New tag name"), "events");
+    await fill(user, within(panel).getByLabelText("New tag name"), "events");
     await user.click(within(panel).getByRole("button", { name: "Add tag" }));
     await waitFor(() => expect(within(panel).getByLabelText("Label for events")).toBeTruthy());
     await user.click(within(panel).getByRole("button", { name: "Move events up" }));
@@ -509,7 +519,7 @@ describe("block properties", () => {
     expect([...fieldPicker.options].map((o) => o.textContent)).toEqual(["Company", "Origin"]);
     await user.selectOptions(fieldPicker, "origin");
     await user.clear(within(panel).getByLabelText("Value"));
-    await user.type(within(panel).getByLabelText("Value"), "pricing page");
+    await fill(user, within(panel).getByLabelText("Value"), "pricing page");
 
     const body = await saveAll(api);
     expect(body.blocks).toEqual([
@@ -565,7 +575,7 @@ describe("block properties", () => {
 
     let panel = await selectBlock("Heading");
     await user.clear(within(panel).getByLabelText("Heading"));
-    await user.type(within(panel).getByLabelText("Heading"), "Join the flock");
+    await fill(user, within(panel).getByLabelText("Heading"), "Join the flock");
     await user.selectOptions(within(panel).getByLabelText("Size"), "2");
     await user.click(within(panel).getByLabelText("Center"));
     expect(within(block("Heading")).getByRole("heading", { level: 2, name: "Join the flock" })).toBeTruthy();
@@ -578,7 +588,7 @@ describe("block properties", () => {
     expect(within(panel).queryByText(missingAlt)).toBeNull();
     expect(within(panel).queryByRole("textbox", { name: /link/i })).toBeNull();
     await user.clear(within(panel).getByLabelText("Image address"));
-    await user.type(within(panel).getByLabelText("Image address"), "https://img.example/flock.png");
+    await fill(user, within(panel).getByLabelText("Image address"), "https://img.example/flock.png");
     await user.clear(within(panel).getByLabelText(/^Alt text/));
     expect(within(panel).getByText(missingAlt)).toBeTruthy();
     await user.type(within(panel).getByLabelText(/^Width \(pixels\)/), "200");

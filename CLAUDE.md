@@ -29,7 +29,8 @@ already use.
   Built Dec 5 (MG-135 to MG-148); its defaults are open for the owner.
 - `docs/form-builder.md`: the drag-and-drop signup form builder (blocks,
   field types, embed code, signups, API and CLI) and the email designer parts
-  it shares. Proposed Dec 4; its defaults are open for the owner.
+  it shares. Built Dec 5 (MG-149 to MG-154; MG-155's hosted page still to
+  build); its defaults are open for the owner.
 - `docs/account-states.md`: the states that hold back an account's sending
   (sign-up review, test mode, tester accounts, slices, throttles, pauses,
   suspensions), who sets and clears each, the admin commands, and the rules
@@ -157,7 +158,8 @@ scope; they only show where an idea came from.
   completes) and in `scripts/e2e-cli.sh` up to the first copy;
   `TestGuideFlagsExist` checks the guide's flags. `docs/automations.md`
   is marked built.
-- Form builder (Dec 4, owner ask; spec proposed): signup forms become a
+- Form builder (Dec 4, owner ask; built Dec 5, MG-149 to MG-154; the
+  hosted page, MG-155, still to build): signup forms become a
   list of blocks edited by drag and drop with the email designer's shared
   parts (`web/src/builder/`): email, names, contact fields (text or
   dropdown), tag choices, consent, hidden values, content blocks and one
@@ -224,6 +226,15 @@ scope; they only show where an idea came from.
   shown in the panel and stops Save, naming and selecting the block; an
   image without alt text warns in its panel and on the form's page in
   the email check's words. No API change.
+  MG-154 (Dec 5): the agent guide's "A worked example: a signup form"
+  makes a `form.json` (dropdown `team_size`, two tag choices, consent, a
+  hidden `origin`) with `form create --file`, gets the embed code and
+  says when changing a form breaks code already on a site; its JSON is
+  read from the guide by `internal/forms/guide_test.go` and by
+  `scripts/e2e-cli.sh` (signup and confirm through the CLI and stack);
+  `web/e2e/form-blocks.spec.ts` takes a builder-made form through its
+  embed code to a confirmed contact with its field and tag.
+  `docs/form-builder.md` is marked built up to MG-154.
 - Import from Mailchimp (Nov 20): customers can bring their audiences, tags and
   email HTML over from Mailchimp, by uploading Mailchimp's export or (later)
   connecting with OAuth, in the web app, API and CLI. Tickets MG-69 to MG-78

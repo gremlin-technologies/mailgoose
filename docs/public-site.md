@@ -30,3 +30,16 @@ scripts/site/tokens.mjs --check` exits 1 if the site's tokens are out of date.
 
 CLI downloads are published as GitHub Releases on mailgoose-public too; see
 `docs/releasing.md`.
+
+## Alpha guide notes to publish
+
+Changes for the alpha tester guide (`site/alpha/index.html` on
+mailgoose-public, at mailgoose.app/alpha/). Each line goes into the guide's
+section for its area in a PR there; take it off this list once it's
+published.
+
+- **Signup forms (Dec 5, MG-149 to MG-154):** forms are now designed by drag
+  and drop. On a form's page, Edit form opens the builder: drag on fields
+  (your contact fields as a text box or dropdown, tag choices, consent) and
+  content blocks, click one to change it, and Save. Try a signup through the
+  new embed code, confirm it, and check the contact's fields and tags.

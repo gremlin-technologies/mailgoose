@@ -1,21 +1,29 @@
 # Form builder
 
-Gremlin Technologies, Dec 4, 2026. Status: **proposed**. The owner asked for
-the signup form editor to reuse the drag-and-drop email builder, with field
-types dragged onto the form instead of the switches the form page has now
-(Dec 4), and then for a hosted page for each form (Dec 4). This page is the
-spec the MG-149 to MG-155 tickets are built from. They queue after the
-automation tickets (MG-135 to MG-148).
+Gremlin Technologies, Dec 4, 2026. Status: **built** for the form builder
+(MG-149 to MG-154, Dec 5, 2026); the hosted page (MG-155) is still to build.
+The owner asked for the signup form editor to reuse the drag-and-drop email
+builder, with field types dragged onto the form instead of the switches the
+form page had (Dec 4), and then for a hosted page for each form (Dec 4).
+This page was the spec the MG-149 to MG-155 tickets are built from; the
+**As built** notes in each section say where the build settled a choice or
+differs from the first draft, and `docs/decisions.md` (Dec 5) has every such
+choice in full: "Form layouts as blocks, as built" (MG-149), "Embed code and
+signups for form blocks, as built" (MG-150), "The email designer's
+drag-and-drop parts, shared" (MG-151), "The form builder, as built"
+(MG-152), "Form block properties and form settings, as built" (MG-153) and
+"Signup forms in the agent guide, and an end-to-end check, as built"
+(MG-154).
 
-MG-149 (the model, migration, checks, API and CLI) is built (Dec 5); its
-as-built choices are in `docs/decisions.md`, "Form layouts as blocks, as
-built". MG-150 (the embed code and signups for the new blocks) is built
-(Dec 5); its choices are in "Embed code and signups for form blocks, as
-built". MG-151 shared the email designer's parts (Dec 5). MG-152 (the
-builder: palette, canvas, drag and drop, save) is built (Dec 5); its choices
-are in "The form builder, as built". MG-153 (block properties and form
-settings) is built (Dec 5); its choices are in "Form block properties and
-form settings, as built".
+**Where it lives:** the layout, its checks and the embed code in
+`internal/forms` (`blocks.go`, `embed_blocks.go`); signups in
+`internal/signups`; the endpoints in `internal/api` (spec in
+`api/openapi.yaml`); `mailgoose form` in `internal/cli/forms.go`; the
+builder in `web/src/forms/` on the shared parts in `web/src/builder/`. The
+agent guide's worked example (below, "API and CLI") is checked in Go
+(`internal/forms/guide_test.go`) and against the local stack
+(`scripts/e2e-cli.sh`); the builder, from a new form to a confirmed signup
+through its embed code, in `web/e2e/form-blocks.spec.ts`.
 
 Lines marked **Default** are product choices made so the tickets can be built;
 each is reversible and listed again at the end for the owner to confirm or
@@ -92,6 +100,13 @@ so a subscriber signing up again can't lose a tag by unticking.
 code carries no hidden input, so nobody can change the value by editing the
 page.
 
+**As built (MG-149):** `source` is reserved as a contact field key (it's a
+contact's own column), so the examples use `origin` = `footer` for a hidden
+value. Labels left empty are filled in when saved (the field's or tag's
+name; "I'm interested in" for a question). A form may have several tag
+choices blocks, each tag offered once. A key or tag that isn't the
+account's is 422 `unknown_field` or `unknown_tag`.
+
 ### Content blocks
 
 **Heading**, **Text**, **Image**, **Divider** and **Spacer**, with the same
@@ -107,6 +122,10 @@ Exactly one **Button** block, always last: its words (up to 50 characters,
 typed on the canvas), alignment, background and text colors. It can't be
 moved, duplicated or removed. **Default: always last**, so every form ends in
 its submit button and the order can't confuse anyone.
+
+**As built (MG-149):** the button's alignment also takes `full`, the form's
+whole width, which is how every form's button looked before blocks; it's
+the default (in `#5562A3` with white text).
 
 ### Limits
 
@@ -141,6 +160,18 @@ signups until you replace it." The server enforces what the saved form
 says; it can't know which version a site has. The save still goes ahead on
 the second press.
 
+**As built (MG-152):** the builder is its own page, `/forms/{id}/edit`; the
+form's page (`/forms/{id}`) keeps the counts, problems, preview, embed code
+and delete, with "Edit form". The warning also comes when a saved field is
+made required, the button then reads "Save anyway", and a draft isn't
+warned about. The browser's own Back button isn't asked about (the router
+has no blocker); the builder's back arrow and links out are. **As built
+(MG-154):** the agent guide gives agents the same rule in words: before
+saving a change that makes old code fail (a new required field, consent or
+required tag choices, a dropdown option or tag choice taken away, a field
+made required), tell the person, and give them the new code after any
+change.
+
 ## Embed code
 
 The embed code is made from the saved blocks, in order:
@@ -160,6 +191,13 @@ The embed code is made from the saved blocks, in order:
 **Default: a form that has only email, first and last name and a button (every
 form today) renders exactly as it does now**, checked by a golden test, so
 code already on sites keeps working and looks the same.
+
+**As built (MG-150):** headings of levels 1, 2 and 3 are `<h2>`, `<h3>` and
+`<h4>`, since the site's page has its own `<h1>`. "(required)" is never
+added to a plain form, even one that mixes required and optional names
+(default 9 wins over default 14 there). A form's own width and button look
+are rules scoped to it, so two forms on one page keep their own. Merge tags
+in a form's text show their fallback.
 
 The preview beside the builder stays the saved form's own embed code in a
 sandboxed frame. **Default: Desktop and Mobile switches** on the preview, as
@@ -273,6 +311,24 @@ from then on.
   dropdown, tag choices and consent.
 - The web app never names CLI commands (MG-121).
 
+**As built (MG-149):** `fields` and `button_text` are no longer stored;
+they're worked out from the blocks when a form is read. With `blocks` in
+the same request, a `fields` or `button_text` equal to what the form has
+changes nothing, so a form as `GET` gives it can be sent back with only its
+blocks changed. `version` is on `PATCH` only, and `form update --file`
+sends the file's, so a file read before another save is refused.
+
+**As built (MG-154):** the agent guide's "Contacts and signup forms" has "A
+worked example: a signup form": the fields and tags it needs, a `form.json`
+with a heading, email, first name, a required dropdown (`team_size`), tag
+choices of two tags, consent with a privacy link, a hidden `origin` and the
+button, made with `form create --file`, checked with `form get`, and its
+embed code; then how to change a form already on a site. The JSON is read
+from the guide's source by `internal/forms/guide_test.go` (layout checks
+and embed code) and by `scripts/e2e-cli.sh` (made through the CLI, then a
+signup through its embed code and the emailed confirm link, ending with
+the contact's field values and tag).
+
 ## Accessibility
 
 - Every field has a visible label; a placeholder never replaces one, and the
@@ -300,6 +356,9 @@ from then on.
 
 ## Defaults to confirm
 
+These are the spec's; the build's own reversible choices are in
+`docs/decisions.md` (Dec 5, MG-149 to MG-154).
+
 1. Dropdowns store the option's text.
 2. Tag choices only add tags.
 3. Hidden values are applied by the server.
@@ -313,7 +372,8 @@ from then on.
 11. Existing contacts keep their values; signups fill only blanks.
 12. A contact field a form uses can't be deleted.
 13. No per-block endpoints for forms; the layout is saved whole.
-14. Required fields are marked "(required)" when a form mixes both.
+14. Required fields are marked "(required)" when a form mixes both (as
+    built, never on a plain form of email, names and a button: default 9 wins).
 15. The hosted page's address is the form's id, at `/f/{form_id}`.
 16. Every form has a hosted page, on unless switched off.
 17. The page title is the account's name, editable per form.

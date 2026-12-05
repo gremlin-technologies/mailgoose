@@ -210,4 +210,49 @@ expect .all_time.started 1 "$out"
 expect .all_time.active 1 "$out"
 expect "[.steps[] | select(.step_id == \"$send01\") | .report.recipients] | first" 1 "$out"
 
+# The agent guide's signup form example (MG-154), as written: its fields and
+# tags, then its form.json read from the guide itself with the two tag ids
+# put in, made with form create --file. A signup posted as the embed code
+# posts it, then confirmed from the emailed link, leaves a contact with the
+# dropdown's value, the hidden value and the ticked tag.
+step "signup form: the guide's fields, tags and form.json"
+expect .key team_size "$(mg fields create "Team size")"
+expect .key origin "$(mg fields create Origin)"
+news="$(mg tags create product-news | jq -r .id)"
+events="$(mg tags create events | jq -r .id)"
+awk '/^### A worked example: a signup form$/ { s = 1 } s && /^```json$/ { i = 1; next } i && /^```$/ { exit } i { print }' \
+  internal/cli/agentguide.md | sed -e "s/<news-tag-id>/$news/" -e "s/<events-tag-id>/$events/" >"$work/form.json"
+jq -e '.blocks | length == 8' "$work/form.json" >/dev/null || fail "no form.json in the guide: $(cat "$work/form.json")"
+form="$(mg form create --file "$work/form.json" | jq -r .id)"
+out="$(mg form get "$form")"
+expect '.problems | length' 0 "$out"
+expect '[.blocks[].type] | join(",")' "heading,email,first_name,field,tag_choices,consent,hidden,button" "$out"
+expect '.double_opt_in' true "$out"
+
+step "signup form: sign up through the embed code, then confirm"
+embed="$(mg form embed "$form")"
+html="$(jq -r .html <<<"$embed")"
+grep -qF '<select name="field_team_size" required>' <<<"$html" || fail "the embed code has no team size dropdown: $html"
+grep -qF "name=\"tags\" value=\"$events\"> Events</label>" <<<"$html" || fail "the embed code has no Events choice: $html"
+stamp="$(grep -oE 'name="_mg_ts" value="[^"]+"' <<<"$html" | sed -e 's/.*value="//' -e 's/"$//')"
+[ -n "$stamp" ] || fail "no stamp in the embed code: $html"
+subscriber="success+form-$run_id@simulator.amazonses.com"
+out="$(curl -sS -H 'Accept: application/json' --data-urlencode "email=$subscriber" --data-urlencode "first_name=Robin" \
+  --data-urlencode "field_team_size=2 to 10" --data-urlencode "tags=$events" --data-urlencode "consent=yes" \
+  --data-urlencode "website=" --data-urlencode "_mg_ts=$stamp" "$(jq -r .action_url <<<"$embed")")"
+jq -e '.message' <<<"$out" >/dev/null || fail "the signup was refused: $out"
+expect .status unconfirmed "$(mg contacts get "$subscriber")"
+wait_for 20 mail_to "$subscriber" "Please confirm your subscription"
+body="$(tr -d '\r' <"$(mail_to "$subscriber" "Please confirm your subscription")" | sed -e ':a' -e '/=$/{N;s/=\n//;ba' -e '}')"
+link="$(grep -oE 'https?://[^ "<>]+/confirm/c1[A-Za-z0-9_-]+' <<<"$body" | head -1)"
+[ -n "$link" ] || fail "no confirm link in: $body"
+status="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$link")"
+[ "$status" = 200 ] || fail "confirming returned $status"
+out="$(mg contacts get "$subscriber")"
+expect .status subscribed "$out"
+expect '.fields | [.team_size, .origin] | join(",")' "2 to 10,footer" "$out"
+expect '[.tags[].name] | join(",")' events "$out"
+out="$(mg form get "$form")"
+expect '[.signups, .confirmations] | map(tostring) | join(" ")' "1 1" "$out"
+
 printf '\nPASS: CLI end to end in %ss\n' "$(($(date +%s) - start))"
