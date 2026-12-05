@@ -384,6 +384,27 @@ there are changes to publish), and `mailgoose automation discard-changes`
 puts the draft back to the live version. An API key limited to drafts can
 pause and discard, but not turn on, publish or resume.
 
+What an automation did, and who's in it:
+
+```sh
+mailgoose automation report "Welcome series" --json
+mailgoose automation runs "Welcome series" --status active --json
+mailgoose automation runs remove "Welcome series" <run-id> --yes --json
+```
+
+The report counts runs (one contact's way through it): started, `active`,
+`completed` and `exited` with `exited_by_reason`, for all time and for the
+runs started in the last 30 days; and per live step, `reached` and
+`here_now`, an if/else's `yes` and `no`, and a send step's email `report`
+(the same numbers as `mailgoose campaign report`). `runs` lists the runs
+newest first, with the contact, the step it's on and why it ended.
+`runs remove` takes a contact out at once (`end_reason` `removed`); its
+email still queued isn't sent and its credit comes back. It can't be undone,
+so ask the person first. `mailgoose contacts get <email> --json` lists the
+automations a contact is in, or was in during the last 30 days, under
+`automations`, with each `run_id`. A key limited to drafts can read reports
+and runs, but not take a contact out.
+
 ## Moving from Mailchimp
 
 mailgoose reads Mailchimp's own export, or a connected Mailchimp account, and

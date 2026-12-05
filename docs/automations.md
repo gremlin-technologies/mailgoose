@@ -367,6 +367,8 @@ New tables (one migration per ticket, additive):
 - `automation_run_steps`: run_id, step_id, started_at, finished_at, outcome
   (`done`, `yes`, `no`, `sent`, `skipped`, `failed`), reason (a send
   step's code, MG-141), detail. Primary key (run_id, step_id).
+- Indexes on `automation_runs` (automation_id, id) and (automation_id,
+  status, id) for reports and the runs list (MG-142).
 
 Changed: `campaigns.kind` (`campaign` default, `automation`);
 `campaign_recipients.run_id` and the two partial unique indexes.
@@ -469,6 +471,28 @@ is `mailgoose automation` (alias `automations`).
   complained), from the existing report code.
 - **Runs list:** contact, status, current step, started, ended and why.
   The contact's page lists the automations it's in.
+
+**As built (MG-142):** `GET /v1/automations/{id}/report` (`automation
+report`) gives `all_time` and `last_30_days`, each with `started`,
+`active`, `completed`, `exited` and `exited_by_reason` (every reason, zeros
+included). The last 30 days count the runs that *started* in them, so the
+same runs add up (`active` is those still active). `steps` are the live
+version's steps in path order, counted over every run whichever version it
+was on (step ids are never reused); a step a published version removed
+isn't listed. `reached` counts the runs with a row for the step in
+`automation_run_steps`, plus active runs on it not yet started on it, so
+`here_now` is never more than `reached`. A send step carries its backing
+campaign's `campaign_id` and full campaign `report`. `GET
+/v1/automations/{id}/runs` (`automation runs`) lists runs newest first by
+id (the cursor is the last id), with `status` to filter; `DELETE
+…/runs/{run}` (`automation runs remove`, with `--yes`) ends an active run
+at once (`removed`); a queued copy it waits for is skipped with its credit
+back and its step recorded `skipped` (`cancelled`), a copy already being
+sent goes, and a wait is left unfinished. Repeating it answers the run as
+it is; a run that ended otherwise is 409 `run_ended`. A contact's `GET`
+has `automations`: each automation it's in, or whose newest run there
+ended in the last 30 days, with that run. A draft-scope key reads reports
+and runs, but can't remove a run.
 
 ## The builder
 

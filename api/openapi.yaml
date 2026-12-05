@@ -4936,6 +4936,132 @@ paths:
           $ref: "#/components/responses/TooManyRequests"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /v1/automations/{automation_id}/report:
+    get:
+      operationId: getAutomationReport
+      summary: Get an automation's report
+      description: |
+        What an automation did (MG-142). `all_time` counts every run (one
+        contact's way through it) and `last_30_days` the runs that started
+        in the last 30 days: how many started, how many are `active` now,
+        `completed` (reached the end of a path) and `exited` (ended early),
+        with `exited_by_reason`. `steps` are the live version's steps in
+        path order, each with how many runs `reached` it (whichever version
+        they were on, since a step's id is never reused) and how many are
+        on it now (`here_now`); an if/else adds how many went down its
+        `yes` and `no` paths, and a send step its backing campaign's report
+        (`report`, the getCampaignReport numbers: copies sent, delivered,
+        bounced, complaints, unsubscribes, opens and clicks). A draft that
+        was never turned on has no steps yet. Counted when asked, from the
+        stored runs and events.
+      tags: [automations]
+      security:
+        - apiKey: []
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/AutomationId"
+      responses:
+        "200":
+          description: The report.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomationReport"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /v1/automations/{automation_id}/runs:
+    get:
+      operationId: listAutomationRuns
+      summary: List an automation's runs
+      description: |
+        The automation's runs, newest first: each contact's way through it,
+        with the step it's on (or stopped at), when it started and ended,
+        and why it ended early. `status` narrows the list to `active`,
+        `completed` or `exited` runs. A run whose contact was deleted since
+        keeps its place with `contact_id` and `email` null.
+      tags: [automations]
+      security:
+        - apiKey: []
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/AutomationId"
+        - $ref: "#/components/parameters/AutomationRunStatusFilter"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: A page of runs.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomationRunList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /v1/automations/{automation_id}/runs/{run_id}:
+    delete:
+      operationId: removeAutomationRun
+      summary: Take a contact out of an automation
+      description: |
+        Ends an active run at once, `exited` with `end_reason` `removed`:
+        the contact takes no more steps. If it was waiting for its copy of
+        an email that's still queued, the copy is skipped and its credit
+        given back; a copy already being sent still goes. The contact can
+        go through the automation again only if it allows reentry and its
+        trigger happens again. A run taken out before is answered as it is;
+        one that ended otherwise is a 409 `run_ended`. A draft-scope key
+        gets a 403.
+      tags: [automations]
+      x-required-scope: full
+      security:
+        - apiKey: []
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/AutomationId"
+        - $ref: "#/components/parameters/AutomationRunId"
+      responses:
+        "200":
+          description: The run, ended.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomationRun"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/AutomationRunNotFound"
+        "409":
+          $ref: "#/components/responses/AutomationRunEnded"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /v1/emails:
     get:
       operationId: listEmails
@@ -6638,6 +6764,15 @@ components:
         status_changed_at:
           type: string
           format: date-time
+        automations:
+          type: array
+          description: |
+            Only from getContact: the automations the contact is in, or
+            was in during the last 30 days, each with its newest run there,
+            by the automation's name. Automations deleted since are left
+            out.
+          items:
+            $ref: "#/components/schemas/ContactAutomation"
     ContactCount:
       type: object
       additionalProperties: false
@@ -7600,6 +7735,206 @@ components:
         runs_ended:
           type: integer
           description: Runs ended because their step isn't in the version published (`step_removed`).
+    AutomationRunStatus:
+      type: string
+      enum: [active, completed, exited]
+      description: |
+        `active` is on its way through the steps; `completed` reached the
+        end of a path; `exited` ended early, and its `end_reason` says why.
+    AutomationEndReason:
+      type: string
+      enum: [contact_unsubscribed, contact_bounced, contact_complained, contact_unconfirmed, contact_deleted, removed,
+        automation_deleted, step_removed, waited_too_long]
+      description: |
+        Why a run ended early: its contact unsubscribed, bounced,
+        complained, was moved back to unconfirmed or was deleted; it was
+        taken out (`removed`, removeAutomationRun); the automation was
+        deleted; or a published version no longer had its step.
+        `waited_too_long` isn't used yet.
+    AutomationRunCounts:
+      type: object
+      additionalProperties: false
+      required: [started, active, completed, exited, exited_by_reason]
+      description: Runs counted by status; `active`, `completed` and `exited` add up to `started`.
+      properties:
+        started:
+          type: integer
+          minimum: 0
+        active:
+          type: integer
+          minimum: 0
+          description: Still on their way through the steps.
+        completed:
+          type: integer
+          minimum: 0
+          description: Reached the end of a path.
+        exited:
+          type: integer
+          minimum: 0
+          description: Ended early.
+        exited_by_reason:
+          type: object
+          additionalProperties: false
+          description: The exited runs by `end_reason`, every reason present.
+          required: [contact_unsubscribed, contact_bounced, contact_complained, contact_unconfirmed, contact_deleted, removed,
+            automation_deleted, step_removed, waited_too_long]
+          properties:
+            contact_unsubscribed:
+              type: integer
+            contact_bounced:
+              type: integer
+            contact_complained:
+              type: integer
+            contact_unconfirmed:
+              type: integer
+            contact_deleted:
+              type: integer
+            removed:
+              type: integer
+            automation_deleted:
+              type: integer
+            step_removed:
+              type: integer
+            waited_too_long:
+              type: integer
+    AutomationStepReport:
+      type: object
+      additionalProperties: false
+      required: [step_id, type, reached, here_now, yes, no, campaign_id, report]
+      properties:
+        step_id:
+          $ref: "#/components/schemas/AutomationStepId"
+        type:
+          type: string
+          enum: [send_email, wait, add_tag, remove_tag, branch]
+        reached:
+          type: integer
+          minimum: 0
+          description: Runs that got to the step, over every version.
+        here_now:
+          type: integer
+          minimum: 0
+          description: Active runs on the step now (waiting, or about to carry it out).
+        "yes":
+          type: [integer, "null"]
+          description: An if/else's runs that went down its Yes path; null for any other step.
+        "no":
+          type: [integer, "null"]
+          description: An if/else's runs that went down its No path; null for any other step.
+        campaign_id:
+          type: [string, "null"]
+          format: uuid
+          description: A send step's backing campaign; null for any other step.
+        report:
+          description: A send step's backing campaign's report; null for any other step.
+          oneOf:
+            - $ref: "#/components/schemas/CampaignReport"
+            - type: "null"
+    AutomationReport:
+      type: object
+      additionalProperties: false
+      required: [automation_id, status, live_version, all_time, last_30_days, steps, as_of]
+      properties:
+        automation_id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/AutomationStatus"
+        live_version:
+          type: [integer, "null"]
+          description: The live version, whose steps `steps` are; null until the automation is first turned on.
+        all_time:
+          $ref: "#/components/schemas/AutomationRunCounts"
+        last_30_days:
+          $ref: "#/components/schemas/AutomationRunCounts"
+        steps:
+          type: array
+          description: The live version's steps, in path order (each if/else followed by its Yes path, then its No path).
+          items:
+            $ref: "#/components/schemas/AutomationStepReport"
+        as_of:
+          type: string
+          format: date-time
+    AutomationRun:
+      type: object
+      additionalProperties: false
+      required: [id, automation_id, contact_id, email, status, step_id, started_at, ended_at, end_reason]
+      description: One contact's way through an automation.
+      properties:
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+        automation_id:
+          type: string
+          format: uuid
+        contact_id:
+          type: [string, "null"]
+          format: uuid
+          description: Null once the contact is deleted.
+        email:
+          type: [string, "null"]
+          description: The contact's address; null once it's deleted.
+        status:
+          $ref: "#/components/schemas/AutomationRunStatus"
+        step_id:
+          description: The step an active run is on, or an exited one stopped at; null for a completed run.
+          oneOf:
+            - $ref: "#/components/schemas/AutomationStepId"
+            - type: "null"
+        started_at:
+          type: string
+          format: date-time
+        ended_at:
+          type: [string, "null"]
+          format: date-time
+        end_reason:
+          description: Why an exited run ended; null otherwise.
+          oneOf:
+            - $ref: "#/components/schemas/AutomationEndReason"
+            - type: "null"
+    AutomationRunList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/AutomationRun"
+        next_cursor:
+          type: [string, "null"]
+    ContactAutomation:
+      type: object
+      additionalProperties: false
+      required: [id, name, run_id, status, step_id, started_at, ended_at, end_reason]
+      description: An automation the contact is in, or was in lately, with its newest run there.
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The automation's id.
+        name:
+          type: string
+        run_id:
+          type: integer
+          format: int64
+        status:
+          $ref: "#/components/schemas/AutomationRunStatus"
+        step_id:
+          description: The step the run is on, or stopped at; null once it completed.
+          oneOf:
+            - $ref: "#/components/schemas/AutomationStepId"
+            - type: "null"
+        started_at:
+          type: string
+          format: date-time
+        ended_at:
+          type: [string, "null"]
+          format: date-time
+        end_reason:
+          oneOf:
+            - $ref: "#/components/schemas/AutomationEndReason"
+            - type: "null"
     AutomationRef:
       type: object
       additionalProperties: false
@@ -12373,6 +12708,22 @@ components:
       description: The step's `id`.
       schema:
         $ref: "#/components/schemas/AutomationStepId"
+    AutomationRunId:
+      name: run_id
+      in: path
+      required: true
+      description: The run's `id`.
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+    AutomationRunStatusFilter:
+      name: status
+      in: query
+      required: false
+      description: Only runs with this status.
+      schema:
+        $ref: "#/components/schemas/AutomationRunStatus"
     AccountId:
       name: account_id
       in: path
@@ -12741,6 +13092,28 @@ components:
       description: |
         `automation_status`: the automation's status doesn't allow it, such
         as pausing a draft; `details.status` is its status.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/X-Request-Id"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    AutomationRunNotFound:
+      description: |
+        `not_found`: no automation with that id in this account;
+        `run_not_found`: the automation has no run with that id.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/X-Request-Id"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    AutomationRunEnded:
+      description: |
+        `run_ended`: the run already ended (completed, or exited for
+        another reason); `details.status` and `details.end_reason` say how.
       headers:
         X-Request-Id:
           $ref: "#/components/headers/X-Request-Id"

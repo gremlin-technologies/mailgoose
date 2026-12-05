@@ -237,7 +237,11 @@ func TestDraftScope(t *testing.T) {
 				p := path
 				for strings.Contains(p, "{") {
 					i, j := strings.Index(p, "{"), strings.Index(p, "}")
-					p = p[:i] + "00000000-0000-4000-8000-000000000000" + p[j+1:]
+					id := "00000000-0000-4000-8000-000000000000"
+					if p[i+1:j] == "run_id" { // the one integer path parameter (MG-142)
+						id = "1"
+					}
+					p = p[:i] + id + p[j+1:]
 				}
 				r := jsonRequest(method, p, `{}`)(t)
 				r.Header.Set("Authorization", "Bearer "+secret)

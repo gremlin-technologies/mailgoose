@@ -446,6 +446,7 @@ An active automation can't be deleted: pause it first.`,
 
 	cmd.AddCommand(list, get, create, rename, update, trigger, a.automationStepCmd(), a.automationExportCmd(), a.automationImportCmd(), del)
 	cmd.AddCommand(a.automationLifecycleCmds()...)
+	cmd.AddCommand(a.automationReportCmd(), a.automationRunsCmd())
 	return cmd
 }
 

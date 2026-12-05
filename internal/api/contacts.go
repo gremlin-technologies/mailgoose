@@ -192,7 +192,14 @@ func (s *Server) GetContact(w http.ResponseWriter, r *http.Request, id string) {
 	if s.contactError(w, r, err) {
 		return
 	}
-	writeJSON(w, http.StatusOK, contactJSON(ct))
+	out := contactJSON(ct)
+	// The automations it's in (MG-142), on its own page only.
+	as, err := s.contactAutomationsJSON(r, c.AccountID, ct.ID)
+	if s.contactError(w, r, err) {
+		return
+	}
+	out.Automations = &as
+	writeJSON(w, http.StatusOK, out)
 }
 
 // updateContactBody is apigen.UpdateContactRequest with null kept apart
