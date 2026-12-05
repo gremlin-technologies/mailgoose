@@ -322,11 +322,22 @@ describe("automation flowchart", () => {
     }
     // Moving doesn't select; Tab goes on in reading order.
     expect(within(region).queryAllByRole("button", { pressed: true })).toHaveLength(0);
-    await user.tab();
-    expect(nameFor(document.activeElement as HTMLElement)).toBe("Step 1, Send email Welcome");
-    await user.tab();
-    await user.tab();
-    expect(nameFor(document.activeElement as HTMLElement)).toBe("Yes path, step 1, Add tag VIP");
+    // Each + and each step's menu sit between the cards (MG-146).
+    const order = [
+      "Add a step after the trigger",
+      "Step 1, Send email Welcome",
+      "More for Step 1, Send email Welcome",
+      "Add a step after Step 1, Send email Welcome",
+      "Step 2, If opened Welcome",
+      "More for Step 2, If opened Welcome",
+      "Add the first step on the Yes path of Step 2, If opened Welcome",
+      "Yes path, step 1, Add tag VIP",
+    ];
+    for (const name of order) {
+      await user.tab();
+      const at = document.activeElement as HTMLElement;
+      expect(at.getAttribute("aria-label") ?? nameFor(at)).toBe(name);
+    }
   });
 
   it("zooms with −, +, Fit and Ctrl or ⌘ with the wheel", async () => {

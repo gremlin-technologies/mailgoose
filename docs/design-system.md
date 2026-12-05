@@ -122,6 +122,21 @@ the app; the mascot keeps them.
   empty trigger card is outlined in the blue (dashed). Zoom (−, %, +,
   Fit) sits above the frame, right-aligned, in small buttons. A wide chart
   scrolls sideways inside its frame, never the page.
+- **Builder editing** (MG-146). A **+** is a 24px white circle with a
+  `--line-strong` edge on the connector's middle; hover and an open menu
+  turn its edge and icon blue. A step card's ⋯ is a muted 28px icon button
+  inside its right edge (beside a wait's pill), with `--surface-hover` on
+  hover. The settings panel is a white card (hairline, `--shadow-card`,
+  large radius) in a 20rem column beside the chart, sticky; under 720px it
+  is a bottom sheet on `--shadow-pop`. What to fix is an error notice at
+  its top; Move up, Move down and a danger Delete sit in its footer above
+  a hairline. The automation's name is its page title as a button that
+  shows a hairline on hover.
+- **Menus** (MG-146, `web/src/automations/menu.tsx`). A white panel on
+  `--shadow-pop` with a hairline and 8px radius, drawn over the page under
+  its button; items are 14px/500 with an optional 12px muted line, a
+  `--surface-hover` fill on hover and focus, a greyed label when they
+  can't be picked and the error text color for Delete.
 
 ## Interaction rules
 
@@ -184,7 +199,8 @@ asks for its details first, and the HTML email editor keeps its old layout.
 
 - **The mascot** is not used in the app yet. `docs/brand.md` suggests the
   sign-in page, empty states and the 404 page.
-- **Toasts and menus** don't exist yet; `--shadow-pop` is ready for them.
+- **Toasts** don't exist yet; `--shadow-pop` is ready for them. Menus
+  exist only in the automation builder so far (above).
   Dialogs share one shell, `Dialog` in `web/src/dialog.tsx` (the upgrade
   dialog, MG-126, and New automation, MG-144): a panel on `--shadow-pop`
   over a dimmed page that takes focus, keeps Tab inside, closes on Escape

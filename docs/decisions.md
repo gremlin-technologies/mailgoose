@@ -4,6 +4,107 @@ Newest first. Each entry says who decided and whether it's confirmed. Anything
 marked **recommended** is a proposal the owner hasn't confirmed yet; treat it as
 the default until the owner does, but don't build anything hard to undo on it.
 
+## 2026-12-05: Editing in the automation builder, as built (MG-146; reversible defaults)
+
+MG-146 makes the flowchart at `/automations/{id}` editable: a **+** on the
+connectors inserts a step, a click opens the card's settings in a panel
+beside the chart, and steps move and delete from the panel or the card's
+menu. It uses MG-136's step endpoints and the automation's `PATCH` (for the
+trigger and the name); no endpoint or command is new. The parts are
+`web/src/automations/edit.ts` (places, moves, names), `menu.tsx` (the popup
+menus), `Panel.tsx` (the settings) and `AutomationPage.tsx` (the top bar and
+the save queue). Where the ticket and `docs/automations.md` left a choice,
+this is what was built:
+
+- **Where a + goes:** on the line above each step (the first on a path
+  inserts first on it, the rest after the step before) and on the line
+  above each End, which is the only place an if/else can go. There's no +
+  under an if/else's own card, since nothing goes after one; each of its
+  paths has its own. The menu lists Send email, Wait, Add tag, Remove tag
+  and If/else, each with a line ("Send one of your emails."); elsewhere
+  If/else is greyed out with "Goes at the end of a path". A + is named for
+  where it inserts: "Add a step after Step 2, Wait 2 days", "Add a step
+  after the trigger", "Add the first step on the Yes path of Step 3, If
+  opened Welcome".
+- **New steps start** with nothing chosen (a send step's email, a tag, an
+  if/else's condition; tracking on), except a **wait, which starts at 1
+  day**, so a new wait isn't a problem until it's changed. Other option:
+  start it empty, as the API allows. The new step is selected and its
+  settings open, with focus on the panel's title.
+- **The panel** is a 20rem column on the right (18rem under 1100px),
+  sticky as the page scrolls, and under 720px a sheet over the bottom 60%
+  of the screen. It opens on a click, Enter or Space on a card, takes
+  focus (its title), and closes with Escape or its close button, giving
+  focus back to the card. It lists what to fix first, then the settings,
+  then Move up, Move down and Delete. On an active or paused automation it
+  says changes go to a draft.
+- **Saving:** a choice (a select, a switch, a radio) saves at once; typed
+  values (a wait's amount, a field's value) save 0.4 seconds after the last
+  key and when the box is left. Every change, from the panel, the chart or
+  the name, goes through one queue in order, each sent with the
+  `draft_version` the one before it left, so only a change made somewhere
+  else trips the version check. A `version_conflict` reloads the
+  automation, resets the panel and says "This automation was changed
+  somewhere else, so it's been reloaded. Check it, then make your change
+  again." Nothing is retried on its own. Other failures show in the panel.
+- **Send email:** the email is a select of the account's emails by name;
+  the chosen one shows a small preview (the server's desktop render,
+  scaled, in a frame that runs no scripts), its subject and an **Edit
+  email** link. **New email** asks for a name, makes a blocks email, puts
+  it on the step and opens the designer; Save and exit (and the editor's
+  back link, "Back to the automation") come back to
+  `/automations/{id}?step=…` with that step's settings open (the page drops
+  the `?step=` once it's read). Tracking is a switch, "Count opens and
+  clicks". Other option for the picker: a grid of email thumbnails.
+- **Wait:** an amount and a unit (minutes, hours, days); an amount that
+  isn't a whole number from 1 to 365 days in that unit (525,600 minutes,
+  8,760 hours) says so and isn't saved.
+- **Tags:** `TagPicker`, labelled "Tag to add" or "Tag to remove"; "New
+  tag…" makes the tag and picks it.
+- **If/else:** one sentence, "Contacts go down the Yes path when they
+  [have the tag / have a value in the field / have no value in the field /
+  have the field set to / opened the email of / clicked a link in the email
+  of] [tag / field (and value) / send step]", then "Everyone else goes down
+  the No path." Changing the kind keeps what still fits (the tag, the
+  field, the send step); opened and clicked start on the nearest send step
+  before the if/else on its path, and only those steps are offered. With no
+  contact fields, it points to the Fields page.
+- **Trigger:** the three kinds as in New automation; switching between tag
+  added and tag removed keeps the tag, switching to a form signup starts on
+  any form. The form is a select with Any form; the tag is `TagPicker`.
+- **Moving:** Move up and Move down move a step along its own path. An
+  if/else never moves (it stays last), and the step right above one can't
+  move down. A move that can't happen leaves its button focusable but
+  greyed out (`aria-disabled`), and in the card's menu says why.
+- **Deleting:** Delete in the panel or the card's menu deletes a step at
+  once; an if/else whose paths hold steps asks first ("The 2 steps on its
+  Yes and No paths go with it.", button "Delete 3 steps"). The **Delete
+  (or Backspace) key on a card always asks**, since a key is easy to hit;
+  that dialog opens on Cancel. Focus then goes to the card above. There's
+  no undo (the API keeps no history).
+- **The card's menu** is a small ⋯ button inside each step card's right
+  edge (beside a wait's pill), named "More for Step 2, Wait 2 days". The
+  trigger has none. Menus follow the ARIA menu button pattern (arrows,
+  Home, End, Escape and Tab close) and are drawn over the page, so the
+  chart's frame and zoom never clip or scale them.
+- **Problems:** the red dot stays; the panel's "To fix" uses the API's
+  messages, except `step_not_before` and `tracking_off`, which name a step
+  by its id and are worded in the web app instead. The top bar's button
+  counts the draft's problems ("3 things to fix", "1 thing to fix") and
+  opens the first (the trigger's, then each step's in path order); it's
+  gone when there are none.
+- **Top bar:** the name is the page's title as a button; clicking it
+  edits it in place (Enter or leaving the box saves, Escape cancels), and
+  a taken name shows the error under the box. Then the status badge,
+  "Unpublished changes" when the draft differs from the live version, and
+  the fix count. Turn on, Publish changes, Resume and the menu (Test,
+  Pause, Discard changes, Settings, Delete) are left for the tickets after
+  this one.
+- **End-to-end:** the web flow now builds the welcome series in the
+  browser (a send, a 2-day wait, an if/else on opened, a wait on Yes and a
+  second send on No), checks the API's draft matches, and runs axe with a
+  panel open at desktop and phone width and in the main pages' check.
+
 ## 2026-12-05: The automation flowchart, as built (MG-145; reversible defaults)
 
 MG-145 replaces the placeholder at `/automations/{id}` with the draft drawn

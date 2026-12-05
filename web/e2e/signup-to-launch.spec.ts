@@ -114,35 +114,66 @@ test("sign up, set up, design, test and launch a campaign", async ({ page }, tes
     await expect(page.getByRole("link", { name: `Welcome ${run}` })).toBeVisible();
   });
 
-  await test.step("draw the automation with a branch as a flowchart (MG-145)", async () => {
-    // The builder can't add steps until MG-146, so the draft is set through
-    // the API with the page's own session: the email sent above, a wait, and
-    // an if/else on whether it was opened.
-    const automationId = automationPath.split("/").pop()!;
-    const current = await page.request.get(`/v1/automations/${automationId}`);
-    expect(current.ok()).toBe(true);
-    const { draft, draft_version } = (await current.json()) as { draft: { trigger: unknown }; draft_version: number };
-    const emails = await page.request.get("/v1/emails?limit=100");
-    const email = ((await emails.json()) as { data: { id: string; name: string }[] }).data.find((e) => e.name === `Spring menu ${run}`);
-    expect(email, "the email designed above").toBeTruthy();
-    const definition = {
-      trigger: draft.trigger,
-      reentry: false,
-      steps: [
-        { id: "st_e2mail", type: "send_email", email_id: email!.id, tracking: true },
-        { id: "st_e2wait", type: "wait", amount: 2, unit: "days" },
-        {
-          id: "st_e2open",
-          type: "branch",
-          condition: { type: "opened", step_id: "st_e2mail" },
-          yes: [{ id: "st_e2same", type: "wait", amount: 1, unit: "days" }],
-          no: [{ id: "st_e2agan", type: "send_email", email_id: email!.id, tracking: true }],
-        },
-      ],
+  await test.step("build a welcome series with a branch in the builder (MG-146)", async () => {
+    // Everything through the browser: a send, a wait, an if/else on whether
+    // the email was opened, a wait on its Yes path and a second send on its No.
+    await page.goto(automationPath);
+    const chart = page.getByRole("region", { name: "Flowchart" });
+    const settings = (title: string) => page.getByRole("region", { name: title, exact: true });
+    const add = async (where: string, kind: string) => {
+      await chart.getByRole("button", { name: where, exact: true }).click();
+      await page.getByRole("menu", { name: "Add a step" }).getByRole("menuitem", { name: kind, exact: true }).click();
+      await expect(settings(kind).getByRole("heading", { name: kind, exact: true })).toBeFocused();
     };
-    const put = await page.request.put(`/v1/automations/${automationId}/definition`, { data: { draft_version, definition } });
-    expect(put.ok(), await put.text()).toBe(true);
+    const mail = `Spring menu ${run}`;
+    const ifName = `Step 3, If opened ${mail}`;
 
+    await add("Add a step after the trigger", "Send email");
+    await settings("Send email").getByLabel("Email", { exact: true }).selectOption({ label: mail });
+    await expect(chart.getByRole("button", { name: `Step 1, Send email ${mail}`, exact: true })).toBeVisible();
+    await expect(settings("Send email").getByText(`Spring is here ${run}`, { exact: true })).toBeVisible();
+
+    await add(`Add a step after Step 1, Send email ${mail}`, "Wait");
+    await settings("Wait").getByLabel("Wait for", { exact: true }).fill("2");
+    await expect(chart.getByRole("button", { name: "Step 2, Wait 2 days", exact: true })).toBeVisible();
+
+    await add("Add a step after Step 2, Wait 2 days", "If/else");
+    await settings("If/else").getByLabel("Contacts go down the Yes path when they").selectOption({ label: "opened the email of" });
+    await expect(chart.getByRole("button", { name: ifName, exact: true })).toBeVisible();
+
+    await add(`Add the first step on the Yes path of ${ifName}`, "Wait");
+    await expect(chart.getByRole("button", { name: "Yes path, step 1, Wait 1 day", exact: true })).toBeVisible();
+    await add(`Add the first step on the No path of ${ifName}`, "Send email");
+    await settings("Send email").getByLabel("Email", { exact: true }).selectOption({ label: mail });
+    await expect(chart.getByRole("button", { name: `No path, step 1, Send email ${mail}`, exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: /things? to fix$/ })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("region", { name: "Send email", exact: true })).toHaveCount(0);
+
+    // What the API saved is what the chart shows.
+    const automationId = automationPath.split("/").pop()!;
+    const saved = await page.request.get(`/v1/automations/${automationId}`);
+    expect(saved.ok()).toBe(true);
+    const { draft, problems } = (await saved.json()) as { draft: { steps: unknown[] }; problems: unknown[] };
+    const emails = await page.request.get("/v1/emails?limit=100");
+    const email = ((await emails.json()) as { data: { id: string; name: string }[] }).data.find((e) => e.name === mail);
+    expect(email, "the email designed above").toBeTruthy();
+    const steps = draft.steps as { id: string }[];
+    expect(problems).toEqual([]);
+    expect(draft.steps).toEqual([
+      { id: expect.any(String), type: "send_email", email_id: email!.id, tracking: true },
+      { id: expect.any(String), type: "wait", amount: 2, unit: "days" },
+      {
+        id: expect.any(String),
+        type: "branch",
+        condition: { type: "opened", step_id: steps[0].id },
+        yes: [{ id: expect.any(String), type: "wait", amount: 1, unit: "days" }],
+        no: [{ id: expect.any(String), type: "send_email", email_id: email!.id, tracking: true }],
+      },
+    ]);
+  });
+
+  await test.step("walk the automation's flowchart (MG-145)", async () => {
     await page.goto(automationPath);
     const chart = page.getByRole("region", { name: "Flowchart" });
     const trigger = chart.getByRole("button", { name: `Trigger, When a contact gains the tag vip-${run}` });
@@ -179,6 +210,9 @@ test("sign up, set up, design, test and launch a campaign", async ({ page }, tes
       await page.setViewportSize(size);
       await page.goto(automationPath);
       await expect(chart.getByRole("group", { name: "No path" })).toBeVisible();
+      // With the if/else's settings open: a panel on the right, a bottom sheet on a phone.
+      await chart.getByRole("button", { name: `Step 3, If opened Spring menu ${run}`, exact: true }).click();
+      await expect(page.getByRole("region", { name: "If/else", exact: true })).toBeVisible();
       const result = await new AxeBuilder({ page }).withTags(axeTags).analyze();
       const found = result.violations.map((v) => `${label}: ${v.id} (${v.impact}) ${v.help}: ${v.nodes.map((node) => node.target.join(" ")).join(", ")}`);
       expect(found, "accessibility violations").toEqual([]);
@@ -230,6 +264,14 @@ test("sign up, set up, design, test and launch a campaign", async ({ page }, tes
       }
     };
     for (const path of signedIn) await check(path);
+    // The automation builder with a step's settings open (MG-146).
+    await page.goto(automationPath);
+    await page.getByRole("button", { name: `Step 1, Send email Spring menu ${run}`, exact: true }).click();
+    await expect(page.getByRole("region", { name: "Send email", exact: true })).toBeVisible();
+    const builder = await new AxeBuilder({ page }).withTags(axeTags).exclude("iframe").analyze();
+    for (const v of builder.violations) {
+      found.push(`${automationPath} (settings open): ${v.id} (${v.impact}) ${v.help}: ${v.nodes.map((node) => node.target.join(" ")).join(", ")}`);
+    }
     // The new automation dialog, open over its page.
     await page.goto("/automations");
     await page.getByRole("button", { name: "New automation" }).click();
