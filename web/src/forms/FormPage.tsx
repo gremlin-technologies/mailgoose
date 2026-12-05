@@ -1,7 +1,8 @@
 // One signup form's page: its signup and confirmation counts (FRM-6), what
 // stops it taking signups, a preview of the saved form and its embed code to
 // copy (FRM-2), and deleting it. Its layout and settings are edited in the
-// form builder (MG-152, Builder.tsx), which "Edit form" opens.
+// form builder (MG-152, Builder.tsx), which "Edit form" opens; an image
+// without alt text is a warning here, as in emails (MG-153).
 import { useCallback, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
@@ -10,6 +11,7 @@ import { webWords } from "../api/hints";
 import { attempt, type Failure } from "../api/result";
 import type { components } from "../api/schema";
 import { Badge, CopyButton, FailureNotice, LoadFailed, Loading, PageHeader, useLoad } from "../components";
+import { lacksAlt, missingAltOnForm } from "./blocks";
 
 type Form = components["schemas"]["Form"];
 type Embed = components["schemas"]["FormEmbed"];
@@ -67,6 +69,13 @@ export function FormPage() {
               </p>
             );
           })}
+        </div>
+      )}
+      {lacksAlt(f.blocks) && (
+        <div className="notice notice-warn" role="status">
+          <p>
+            {missingAltOnForm} <span className="hint">Press Edit form, select the image and give it alt text.</span>
+          </p>
         </div>
       )}
       <EmbedPanel formId={f.id} />

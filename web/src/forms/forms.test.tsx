@@ -77,6 +77,7 @@ describe("form settings", () => {
       doubleOptIn: false,
       confirmSubject: "Confirm",
       confirmText: "Please confirm.",
+      width: 480,
     });
     expect(body).toEqual({
       name: "Signup",
@@ -86,6 +87,7 @@ describe("form settings", () => {
       double_opt_in: false,
       confirm_subject: "Confirm",
       confirm_text: "Please confirm.",
+      width: 480,
     });
   });
 
@@ -99,6 +101,7 @@ describe("form settings", () => {
       doubleOptIn: true,
       confirmSubject: "Confirm",
       confirmText: "Please confirm.",
+      width: 420,
     };
     expect(bodyOf(values, "Thanks!").success_message).toBe("Thanks!");
     expect(bodyOf({ ...values, successMessage: "Welcome!" }, "Thanks!").success_message).toBe("Welcome!");

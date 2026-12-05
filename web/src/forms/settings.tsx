@@ -1,15 +1,20 @@
 // A form's settings, shown in the builder's properties panel when no block is
 // selected (docs/form-builder.md, "Form settings"): its name, the tags
-// everyone gets, what happens after signing up and the confirmation email.
-// They're the switches the form page had before the builder (MG-49), moved
-// as they were; the layout itself is the blocks. Like the blocks, they're
-// saved with the builder's Save.
+// everyone gets, what happens after signing up, the confirmation email and
+// the form's width (MG-153). They're the options page's settings from
+// before the builder (MG-49); what that page also had, the fields and the
+// button's words, are blocks now, set on the canvas and in each block's
+// properties. Like the blocks, they're saved with the builder's Save.
 import { Link } from "react-router";
 import type { MouseEvent } from "react";
 
+import { NumberField } from "../builder/fields";
 import type { Form, TagRef } from "./blocks";
 
 const maxTags = 20;
+/** The least and the most a form's width can be, in pixels (docs/form-builder.md). */
+export const minWidth = 280;
+export const maxWidth = 720;
 
 export type Values = {
   name: string;
@@ -20,6 +25,7 @@ export type Values = {
   doubleOptIn: boolean;
   confirmSubject: string;
   confirmText: string;
+  width: number;
 };
 
 export function valuesOf(f: Form): Values {
@@ -32,6 +38,7 @@ export function valuesOf(f: Form): Values {
     doubleOptIn: f.double_opt_in,
     confirmSubject: f.confirm_subject,
     confirmText: f.confirm_text,
+    width: f.width,
   };
 }
 
@@ -50,6 +57,7 @@ export function bodyOf(v: Values, savedMessage = "") {
     double_opt_in: v.doubleOptIn,
     confirm_subject: v.confirmSubject.trim(),
     confirm_text: v.confirmText.trim(),
+    width: v.width,
   };
 }
 
@@ -153,6 +161,15 @@ export function FormSettings({
           </>
         )}
       </fieldset>
+
+      <NumberField
+        label="Form width (pixels)"
+        value={v.width}
+        min={minWidth}
+        max={maxWidth}
+        hint={`The most room it takes on your site, ${minWidth} to ${maxWidth}. On a phone it fits the screen.`}
+        onChange={(w) => w !== null && set({ width: w })}
+      />
     </div>
   );
 }

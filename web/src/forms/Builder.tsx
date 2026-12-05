@@ -3,8 +3,10 @@
 // fields and content blocks; the canvas draws the form at its width, with its
 // labels and words typed in place; blocks are added by a drag or a click
 // (before the button), moved by a drag or Move up and Move down, and deleted
-// from their frame. Nothing is saved as you go: Save sends the whole layout
-// and the form's settings with its version (docs/form-builder.md, "Saving").
+// from their frame. A selected block's properties, and the form's settings
+// when nothing is selected, are in the panel on the right (MG-153). Nothing
+// is saved as you go: Save sends the whole layout and the form's settings
+// with its version (docs/form-builder.md, "Saving").
 import {
   ArrowLeft,
   EyeOff,
@@ -36,10 +38,11 @@ import { isNoop, zoneDown, zoneUp, type Drag, type Zone } from "../builder/tree"
 import { Badge, LoadFailed, Loading, PageHeader, useLoad } from "../components";
 import { ConfirmDialog } from "../dialog";
 import { useContactFields } from "../pages/Fields";
-import { useTags } from "../pages/Tags";
+import { useTags, type Tag } from "../pages/Tags";
 import {
   addsRequired,
   blockLabel,
+  blockProblem,
   copyOf,
   insert,
   isContent,
@@ -59,10 +62,10 @@ import {
   type FormBlock,
   type FormBlockType,
   type PaletteNew,
-  type TagRef,
 } from "./blocks";
 import { FormBlockView } from "./canvas";
 import { Details } from "./details";
+import { BlockProperties } from "./properties";
 import { bodyOf, FormSettings, valuesOf, type Values } from "./settings";
 
 type FormDrag = Drag<PaletteNew, FormBlockType>;
@@ -108,19 +111,11 @@ const top = (after: string | null): Zone => ({ parent: null, column: null, after
 /** Blocks whose words are typed on the canvas are dragged by their tab, so the mouse can select words. */
 const typedOn = (t: FormBlockType) => isField(t) || t === "heading" || t === "text" || t === "button";
 
-/** What the panel says about a selected block, until it has properties of its own. */
-function aboutBlock(b: FormBlock): string {
-  if (b.type === "button") return "Type its words on the form. It stays the last block.";
-  if (b.type === "hidden") return "It sets the field on everyone who signs up here, and isn't shown on the form.";
-  if (b.type === "email") return "Type its label on the form. Every form asks for an email address, so it can't be deleted.";
-  if (isField(b.type)) return "Type its words on the form. Drag its tab, or use Move up and Move down, to move it.";
-  if (b.type === "heading" || b.type === "text") return "Type on the form to change its words.";
-  return "Drag it, or use Move up and Move down, to move it.";
-}
-
-function Builder({ form: first, tags, fields }: { form: Form; tags: TagRef[]; fields: ContactField[] }) {
+function Builder({ form: first, tags: loadedTags, fields }: { form: Form; tags: Tag[]; fields: ContactField[] }) {
   const api = useApi();
   const navigate = useNavigate();
+  // The account's tags, with any made from the tag choices panel.
+  const [tags, setTags] = useState(loadedTags);
   // The form as last saved or loaded, and this page's own copy of it.
   const [saved, setSaved] = useState(first);
   const [blocks, setBlocks] = useState<FormBlock[]>(first.blocks);
@@ -224,6 +219,13 @@ function Builder({ form: first, tags, fields }: { form: Form; tags: TagRef[]; fi
   }
 
   async function save() {
+    // What the server would refuse, said in the panel's words, with its block selected.
+    const wrong = blocks.find((b) => blockProblem(b));
+    if (wrong) {
+      setFailure({ code: "invalid_form", message: `${blockLabel(wrong, fields)}: ${blockProblem(wrong)}`, hint: "", status: 0 });
+      select(wrong.id);
+      return;
+    }
     if (warn && !warned) {
       setWarned(true);
       return;
@@ -363,8 +365,18 @@ function Builder({ form: first, tags, fields }: { form: Form; tags: TagRef[]; fi
                 <ArrowLeft size={15} aria-hidden="true" />
                 Form settings
               </button>
-              <h2>{blockLabel(current, fields)}</h2>
-              <p className="muted small">{aboutBlock(current)}</p>
+              <BlockProperties
+                key={current.id}
+                block={current}
+                name={blockLabel(current, fields)}
+                fields={fields}
+                tags={tags}
+                offered={offeredTags(blocks)}
+                usedKeys={used}
+                set={(patch) => setBlock(current.id, patch)}
+                addTag={(t) => setTags((list) => (list.some((x) => x.id === t.id) ? list : [...list, t]))}
+                leave={leave}
+              />
             </>
           ) : (
             <FormSettings
@@ -400,7 +412,7 @@ function Builder({ form: first, tags, fields }: { form: Form; tags: TagRef[]; fi
         )}
         <div
           className={`canvas fb-canvas${drag ? " dragging" : ""}`}
-          style={{ maxWidth: `calc(${saved.width}px + 2.5rem)` }}
+          style={{ maxWidth: `calc(${values.width}px + 2.5rem)` }}
           aria-busy={busy}
           aria-label="Form content"
           role="list"

@@ -197,3 +197,44 @@ export function sameBlock(before: FormBlock[], after: FormBlock[], id: string | 
   const i = before.findIndex((b) => b.id === id);
   return i >= 0 && after[i]?.type === before[i].type ? after[i].id : undefined;
 }
+
+/** The email check's words for an image with no alt text (`missing_alt`): on the image's panel, and on the form's page. */
+export const missingAlt = "The image has no alt text, so people who don't load images, or use a screen reader, get nothing.";
+export const missingAltOnForm = "An image has no alt text, so people who don't load images, or use a screen reader, get nothing.";
+
+/** Whether a form has an image with no alt text, which is a warning, as in emails. */
+export const lacksAlt = (blocks: FormBlock[]) => blocks.some((b) => b.type === "image" && !b.alt.trim());
+
+/**
+ * What a block needs before the form can be saved, in the panel's words, or
+ * nothing: the server refuses these, so the builder says so first (MG-153).
+ */
+export function blockProblem(b: FormBlock): string | undefined {
+  switch (b.type) {
+    case "field": {
+      if (b.input !== "dropdown") return undefined;
+      if (b.options.length === 0) return "A dropdown needs at least one option.";
+      if (b.options.length > maxOptions) return `A dropdown has at most ${maxOptions} options.`;
+      const seen = new Set<string>();
+      for (const [i, raw] of b.options.entries()) {
+        const o = raw.trim();
+        if (!o) return `Option ${i + 1} is empty. Type it, or remove it.`;
+        if (seen.has(o)) return `“${o}” is in the options twice.`;
+        seen.add(o);
+      }
+      return undefined;
+    }
+    case "tag_choices":
+      return b.choices.length === 0 ? "Pick at least one tag to offer." : undefined;
+    case "consent":
+      return b.text.trim() ? undefined : "Write what people agree to.";
+    case "hidden":
+      return b.value.trim() ? undefined : "Give it a value to set.";
+    case "image":
+      return b.src.trim() ? undefined : "Choose a picture.";
+    case "button":
+      return b.text.trim() ? undefined : "Give the button some words.";
+    default:
+      return undefined;
+  }
+}
