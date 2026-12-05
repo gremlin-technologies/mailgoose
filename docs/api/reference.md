@@ -3099,8 +3099,8 @@ Responses:
 - CLI: `mailgoose automation activate`, `mailgoose automation delete`, `mailgoose automation discard-changes`, `mailgoose automation export`, `mailgoose automation get`, `mailgoose automation import`, `mailgoose automation list`, `mailgoose automation pause`, `mailgoose automation publish`, `mailgoose automation rename`, `mailgoose automation report`, `mailgoose automation resume`, `mailgoose automation runs`, `mailgoose automation runs remove`, `mailgoose automation step add`, `mailgoose automation step move`, `mailgoose automation step remove`, `mailgoose automation step update`, `mailgoose automation test`, `mailgoose automation trigger`, `mailgoose automation update`
 
 The account's automations by name, each with its draft, its live
-version (null until it's first turned on) and the draft's
-`problems`. An account has at most `automation_limit` of them
+version (null until it's first turned on), the draft's
+`problems` and a `summary` of its runs. An account has at most `automation_limit` of them
 (`getPlan`), in any state.
 
 | Parameter | In | Type | Required | Description |
@@ -5633,8 +5633,26 @@ A gap in the draft to fill before it can be turned on.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `data` | array of [Automation](#schema-automation) | yes |  |
+| `data` | array of [AutomationListItem](#schema-automationlistitem) | yes |  |
 | `next_cursor` | string or null | yes |  |
+
+<a id="schema-automationlistitem"></a>
+
+### AutomationListItem
+
+Type: [Automation](#schema-automation) and object
+
+<a id="schema-automationsummary"></a>
+
+### AutomationSummary
+
+An automation's headline numbers on the list (MG-144), the same as
+its report's (`getAutomationReport`); zeros for one with no runs.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `started_last_30_days` | integer | yes | Runs that started in the last 30 days (the report's `last_30_days.started`). |
+| `completed` | integer | yes | Runs that went through every step, all time (the report's `all_time.completed`). |
 
 <a id="schema-createautomationrequest"></a>
 

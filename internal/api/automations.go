@@ -126,9 +126,22 @@ type automationSendStepJSON struct {
 	EmailChangedSincePublish bool   `json:"email_changed_since_publish"`
 }
 
+// automationListItem is apigen.AutomationListItem: an automation with its
+// runs' summary (MG-144).
+type automationListItem struct {
+	automationJSON
+	Summary automationRunSummaryJSON `json:"summary"`
+}
+
+// automationRunSummaryJSON is the API's AutomationSummary.
+type automationRunSummaryJSON struct {
+	StartedLast30Days int `json:"started_last_30_days"`
+	Completed         int `json:"completed"`
+}
+
 type automationListJSON struct {
-	Data       []automationJSON `json:"data"`
-	NextCursor *string          `json:"next_cursor"`
+	Data       []automationListItem `json:"data"`
+	NextCursor *string              `json:"next_cursor"`
 }
 
 func toAutomationJSON(a *automations.Automation) automationJSON {
@@ -215,9 +228,21 @@ func (s *Server) ListAutomations(w http.ResponseWriter, r *http.Request, params 
 		return
 	}
 	page := NewPage(as, pr.Limit, func(a *automations.Automation) string { return a.Name + "\x00" + a.ID })
-	out := automationListJSON{Data: make([]automationJSON, len(page.Data)), NextCursor: page.NextCursor}
+	// Each automation's run summary, for the whole page in one query
+	// (MG-144), as the campaigns list does its reports' (MG-111).
+	ids := make([]string, len(page.Data))
 	for i, a := range page.Data {
-		out.Data[i] = toAutomationJSON(a)
+		ids[i] = a.ID
+	}
+	sums, err := s.Automations.Summaries(r.Context(), c.AccountID, ids)
+	if s.automationError(w, r, err) {
+		return
+	}
+	out := automationListJSON{Data: make([]automationListItem, len(page.Data)), NextCursor: page.NextCursor}
+	for i, a := range page.Data {
+		sum := sums[a.ID]
+		out.Data[i] = automationListItem{automationJSON: toAutomationJSON(a),
+			Summary: automationRunSummaryJSON{StartedLast30Days: sum.StartedRecent, Completed: sum.Completed}}
 	}
 	writeJSON(w, http.StatusOK, out)
 }

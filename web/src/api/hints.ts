@@ -82,6 +82,7 @@ export const WEB_HINTS: Record<string, string> = {
   unknown_tag: "Pick one of your tags.",
   unknown_email: "Pick one of your emails.",
   email_in_use: "Give those automations' send steps another email, then delete this one.",
+  automation_exists: "Automation names are unique. Pick another name.",
   automation_status: "Its page shows its status: a draft is turned on first, and a paused automation is resumed.",
   no_send_steps: "Add a step that sends an email, then send the test again.",
   run_not_found: "Reload the automation's page to see who's in it now.",

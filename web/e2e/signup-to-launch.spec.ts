@@ -16,6 +16,7 @@ test("sign up, set up, design, test and launch a campaign", async ({ page }, tes
   const started = Date.now();
   let emailPath = "";
   let campaignPath = "";
+  let automationPath = "";
   await test.step("sign up with the emailed code", () => signUp(page, n));
 
   await test.step("add and verify a sending domain", async () => {
@@ -95,6 +96,24 @@ test("sign up, set up, design, test and launch a campaign", async ({ page }, tes
 
   console.log(`${testInfo.project.name}: signup to launched campaign in ${((Date.now() - started) / 1000).toFixed(1)}s`);
 
+  await test.step("start an automation on a new tag (MG-144)", async () => {
+    await page.goto("/automations");
+    await page.getByRole("button", { name: "New automation" }).click();
+    const dialog = page.getByRole("dialog", { name: "New automation" });
+    await dialog.getByLabel("Name", { exact: true }).fill(`Welcome ${run}`);
+    await dialog.getByLabel(/Tag is added/).check();
+    await dialog.getByRole("combobox", { name: "Tag" }).selectOption({ label: "New tag…" });
+    await dialog.getByLabel("New tag name", { exact: true }).fill(`vip-${run}`);
+    await dialog.getByRole("button", { name: "Add tag" }).click();
+    await expect(dialog.getByRole("combobox", { name: "Tag" }).locator("option:checked")).toHaveText(`vip-${run}`);
+    await dialog.getByRole("button", { name: "Create automation" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: `Welcome ${run}` })).toBeVisible();
+    await expect(page.getByText(`Trigger: Tag vip-${run} added.`)).toBeVisible();
+    automationPath = new URL(page.url()).pathname;
+    await page.getByRole("main").getByRole("link", { name: "Automations" }).click();
+    await expect(page.getByRole("link", { name: `Welcome ${run}` })).toBeVisible();
+  });
+
   // MG-59: axe on every main page, filled in by the flow above, in one
   // browser (the rules don't depend on the engine). Unlike the unit tests'
   // axe check, this one sees real layout, so it checks color contrast too.
@@ -108,6 +127,8 @@ test("sign up, set up, design, test and launch a campaign", async ({ page }, tes
       campaignPath,
       `${campaignPath}/report`,
       "/campaigns/new",
+      "/automations",
+      automationPath,
       "/contacts",
       "/contacts/import",
       "/tags",
@@ -128,6 +149,14 @@ test("sign up, set up, design, test and launch a campaign", async ({ page }, tes
       }
     };
     for (const path of signedIn) await check(path);
+    // The new automation dialog, open over its page.
+    await page.goto("/automations");
+    await page.getByRole("button", { name: "New automation" }).click();
+    await expect(page.getByRole("dialog", { name: "New automation" })).toBeVisible();
+    const dialog = await new AxeBuilder({ page }).withTags(axeTags).analyze();
+    for (const v of dialog.violations) {
+      found.push(`/automations (New automation): ${v.id} (${v.impact}) ${v.help}: ${v.nodes.map((node) => node.target.join(" ")).join(", ")}`);
+    }
     await page.context().clearCookies();
     for (const path of signedOut) await check(path);
     expect(found, "accessibility violations").toEqual([]);

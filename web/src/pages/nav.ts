@@ -11,6 +11,7 @@ import {
   Settings,
   Tag,
   Users,
+  Workflow,
   type LucideIcon,
 } from "lucide-react";
 
@@ -29,6 +30,13 @@ export const navPages: NavPage[] = [
     label: "Campaigns",
     about: "Send an email to your contacts, test it first, and see each campaign's report.",
     icon: Send,
+    group: "Marketing",
+  },
+  {
+    path: "/automations",
+    label: "Automations",
+    about: "Send emails on their own when someone signs up through a form, or a tag is added or removed.",
+    icon: Workflow,
     group: "Marketing",
   },
   { path: "/contacts", label: "Contacts", about: "Add, import and export the people on your list.", icon: Users, group: "Marketing" },

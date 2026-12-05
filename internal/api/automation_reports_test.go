@@ -240,6 +240,24 @@ func TestAutomationReportAndRuns(t *testing.T) {
 		t.Errorf("st_send02: %+v", s)
 	}
 
+	// The list carries the same headline numbers (MG-144).
+	rec = do(t, h, bearer(request(http.MethodGet, "/v1/automations"))(t))
+	var list struct {
+		Data []struct {
+			ID      string `json:"id"`
+			Summary *struct {
+				StartedLast30Days int `json:"started_last_30_days"`
+				Completed         int `json:"completed"`
+			} `json:"summary"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil || rec.Code != http.StatusOK || len(list.Data) != 1 {
+		t.Fatalf("list: %d %s", rec.Code, rec.Body)
+	}
+	if a := list.Data[0]; a.ID != aid || a.Summary == nil || a.Summary.StartedLast30Days != 4 || a.Summary.Completed != 1 {
+		t.Errorf("list summary: %s", rec.Body)
+	}
+
 	// The runs, newest first, two to a page, and filtered.
 	var page struct {
 		Data []struct {

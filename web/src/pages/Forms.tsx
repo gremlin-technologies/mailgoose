@@ -2,11 +2,37 @@ import { useCallback, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { useApi } from "../api/context";
-import { attempt, type Failure } from "../api/result";
+import { attempt, type Failure, type Result } from "../api/result";
 import type { components } from "../api/schema";
 import { Badge, FailureNotice, LoadFailed, Loading, PageHeader, useLoad } from "../components";
 
 type Page = components["schemas"]["FormList"];
+export type SignupForm = Page["data"][number];
+type ApiClient = ReturnType<typeof useApi>;
+
+/** Most pages of forms the app reads in one go: 1,000 forms. */
+const maxFormPages = 10;
+
+/** Every signup form on the account, following next_cursor; for menus. */
+export async function loadAllForms(api: ApiClient): Promise<Result<SignupForm[]>> {
+  const forms: SignupForm[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < maxFormPages; page++) {
+    const res = await attempt(() => api.GET("/v1/forms", { params: { query: { limit: 100, cursor } } }));
+    if (!res.ok) return res;
+    forms.push(...(res.data?.data ?? []));
+    cursor = res.data?.next_cursor ?? undefined;
+    if (!cursor) break;
+  }
+  return { ok: true, data: forms };
+}
+
+/** The account's signup forms, loaded when the page opens. */
+export function useForms() {
+  const api = useApi();
+  const load = useCallback(() => loadAllForms(api), [api]);
+  return useLoad(load);
+}
 
 /** The account's signup forms with their counts, and a form to start a new one. */
 export function Forms() {

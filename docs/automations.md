@@ -507,6 +507,12 @@ has `automations`: each automation it's in, or whose newest run there
 ended in the last 30 days, with that run. A draft-scope key reads reports
 and runs, but can't remove a run.
 
+**As built (MG-144):** each item of `GET /v1/automations` (`automation
+list`) carries a `summary`: `started_last_30_days` and `completed` (all
+time), the same as its report's `last_30_days.started` and
+`all_time.completed`, counted for the whole page in one query, so the
+Automations page needs no report per row.
+
 ## The builder
 
 ### What we take from Mailchimp's flow builder
@@ -616,6 +622,19 @@ styled with the design system's tokens.
 - **The Automations page:** a table like Campaigns: name, trigger, status,
   started in the last 30 days, completed; **New automation** asks for a name
   and a trigger, then opens the chart.
+  **As built (MG-144):** the side menu's Automations (Lucide `workflow`)
+  sits right after Campaigns. The list is one page sorted by name, the
+  trigger in words ("Signs up through Newsletter form", "Tag VIP added",
+  "Tag VIP removed", "Signs up through any form"), its status, and the
+  counts from each item's `summary` (below), with "3 of 20 automations"
+  under it. With none, the empty state is one line and **New
+  automation**. **New automation** is a dialog: a name, the trigger as
+  three choices (form signup first, with "Any form" by default), then a
+  form picker or a tag picker whose "New tag…" makes the tag at once and
+  picks it; a tag trigger needs its tag before it's made. It opens
+  `/automations/{id}`, which shows the name, status and trigger until the
+  chart (MG-145). At `automation_limit` (`GET /v1/plan`) the button is
+  replaced by the limit's message.
 - **Turning on and publishing** use a dialog like the launch's: the summary,
   the check's warnings, and a confirm.
 - **Phones:** the chart works at phone width (the columns of a wide branch

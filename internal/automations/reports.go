@@ -247,6 +247,44 @@ func (s *Service) Report(ctx context.Context, accountID, id string) (*Report, er
 	return rep, nil
 }
 
+// Summary is an automation's headline numbers on the automations list
+// (MG-144): the report's last 30 days started and all time completed.
+type Summary struct {
+	// StartedRecent counts the runs that started in the last
+	// ReportWindow, as Report's Recent.Started does.
+	StartedRecent int
+	// Completed counts every run that completed, as Report's
+	// AllTime.Completed does.
+	Completed int
+}
+
+// Summaries counts the headline numbers of the account's automations with
+// the given ids, in one query. An automation with no runs, or that isn't
+// the account's, is left out of the map (its numbers are zero).
+func (s *Service) Summaries(ctx context.Context, accountID string, ids []string) (map[string]Summary, error) {
+	out := make(map[string]Summary, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := s.DB.Query(ctx, `
+		SELECT automation_id::text, count(*) FILTER (WHERE started_at >= $3), count(*) FILTER (WHERE status = 'completed')
+		FROM automation_runs WHERE account_id = $1 AND automation_id = ANY($2::uuid[])
+		GROUP BY 1`, accountID, ids, s.now().Add(-ReportWindow))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var sum Summary
+		if err := rows.Scan(&id, &sum.StartedRecent, &sum.Completed); err != nil {
+			return nil, err
+		}
+		out[id] = sum
+	}
+	return out, rows.Err()
+}
+
 // Run is one contact's way through an automation, as the runs list and
 // the contact's page show it.
 type Run struct {

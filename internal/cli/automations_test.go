@@ -86,12 +86,15 @@ func TestAutomationCommands(t *testing.T) {
 	}
 
 	out := must("automation", "list")
-	if !strings.Contains(out, "Signups") || !strings.Contains(out, "Welcome series") || !strings.Contains(out, "loses tag") {
+	if !strings.Contains(out, "Signups") || !strings.Contains(out, "Welcome series") || !strings.Contains(out, "loses tag") ||
+		!strings.Contains(out, "STARTED (30 DAYS)") || !strings.Contains(out, "COMPLETED") {
 		t.Errorf("list: %q", out)
 	}
 	must("automation", "list", "--json")
 	if v := h.jsonOut(t); len(v["data"].([]any)) != 2 {
 		t.Errorf("list --json: %v", v)
+	} else if sum, _ := v["data"].([]any)[0].(map[string]any)["summary"].(map[string]any); sum["started_last_30_days"] != 0.0 || sum["completed"] != 0.0 {
+		t.Errorf("list --json summary (MG-144): %v", v["data"])
 	}
 
 	if code := h.run("automation", "delete", "Signups"); code != ExitUsage {

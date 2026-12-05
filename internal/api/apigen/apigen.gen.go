@@ -3052,8 +3052,73 @@ type AutomationEndReason string
 
 // AutomationList defines model for AutomationList.
 type AutomationList struct {
-	Data       []Automation `json:"data"`
-	NextCursor *string      `json:"next_cursor"`
+	Data       []AutomationListItem `json:"data"`
+	NextCursor *string              `json:"next_cursor"`
+}
+
+// AutomationListItem defines model for AutomationListItem.
+type AutomationListItem struct {
+	// ActivatedAt When it was first turned on; null until then.
+	ActivatedAt *time.Time `json:"activated_at"`
+	CreatedAt   time.Time  `json:"created_at"`
+
+	// Draft An automation's definition document: its trigger, whether a contact
+	// may go through it more than once, and its steps, at most 50
+	// counting those on if/else paths. Every setting is shown, with null
+	// for one not chosen yet; the draft's `problems` list those gaps.
+	Draft AutomationDefinition `json:"draft"`
+
+	// DraftVersion Counts the draft's changes; a rename doesn't count.
+	DraftVersion int `json:"draft_version"`
+
+	// HasUnpublishedChanges The draft differs from the live version, so its changes reach
+	// runs only once published. False for a draft automation, which
+	// has no live version yet.
+	HasUnpublishedChanges bool   `json:"has_unpublished_changes"`
+	Id                    string `json:"id"`
+
+	// Live The published definition runs use; null until the automation is first turned on.
+	Live *AutomationDefinition `json:"live"`
+
+	// LiveVersion The live version's number; null until the automation is first turned on.
+	LiveVersion *int `json:"live_version"`
+
+	// LoopStoppedAt When this automation was last part of a loop between
+	// automations that was stopped: one automation's add or remove
+	// tag step set off another's trigger more than 3 deep (counting
+	// from the person, form or API change that started it), so
+	// nothing more was started. Set on the automation whose trigger
+	// the event matched and on the one whose step made it. Null when
+	// no loop was stopped since the automation was last published.
+	LoopStoppedAt *time.Time `json:"loop_stopped_at"`
+
+	// Name Examples: Welcome series
+	Name string `json:"name"`
+
+	// PausedReason Why a paused automation is paused: `suspended` when the
+	// account's suspension paused it (it stays paused once the
+	// suspension is lifted, until it's resumed); null when its owner
+	// paused it, and when it isn't paused.
+	PausedReason *string `json:"paused_reason"`
+
+	// Problems The draft's gaps, the trigger's first, then each step's in path order. Empty when it's complete.
+	Problems []AutomationProblem `json:"problems"`
+
+	// SendSteps The live version's send steps, in path order, each with the
+	// email it sends as published and whether that email changed
+	// since (`email_changed_since_publish`). Empty until the
+	// automation is first turned on.
+	SendSteps []AutomationSendStep `json:"send_steps"`
+
+	// Status `draft`: edited freely, nothing runs. `active`: runs start when the
+	// trigger fires. `paused`: no new runs, and runs in progress hold
+	// where they are.
+	Status AutomationStatus `json:"status"`
+
+	// Summary An automation's headline numbers on the list (MG-144), the same as
+	// its report's (`getAutomationReport`); zeros for one with no runs.
+	Summary   AutomationSummary `json:"summary"`
+	UpdatedAt time.Time         `json:"updated_at"`
 }
 
 // AutomationPath A path of the automation: `trigger` for the trigger's (top-level)
@@ -3287,6 +3352,16 @@ type AutomationStepReport struct {
 
 // AutomationStepReportType defines model for AutomationStepReport.Type.
 type AutomationStepReportType string
+
+// AutomationSummary An automation's headline numbers on the list (MG-144), the same as
+// its report's (`getAutomationReport`); zeros for one with no runs.
+type AutomationSummary struct {
+	// Completed Runs that went through every step, all time (the report's `all_time.completed`).
+	Completed int `json:"completed"`
+
+	// StartedLast30Days Runs that started in the last 30 days (the report's `last_30_days.started`).
+	StartedLast30Days int `json:"started_last_30_days"`
+}
 
 // AutomationTestResult defines model for AutomationTestResult.
 type AutomationTestResult struct {

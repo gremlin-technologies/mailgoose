@@ -2167,8 +2167,8 @@ export interface paths {
         /**
          * List automations
          * @description The account's automations by name, each with its draft, its live
-         *     version (null until it's first turned on) and the draft's
-         *     `problems`. An account has at most `automation_limit` of them
+         *     version (null until it's first turned on), the draft's
+         *     `problems` and a `summary` of its runs. An account has at most `automation_limit` of them
          *     (`getPlan`), in any state.
          */
         get: operations["listAutomations"];
@@ -4077,8 +4077,21 @@ export interface components {
             updated_at: string;
         };
         AutomationList: {
-            data: components["schemas"]["Automation"][];
+            data: components["schemas"]["AutomationListItem"][];
             next_cursor: string | null;
+        };
+        AutomationListItem: components["schemas"]["Automation"] & {
+            summary: components["schemas"]["AutomationSummary"];
+        };
+        /**
+         * @description An automation's headline numbers on the list (MG-144), the same as
+         *     its report's (`getAutomationReport`); zeros for one with no runs.
+         */
+        AutomationSummary: {
+            /** @description Runs that started in the last 30 days (the report's `last_30_days.started`). */
+            started_last_30_days: number;
+            /** @description Runs that went through every step, all time (the report's `all_time.completed`). */
+            completed: number;
         };
         CreateAutomationRequest: {
             /**

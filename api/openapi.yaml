@@ -4193,8 +4193,8 @@ paths:
       summary: List automations
       description: |
         The account's automations by name, each with its draft, its live
-        version (null until it's first turned on) and the draft's
-        `problems`. An account has at most `automation_limit` of them
+        version (null until it's first turned on), the draft's
+        `problems` and a `summary` of its runs. An account has at most `automation_limit` of them
         (`getPlan`), in any state.
       tags: [automations]
       security:
@@ -7701,9 +7701,32 @@ components:
         data:
           type: array
           items:
-            $ref: "#/components/schemas/Automation"
+            $ref: "#/components/schemas/AutomationListItem"
         next_cursor:
           type: [string, "null"]
+    AutomationListItem:
+      allOf:
+        - $ref: "#/components/schemas/Automation"
+        - type: object
+          required: [summary]
+          properties:
+            summary:
+              $ref: "#/components/schemas/AutomationSummary"
+    AutomationSummary:
+      type: object
+      required: [started_last_30_days, completed]
+      description: |
+        An automation's headline numbers on the list (MG-144), the same as
+        its report's (`getAutomationReport`); zeros for one with no runs.
+      properties:
+        started_last_30_days:
+          type: integer
+          minimum: 0
+          description: Runs that started in the last 30 days (the report's `last_30_days.started`).
+        completed:
+          type: integer
+          minimum: 0
+          description: Runs that went through every step, all time (the report's `all_time.completed`).
     CreateAutomationRequest:
       type: object
       required: [name]

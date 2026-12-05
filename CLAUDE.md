@@ -104,6 +104,14 @@ scope; they only show where an idea came from.
   `sending.sendTests` (50 a day per copy, no credits, `[Test] `); a step
   with problems is skipped and listed, the rest go; no send steps is 422
   `no_send_steps`; copies name no campaign.
+  MG-144 (Dec 5): the Automations page (side menu after Campaigns,
+  Lucide `workflow`) lists name, trigger in words, status, started in
+  the last 30 days and completed, from a new `summary` on each
+  `GET /v1/automations` item (one query, `automations.Summaries`); New
+  automation is a dialog (name, trigger, its form or a tag, with
+  `TagPicker` making a new tag) that opens `/automations/:id`, a
+  placeholder until MG-145; at `automation_limit` the button becomes the
+  limit's message. The app's one dialog shell is `web/src/dialog.tsx`.
 - Form builder (Dec 4, owner ask; spec proposed): signup forms become a
   list of blocks edited by drag and drop with the email designer's shared
   parts (`web/src/builder/`): email, names, contact fields (text or
