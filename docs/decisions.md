@@ -4,6 +4,51 @@ Newest first. Each entry says who decided and whether it's confirmed. Anything
 marked **recommended** is a proposal the owner hasn't confirmed yet; treat it as
 the default until the owner does, but don't build anything hard to undo on it.
 
+## 2026-12-05: Signup forms in the agent guide, and an end-to-end check, as built (MG-154; reversible defaults)
+
+MG-154 finishes the form builder tickets MG-149 to MG-154:
+`docs/form-builder.md` is now marked built for them, with as-built notes;
+the hosted page (MG-155) is still to build. No endpoint or command is new
+or changed. Where the ticket left a choice:
+
+- **The worked example is a footer form** in the guide's "Contacts and
+  signup forms" section: a heading, email, first name, a required dropdown
+  (`team_size`: "Just me", "2 to 10", "11 or more"), tag choices of two
+  tags with their own labels, consent with a privacy link, a hidden
+  `origin` = `footer` (MG-149's note: `source` is reserved) and the button,
+  in a `form.json` made with `form create --file`. The tags are made first
+  and their ids put in the file, since tag choices take ids. Other option:
+  build the form with flags and `form update --file` from `form get`.
+- **The guide's rule for forms already on sites:** before saving a change
+  that makes old code fail (a new required field, consent or required tag
+  choices, a dropdown option or tag choice taken away, a field made
+  required), tell the person; after any change, give them the new embed
+  code. It's guidance, as the builder's warning is; nothing refuses the
+  save.
+- **"Runs as written" is checked from the guide's own text:** the JSON
+  block after "A worked example: a signup form" is read from
+  `internal/cli/agentguide.md` by `TestAgentGuideFormExample`
+  (`internal/forms`: the layout passes the API's checks and its embed code
+  has the dropdown, the tag choices and the consent box, but no hidden
+  input) and by `scripts/e2e-cli.sh` (made with the CLI against the local
+  stack, a signup posted as the embed code posts it, confirmed from the
+  emailed link, and the contact checked for `team_size`, `origin` and its
+  tag). There's no `internal/api` Go test for it: the CLI run covers the
+  API, signups and the confirmation end to end, and `TestGuideFlagsExist`
+  covers the guide's flags as before.
+- **The browser check extends MG-152's builder test** in
+  `web/e2e/form-blocks.spec.ts` rather than adding a spec: after the form
+  is built and saved, the embed code is copied from the form's page ("Form
+  HTML"), served in a site's page by the test (`http://site.example/`,
+  through Playwright's routing), signed up through with a dropdown value
+  and a ticked tag, confirmed with the link from the captured confirmation
+  email (`linkIn` in `web/e2e/helpers.ts`), and the contact is checked
+  through the API and on its page in the app (field value and tag). It
+  runs in all four browsers, as that test does.
+- **Alpha guide notes are kept in `docs/public-site.md`** ("Alpha guide
+  notes to publish"), since the guide lives in mailgoose-public; this
+  ticket adds the one for drag-and-drop forms.
+
 ## 2026-12-05: Form block properties and form settings, as built (MG-153; reversible defaults)
 
 MG-153 gives each form block its properties in the builder's panel

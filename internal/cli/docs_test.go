@@ -73,6 +73,10 @@ func TestDocsPrintsTheAgentGuide(t *testing.T) {
 		"A worked example: a welcome series", // MG-148
 		`mailgoose automation activate "Welcome series" --confirm <code>`, // turning on takes the code
 		"Never turn an automation on, or publish changes to one, on your own.",
+		"A worked example: a signup form", // MG-154
+		"mailgoose form create --file form.json --json",
+		"mailgoose form update <form-id> --file form.json --json",
+		"Changing a form that's already on a site",
 	} {
 		if !strings.Contains(guide, want) {
 			t.Errorf("the guide lacks %q", want)

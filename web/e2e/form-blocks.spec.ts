@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
-import { axeTags, names, signUp } from "./helpers";
+import { axeTags, linkIn, names, signUp, waitForMail } from "./helpers";
 
 // MG-150: a signup form with every block type, made through the API, drawn
 // by its embed code in a site's page: axe finds nothing (with real layout,
@@ -90,11 +90,15 @@ test("a form with every block type passes axe and takes a signup", async ({ page
 // customer would have them already): a dropdown, tag choices and consent,
 // added from the palette, saved past the required-field warning, and the
 // API's layout matching what the canvas shows. MG-153 adds an option to the
-// dropdown in its properties panel before the save.
+// dropdown in its properties panel before the save. MG-154 takes the path to
+// its end: the embed code copied from the form's page into a site's page, a
+// signup with a dropdown value and a ticked tag, the confirmation email's
+// link, and the contact with its field value and tag.
 
 type Block = { id: string; type: string; key?: string; input?: string; options?: string[]; choices?: { tag_id: string }[]; text?: string };
+type Contact = { id: string; status: string; fields: Record<string, string>; tags: { id: string; name: string }[] };
 
-test("a form with a dropdown, tag choices and consent is built and saved in the builder", async ({ page }, testInfo) => {
+test("a form with a dropdown, tag choices and consent is built in the builder and takes a confirmed signup", async ({ page }, testInfo) => {
   const n = names(testInfo.project.name);
   await test.step("sign up with the emailed code", () => signUp(page, n));
 
@@ -182,5 +186,58 @@ test("a form with a dropdown, tag choices and consent is built and saved in the 
     await expect(canvas).toBeVisible();
     expect(await shown()).toEqual(["Email block", "Team size block", "Tag choices block", "Consent block", "Button block"]);
     await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+  });
+
+  const subscriber = `success+form-${n.run}@simulator.amazonses.com`;
+  await test.step("paste the saved embed code into a site's page and sign up through it", async () => {
+    await page.goto(`/forms/${formId}`);
+    const code = page.getByRole("textbox", { name: "Form HTML", exact: true });
+    await expect(code).toHaveValue(/<select name="field_team_size">/);
+    const html = await code.inputValue();
+    // A customer's own site, served by the test, with the code pasted in.
+    const site = "http://site.example/newsletter";
+    await page.route(site, (route) =>
+      route.fulfill({
+        contentType: "text/html; charset=utf-8",
+        body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>A customer's site</title></head><body><main><h1>Our newsletter</h1>${html}</main></body></html>`,
+      }),
+    );
+    await page.goto(site);
+    await page.getByRole("textbox", { name: "Email (required)", exact: true }).fill(subscriber);
+    await page.getByRole("combobox", { name: "Team size", exact: true }).selectOption("Medium");
+    await page.getByRole("checkbox", { name: tagName, exact: true }).check();
+    await page.getByRole("checkbox", { name: /^Yes, send me emails/ }).check();
+    await page.getByRole("button", { name: "Subscribe", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Thanks!", exact: true })).toBeVisible();
+    await expect(page.getByText(/Check your inbox for an email to confirm it/)).toBeVisible();
+  });
+
+  await test.step("confirm with the link in the confirmation email", async () => {
+    const mail = await waitForMail(subscriber, "Please confirm your subscription");
+    const link = linkIn(mail, "/confirm/");
+    expect(link, "a confirm link in the email").toBeTruthy();
+    // Opening the link changes nothing; its page's button confirms.
+    await page.goto(link!);
+    await page.getByRole("button", { name: "Confirm my subscription", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "You're subscribed", exact: true })).toBeVisible();
+  });
+
+  await test.step("the contact has the dropdown's value and the ticked tag", async () => {
+    const res = await page.request.get(`/v1/contacts?email=${encodeURIComponent(subscriber)}`);
+    expect(res.ok(), await res.text()).toBe(true);
+    const contact = ((await res.json()) as { data: Contact[] }).data[0];
+    expect(contact, "the contact who signed up").toBeTruthy();
+    expect(contact.status).toBe("subscribed");
+    expect(contact.fields).toEqual({ team_size: "Medium" });
+    expect(contact.tags.map((tag) => tag.name)).toEqual([tagName]);
+
+    // And the contact's page in the app shows both.
+    await page.goto(`/contacts/${contact.id}`);
+    const fields = page.getByRole("group", { name: "Fields", exact: true });
+    await expect(fields.getByRole("textbox", { name: "Team size", exact: true })).toHaveValue("Medium");
+    await expect(page.getByRole("button", { name: `Remove tag ${tagName}`, exact: true })).toBeVisible();
+
+    const form = await page.request.get(`/v1/forms/${formId}`);
+    expect(await form.json()).toMatchObject({ signups: 1, confirmations: 1 });
   });
 });

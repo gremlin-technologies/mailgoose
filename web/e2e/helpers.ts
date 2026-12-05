@@ -41,6 +41,16 @@ export async function waitForMail(to: string, has: string): Promise<string> {
   return found!;
 }
 
+/**
+ * The first link in a captured message whose address holds `path`, with
+ * quoted-printable's soft line breaks joined first.
+ */
+export function linkIn(mail: string, path: string): string | undefined {
+  const text = mail.replace(/=\r?\n/g, "");
+  const escaped = path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`https?://[^\\s"<>]+${escaped}[A-Za-z0-9_-]+`).exec(text)?.[0];
+}
+
 export async function signUp(page: Page, { run, owner }: Names) {
   await page.goto("/signup");
   await page.getByLabel("Email", { exact: true }).fill(owner);
