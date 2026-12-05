@@ -149,7 +149,7 @@ test("sign up, set up, design, test and launch a campaign", async ({ page }, tes
     await expect(trigger).toBeVisible();
     await expect(chart.getByRole("group", { name: "Yes path" })).toBeVisible();
     await expect(chart.getByRole("group", { name: "No path" })).toBeVisible();
-    await expect(chart.getByText("End")).toHaveCount(2);
+    await expect(chart.getByText("End", { exact: true })).toHaveCount(2);
 
     // The keyboard path through the branch.
     await trigger.focus();
