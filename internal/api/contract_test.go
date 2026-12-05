@@ -2,12 +2,14 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/pb33f/libopenapi"
@@ -1430,44 +1432,71 @@ type specOperation struct {
 	statuses         []int
 }
 
+// loadContract parses the spec and builds its validator. Both take seconds
+// under -race, so they're done once and shared by the tests that read them
+// (MG-156); the validator is safe for concurrent use. Problems with the
+// spec are reported to every caller.
 func loadContract(t *testing.T) (validator.Validator, []specOperation) {
 	t.Helper()
+	c := loadedContract()
+	for _, p := range c.problems {
+		t.Error(p)
+	}
+	if c.fatal != "" {
+		t.Fatal(c.fatal)
+	}
+	return c.v, c.ops
+}
+
+type contract struct {
+	v        validator.Validator
+	ops      []specOperation
+	problems []string // each fails the test that loads the spec
+	fatal    string   // stops it
+}
+
+var loadedContract = sync.OnceValue(func() contract {
+	var c contract
 	spec, err := os.ReadFile(specPath)
 	if err != nil {
-		t.Fatal(err)
+		c.fatal = err.Error()
+		return c
 	}
 	doc, err := libopenapi.NewDocument(spec)
 	if err != nil {
-		t.Fatalf("parse spec: %v", err)
+		c.fatal = fmt.Sprintf("parse spec: %v", err)
+		return c
 	}
 	model, err := doc.BuildV3Model()
 	if err != nil {
-		t.Fatalf("build spec model: %v", err)
+		c.fatal = fmt.Sprintf("build spec model: %v", err)
+		return c
 	}
-	var ops []specOperation
 	for path, item := range model.Model.Paths.PathItems.FromOldest() {
 		for method, op := range item.GetOperations().FromOldest() {
 			o := specOperation{id: op.OperationId, method: strings.ToUpper(method), path: path}
 			if op.OperationId == "" {
-				t.Errorf("%s %s has no operationId", o.method, path)
+				c.problems = append(c.problems, fmt.Sprintf("%s %s has no operationId", o.method, path))
 			}
 			for code := range op.Responses.Codes.KeysFromOldest() {
 				n, err := strconv.Atoi(code)
 				if err != nil {
-					t.Errorf("%s: response %q: use explicit status codes", op.OperationId, code)
+					c.problems = append(c.problems, fmt.Sprintf("%s: response %q: use explicit status codes", op.OperationId, code))
 					continue
 				}
 				o.statuses = append(o.statuses, n)
 			}
-			ops = append(ops, o)
+			c.ops = append(c.ops, o)
 		}
 	}
 	v, errs := validator.NewValidator(doc)
 	if len(errs) > 0 {
-		t.Fatalf("build validator: %v", errs)
+		c.fatal = fmt.Sprintf("build validator: %v", errs)
+		return c
 	}
-	return v, ops
-}
+	c.v = v
+	return c
+})
 
 // TestContract runs every operation in api/openapi.yaml against a test server.
 func TestContract(t *testing.T) {
@@ -1478,18 +1507,41 @@ func TestContract(t *testing.T) {
 	known := map[string]bool{}
 	for _, op := range ops {
 		known[op.id] = true
+		// Operations and their cases run in parallel (MG-156): each case
+		// makes its own server, database and account, so none sees another's
+		// rows. A case must not change package state that another could read.
 		t.Run(op.id, func(t *testing.T) {
+			t.Parallel()
 			cases, ok := contractCases[op.id]
 			if !ok {
 				t.Fatalf("%s %s has no entry in contractCases", op.method, op.path)
 			}
+			var mu sync.Mutex // guards tested and skipped
 			tested := map[int]bool{}
 			skipped := false
+			// Cleanup runs once every case, parallel ones included, has
+			// finished.
+			t.Cleanup(func() {
+				mu.Lock()
+				defer mu.Unlock()
+				if skipped {
+					t.Log("some cases were skipped (no test database), so response coverage isn't checked")
+					return
+				}
+				for _, code := range op.statuses {
+					if !tested[code] {
+						t.Errorf("documented response %d has no passing contract case", code)
+					}
+				}
+			})
 			for _, c := range cases {
 				t.Run(c.name, func(t *testing.T) {
+					t.Parallel()
 					defer func() {
 						if t.Skipped() {
+							mu.Lock()
 							skipped = true
+							mu.Unlock()
 						}
 					}()
 					s := c.server(t)
@@ -1523,17 +1575,10 @@ func TestContract(t *testing.T) {
 							}
 						}
 					}
+					mu.Lock()
 					tested[resp.StatusCode] = true
+					mu.Unlock()
 				})
-			}
-			if skipped {
-				t.Log("some cases were skipped (no test database), so response coverage isn't checked")
-				return
-			}
-			for _, code := range op.statuses {
-				if !tested[code] {
-					t.Errorf("documented response %d has no passing contract case", code)
-				}
 			}
 		})
 	}

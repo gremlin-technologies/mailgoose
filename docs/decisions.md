@@ -4,6 +4,61 @@ Newest first. Each entry says who decided and whether it's confirmed. Anything
 marked **recommended** is a proposal the owner hasn't confirmed yet; treat it as
 the default until the owner does, but don't build anything hard to undo on it.
 
+## 2026-12-05: Faster `internal/api` tests (MG-156, part 2)
+
+`internal/api`'s tests took 1032 seconds (17m48s with the build) under
+`go test -race -count=1 -timeout 40m -json ./internal/api` on a 4-CPU
+machine against a local Postgres 16; they now take 198 seconds (3m21s),
+an 81% cut, with the same 1,750 tests passing and none skipped. Before,
+`TestContract` was 868 of the 1032 seconds: 1,190 cases run one after
+another, each about 0.75 seconds, almost all of it migrating a fresh
+schema (67 migrations) and dropping it. Changes, in test code only:
+
+- **One migrated template database, copied per test.** `dbtest.New` now
+  runs the migrations once into `mailgoose_template_<hash of the
+  migrations>` and gives each test its own database copied from it
+  (`CREATE DATABASE … TEMPLATE`), dropped when the test ends. Test
+  processes share the template; an advisory lock lets one build it while
+  the rest wait, a half-built one is rebuilt, and a changed migration gets
+  a new template. A role that can't create databases gets the old fresh
+  schema instead. Tests' commits use `synchronous_commit = off` (the
+  database is thrown away, nothing a test reads changes). A copy and drop
+  costs about 0.1 seconds against 0.8 for a migrated schema. Old templates
+  stay on a local Postgres until dropped by hand (about 10 MB each).
+- **Contract cases run in parallel.** Each operation and each of its
+  cases calls `t.Parallel()`; every case already makes its own server,
+  database and account, and keeps its state in maps keyed by its
+  `*testing.T`. The check that every documented status has a passing case
+  moved to the operation's `t.Cleanup`, which runs after its cases. CI's
+  `-parallel` (the CPU count) bounds how many run at once.
+- **The spec is parsed once.** `loadContract` builds the validator once
+  per process (`sync.OnceValue`) for `TestContract` and
+  `TestContractValidatorCatchesMismatch`, which spent 11.7 seconds
+  building its own; spec problems still fail each test that loads it.
+
+After: `TestContract` 141 seconds of wall time (cases 0.48 seconds each,
+four at once), the other 174 tests 56 seconds in all; none over 2.2
+seconds (`TestImportTakesLargeFiles`). The whole repository's
+`go test -race -count=1 -timeout 40m ./...` took 4m56s locally.
+
+Rules for tests from now on:
+
+- **A contract case calls nothing that changes package state** another
+  case could read (package variables, semaphores such as
+  `mailchimpReceiving`): cases run at once. A test that has to change
+  package state stays a top-level test without `t.Parallel()`, as
+  `TestMailchimpUploadsOneAtATime` does; top-level tests that aren't
+  parallel never overlap the contract cases.
+- **Each case makes its own server, database and account** (`authServer`
+  and the helpers on it) and keeps per-test state keyed by its
+  `*testing.T`.
+
+Not done, as proposals: the other 174 top-level tests still run one at a
+time (56 seconds); making them parallel needs each checked for package
+state and timing (`TestClickLatency` measures latency). CI's `-timeout
+40m` could come down once hosted runs show the new times; that's an
+owner-merge change to `.github/workflows/ci.yml`.
+
 ## 2026-12-05: A hosted page for each signup form, as built (MG-155; reversible defaults)
 
 MG-155 finishes the form builder tickets: every form has its own page at

@@ -425,6 +425,10 @@ scope; they only show where an idea came from.
 - **Don't decide product questions silently.** If work hits an open question in
   `docs/decisions.md`, pick a reversible default, say which in the PR, and leave
   the question open for the owner.
+- **Contract cases run in parallel (since Dec 5, MG-156).** Each makes its own
+  server, database (`dbtest.New`, a copy of a migrated template) and account,
+  and keeps per-test state keyed by its `*testing.T`. A case never changes
+  package state; a test that must stays top-level and not parallel.
 
 ## AWS rules (from the AWS Agent Toolkit)
 
