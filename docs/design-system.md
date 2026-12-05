@@ -170,7 +170,10 @@ the app; the mascot keeps them.
 The block designer (`web/src/designer/`) was rebuilt on Nov 20 after studying
 how Mailchimp's editor behaves on screen: what happens on hover, on click, on
 drop. Only behavior was observed; none of its code, assets or block options
-were used, and the blocks are mailgoose's own.
+were used, and the blocks are mailgoose's own. Its interaction parts (the
+shell, palette, block frames, drop zones, typing on the canvas and the
+panel's fields) live in `web/src/builder/` since MG-151, shared with the
+form builder.
 
 What was taken from it:
 

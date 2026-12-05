@@ -4,9 +4,9 @@ import { describe, expect, it } from "vitest";
 
 import { expectAccessible } from "../test/axe";
 import { apiError, fakeApi, renderApp, signedIn } from "../test/render";
+import { htmlToMd, mdToHtml } from "../builder/richtext";
 import type { Block, BlockDocument } from "./blocks";
 import { fallbackProblem, insert, mergeTag } from "./format";
-import { htmlToMd, mdToHtml } from "./richtext";
 
 const emailId = "33333333-3333-4333-8333-333333333333";
 const base = `/v1/emails/${emailId}`;

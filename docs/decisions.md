@@ -4,6 +4,39 @@ Newest first. Each entry says who decided and whether it's confirmed. Anything
 marked **recommended** is a proposal the owner hasn't confirmed yet; treat it as
 the default until the owner does, but don't build anything hard to undo on it.
 
+## 2026-12-05: The email designer's drag-and-drop parts, shared (MG-151; reversible defaults)
+
+MG-151 moves the email designer's interaction parts into `web/src/builder/`
+for the form builder (MG-152 onward), with no change to how the designer
+behaves: its rendered markup (class names, roles, names) is the same before
+and after, and its tests pass with one import path changed. No API change.
+Where the ticket and `docs/form-builder.md` left a choice:
+
+- **The files:** `tree.ts` (the `Zone`, `Drag` and `Shape` types,
+  `locate`, `isNoop`, `zoneUp`, `zoneDown`, `placeOf`), `drag.tsx`
+  (`DropZone`, `nearestZone`, `startDrag`, `zoneKey`), `frame.tsx`
+  (`BlockFrame`), `palette.tsx` (`Palette`), `shell.tsx` (`EditorShell`,
+  and `ViewSwitch` for Design and preview buttons), `inline.tsx`
+  (`InlineText`, `RichText`), `richtext.ts` (the Markdown subset, since a
+  form's text block uses it too), `fields.tsx` (`NumberField`,
+  `ColorField`, `AlignField`) and `image.tsx` (`ImagePicker`). The
+  designer's `blocks.ts` keeps its own functions (same names and
+  arguments) on top of `tree.ts`; no old paths are kept as re-exports.
+- **Nesting is one level, given by the editor:** a `Shape` says which
+  lists a block holds (an email's columns) and which block stays last (the
+  footer; a form's button). A flat list passes no `nest`.
+- **A block's buttons:** each of Move up, Move down, Duplicate and Delete
+  can be left off a block (`hide`), which removes the button rather than
+  disabling it; Move up and Move down are disabled, as before, where the
+  block can't go. A locked block shows only its tab, as the footer does.
+- **The text toolbar's merge tags stay email-only:** `RichText` takes an
+  optional `Inserter` control for the toolbar's end; the email designer
+  passes its merge-tag menu, and with none there's no such control.
+- **Styles stay in `web/src/styles.css`, in place:** the app has one
+  stylesheet, and a separate file for the builder would load in a different
+  order and change the cascade. The designer section's heading now lists the
+  classes the shared parts use; none was renamed.
+
 ## 2026-12-05: Embed code and signups for form blocks, as built (MG-150; reversible defaults)
 
 MG-150 draws every form block in the embed code
