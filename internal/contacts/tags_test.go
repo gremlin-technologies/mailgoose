@@ -175,3 +175,88 @@ func TestDeleteTagRemovesItFromContacts(t *testing.T) {
 		t.Errorf("keep count = %d", tg.Contacts)
 	}
 }
+
+// MG-147: a preview says what a bulk tag change would do and which active
+// automations it would start, for how many contacts, changing nothing.
+func TestPreviewTagChange(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	vip, news := h.tag(t, "vip").ID, h.tag(t, "news").ID
+	pat := h.add(t, "pat@example.com", StatusSubscribed)
+	sam := h.add(t, "sam@example.com", StatusSubscribed)
+	lee := h.add(t, "lee@example.com", StatusUnconfirmed)
+	kim := h.add(t, "kim@example.com", StatusSubscribed)
+	if _, err := h.svc.TagContacts(ctx, h.acc, vip, Selection{IDs: []string{kim.ID}}, FromApp); err != nil {
+		t.Fatal(err)
+	}
+	h.takeEvents(t)
+	welcome := h.automation(t, h.acc, "active", tagTrigger("tag_added", vip), "null")
+	again := h.automation(t, h.acc, "active", tagTrigger("tag_added", vip), "null")
+	h.automation(t, h.acc, "paused", tagTrigger("tag_added", vip), "null")
+	h.automation(t, h.acc, "draft", "null", tagTrigger("tag_added", vip))
+	h.automation(t, h.acc, "active", tagTrigger("tag_removed", vip), "null")
+	h.automation(t, h.acc, "active", tagTrigger("tag_added", news), "null")
+	if _, err := h.svc.DB.Exec(ctx, `UPDATE automation_versions SET definition = jsonb_set(definition, '{reentry}', 'true') WHERE automation_id = $1`, again); err != nil {
+		t.Fatal(err)
+	}
+	// Sam went through both before; the run in "again" ended, so it may start again there.
+	for _, a := range []string{welcome, again} {
+		if _, err := h.svc.DB.Exec(ctx, `INSERT INTO automation_runs (account_id, automation_id, contact_id, version, status, started_at, ended_at)
+			VALUES ($1, $2, $3, 1, 'completed', now(), now())`, h.acc, a, sam.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var names = map[string]string{}
+	rows, _ := h.svc.DB.Query(ctx, `SELECT id::text, name FROM automations WHERE account_id = $1`, h.acc)
+	for rows.Next() {
+		var id, name string
+		_ = rows.Scan(&id, &name)
+		names[id] = name
+	}
+	rows.Close()
+
+	ids := []string{pat.ID, sam.ID, lee.ID, kim.ID}
+	p, err := h.svc.PreviewTagChange(ctx, h.acc, vip, Selection{IDs: ids}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Kim has the tag; Lee is unconfirmed; Sam went through "welcome" already.
+	if p.Matched != 4 || p.Changed != 3 || len(p.Automations) != 2 {
+		t.Fatalf("preview = %+v", p)
+	}
+	got := map[string]int{}
+	for _, a := range p.Automations {
+		if a.Name != names[a.ID] {
+			t.Errorf("automation %s named %q, want %q", a.ID, a.Name, names[a.ID])
+		}
+		got[a.ID] = a.Contacts
+	}
+	if got[welcome] != 1 || got[again] != 2 {
+		t.Errorf("starts = %v, want welcome 1 (pat), again 2 (pat, sam)", got)
+	}
+
+	// Removing the tag: only Kim has it, and one automation watches for that.
+	p, err = h.svc.PreviewTagChange(ctx, h.acc, vip, Selection{IDs: ids}, false)
+	if err != nil || p.Matched != 4 || p.Changed != 1 || len(p.Automations) != 1 || p.Automations[0].Contacts != 1 {
+		t.Fatalf("remove preview = %+v, %v", p, err)
+	}
+
+	// No automation watches for it: an empty list, not nil.
+	p, err = h.svc.PreviewTagChange(ctx, h.acc, news, Selection{Filter: &Filter{}}, false)
+	if err != nil || p.Matched != 4 || p.Changed != 0 || p.Automations == nil || len(p.Automations) != 0 {
+		t.Fatalf("news preview = %+v, %v", p, err)
+	}
+
+	// Nothing changed: no tags, no events.
+	if c, _ := h.svc.Get(ctx, h.acc, pat.ID); len(c.Tags) != 0 {
+		t.Errorf("pat's tags = %v", tagNames(c))
+	}
+	h.wantEvents(t, "preview")
+
+	if _, err := h.svc.PreviewTagChange(ctx, h.acc2, vip, Selection{IDs: ids}, true); !errors.Is(err, ErrTagNotFound) {
+		t.Errorf("other account's tag: %v", err)
+	}
+	if _, err := h.svc.PreviewTagChange(ctx, h.acc, vip, Selection{}, true); code(err) != "invalid_selection" {
+		t.Errorf("empty selection: %v", err)
+	}
+}

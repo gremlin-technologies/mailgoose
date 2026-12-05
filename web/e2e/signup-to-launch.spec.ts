@@ -173,6 +173,94 @@ test("sign up, set up, design, test and launch a campaign", async ({ page }, tes
     ]);
   });
 
+  await test.step("turn it on, start it from Contacts, pause, resume, discard and publish (MG-147)", async () => {
+    await page.goto(automationPath);
+    const chart = page.getByRole("region", { name: "Flowchart" });
+    const mail = `Spring menu ${run}`;
+    const notice = (start: string) => page.getByRole("status").filter({ hasText: new RegExp(`^${start}`) });
+    const actions = async (label: string) => {
+      await page.getByRole("button", { name: "More actions", exact: true }).click();
+      await page.getByRole("menu", { name: "Automation actions" }).getByRole("menuitem", { name: label, exact: true }).click();
+    };
+    await expect(chart.getByRole("button", { name: `Step 1, Send email ${mail}`, exact: true })).toBeVisible();
+
+    // Turning on goes through a summary and a confirm, as a campaign launch does.
+    await page.getByRole("button", { name: "Turn on", exact: true }).click();
+    const on = page.getByRole("dialog", { name: `Turn on Welcome ${run}?`, exact: true });
+    await expect(on.getByText("Starts when", { exact: true })).toBeVisible();
+    await expect(on.getByText(mail, { exact: true })).toBeVisible();
+    await on.getByRole("button", { name: "Turn on", exact: true }).click();
+    await expect(notice("Turned on.")).toBeVisible();
+    await expect(page.getByText("Active", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Turn on", exact: true })).toHaveCount(0);
+
+    // Tagging contacts names the automation the tag starts, before it's applied.
+    await page.goto("/contacts");
+    await page.getByRole("checkbox", { name: "Select every contact on this page", exact: true }).check();
+    const bar = page.getByRole("region", { name: "Selected contacts" });
+    await bar.getByRole("combobox", { name: "Tag", exact: true }).selectOption({ label: `vip-${run}` });
+    await bar.getByRole("button", { name: "Add tag", exact: true }).click();
+    const starts = page.getByRole("dialog", { name: `Add vip-${run} and start automations?`, exact: true });
+    await expect(starts.getByRole("link", { name: `Welcome ${run}`, exact: true })).toBeVisible();
+    // The bounce contact may have bounced from the campaign already.
+    await expect(starts.getByRole("listitem")).toHaveText(new RegExp(`^Welcome ${run} for [12] contacts?$`));
+    await starts.getByRole("button", { name: "Add tag and start", exact: true }).click();
+    await expect(page.getByText(/^Tagged [12] contacts? vip-/)).toBeVisible();
+
+    // The runner starts the runs within a few seconds; the Runs tab lists them.
+    await page.goto(automationPath);
+    await page.getByRole("link", { name: "Runs", exact: true }).click();
+    await expect(async () => {
+      await page.getByRole("button", { name: "Refresh", exact: true }).click();
+      await expect(page.getByRole("link", { name: contacts[0], exact: true })).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 30_000 });
+    await page.getByRole("link", { name: "Flowchart", exact: true }).click();
+    await expect(async () => {
+      await page.getByRole("button", { name: "Count again", exact: true }).click();
+      await expect(chart.getByRole("button", { name: new RegExp(`^Report for Step 1, Send email ${mail}: \\d+ sent`) })).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 30_000 });
+
+    // Pausing is at once; resuming with nothing changed needs no summary.
+    await actions("Pause");
+    await expect(notice("Paused.")).toBeVisible();
+    await page.getByRole("button", { name: "Resume", exact: true }).click();
+    await expect(notice("Resumed.")).toBeVisible();
+    await expect(page.getByText("Active", { exact: true })).toBeVisible();
+
+    // An edit is unpublished until it's published; discarding goes back to what's live.
+    await chart.getByRole("button", { name: "Step 2, Wait 2 days", exact: true }).click();
+    await page.getByRole("region", { name: "Wait", exact: true }).getByLabel("Wait for", { exact: true }).fill("3");
+    await expect(chart.getByRole("button", { name: "Step 2, Wait 3 days", exact: true })).toBeVisible();
+    await expect(page.getByText("Unpublished changes", { exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await actions("Discard changes");
+    const discard = page.getByRole("dialog", { name: "Discard the unpublished changes?", exact: true });
+    await discard.getByRole("button", { name: "Discard changes", exact: true }).click();
+    await expect(notice("Discarded.")).toBeVisible();
+    await expect(chart.getByRole("button", { name: "Step 2, Wait 2 days", exact: true })).toBeVisible();
+    await expect(page.getByText("Unpublished changes", { exact: true })).toHaveCount(0);
+
+    // A change to the repeat setting, published from its summary.
+    await actions("Settings");
+    const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+    await settings.getByRole("checkbox", { name: "Contacts can go through this more than once", exact: true }).check();
+    await settings.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByText("Unpublished changes", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Publish changes", exact: true }).click();
+    const publish = page.getByRole("dialog", { name: `Publish the changes to Welcome ${run}?`, exact: true });
+    await expect(publish.getByText("In progress", { exact: true })).toBeVisible();
+    await publish.getByRole("button", { name: "Publish changes", exact: true }).click();
+    await expect(notice("Published.")).toBeVisible();
+    await expect(page.getByText("Unpublished changes", { exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Publish changes", exact: true })).toHaveCount(0);
+
+    // The email's page names the automation that sends it.
+    await page.goto(emailPath);
+    const used = page.getByRole("region", { name: "Where it's used" });
+    await expect(used.getByRole("link", { name: `Welcome ${run}`, exact: true })).toBeVisible();
+    await expect(used.getByRole("button", { name: "Delete email", exact: true })).toHaveCount(0);
+  });
+
   await test.step("walk the automation's flowchart (MG-145)", async () => {
     await page.goto(automationPath);
     const chart = page.getByRole("region", { name: "Flowchart" });
@@ -243,7 +331,9 @@ test("sign up, set up, design, test and launch a campaign", async ({ page }, tes
       `${campaignPath}/report`,
       "/campaigns/new",
       "/automations",
+      // Active since MG-147's step, so with its counts, and its Runs tab.
       automationPath,
+      `${automationPath}?tab=runs`,
       "/contacts",
       "/contacts/import",
       "/tags",
@@ -272,6 +362,15 @@ test("sign up, set up, design, test and launch a campaign", async ({ page }, tes
     for (const v of builder.violations) {
       found.push(`${automationPath} (settings open): ${v.id} (${v.impact}) ${v.help}: ${v.nodes.map((node) => node.target.join(" ")).join(", ")}`);
     }
+    // The active builder's actions menu, open (MG-147).
+    await page.goto(automationPath);
+    await page.getByRole("button", { name: "More actions", exact: true }).click();
+    await expect(page.getByRole("menu", { name: "Automation actions" })).toBeVisible();
+    const menu = await new AxeBuilder({ page }).withTags(axeTags).exclude("iframe").analyze();
+    for (const v of menu.violations) {
+      found.push(`${automationPath} (actions menu): ${v.id} (${v.impact}) ${v.help}: ${v.nodes.map((node) => node.target.join(" ")).join(", ")}`);
+    }
+    await page.keyboard.press("Escape");
     // The new automation dialog, open over its page.
     await page.goto("/automations");
     await page.getByRole("button", { name: "New automation" }).click();

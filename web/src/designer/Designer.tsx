@@ -59,6 +59,7 @@ import { InlineText, RichText } from "./inline";
 import { LayoutGlyph } from "./layout";
 import { MergeFieldsProvider } from "./mergefields";
 import { base64, BlockProperties, EmailProperties, type Settings } from "./properties";
+import { EmailUsage } from "./usage";
 import { networkNames, networks, SocialCanvas, type Network } from "./social";
 
 type Email = components["schemas"]["Email"];
@@ -465,7 +466,10 @@ function BlockDesigner({ email, replace, reload }: { email: Email; replace: (e: 
                 <BlockProperties block={view(current)} set={(f) => edit(current.id, f)} />
               </>
             ) : (
-              <EmailProperties name={name} settings={settings} set={(f) => edit(EMAIL, f)} />
+              <>
+                <EmailProperties name={name} settings={settings} set={(f) => edit(EMAIL, f)} />
+                <EmailUsage email={email} />
+              </>
             )}
           </aside>
         </div>

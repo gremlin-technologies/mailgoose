@@ -137,6 +137,16 @@ the app; the mascot keeps them.
   its button; items are 14px/500 with an optional 12px muted line, a
   `--surface-hover` fill on hover and focus, a greyed label when they
   can't be picked and the error text color for Delete.
+- **Automation lifecycle** (MG-147). The builder's top bar ends with the
+  primary button and a 36px ⋯ menu button. Counts under a card are a
+  12px muted pill on `--surface` (tabular figures); on a send card they're
+  a link-colored button that opens the step's report. "Email changed
+  since it was published" is a `--warn-bg` pill. The Flowchart and Runs
+  views are a small segmented pair of links (`aria-current`) with "Counts
+  as of … Count again" on the right. The launch, test, settings and
+  report dialogs use the one dialog shell; yes-or-no questions use
+  `ConfirmDialog` (`web/src/dialog.tsx`: Cancel focused first, then the
+  action, danger when it can't be undone).
 
 ## Interaction rules
 

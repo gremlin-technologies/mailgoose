@@ -67,6 +67,7 @@ function email(version = 3, document = doc()) {
     kind: "blocks",
     version,
     document,
+    automations: [],
     created_at: "2026-11-18T10:00:00Z",
     updated_at: "2026-11-18T10:00:00Z",
   };

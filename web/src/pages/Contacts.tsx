@@ -1,10 +1,12 @@
-import { useCallback, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { useApi } from "../api/context";
 import { attempt, type Failure } from "../api/result";
 import type { components } from "../api/schema";
 import { Badge, FailureNotice, formatDate, LoadFailed, Loading, PageHeader, useLoad, type Tone } from "../components";
+import { endReasonText, runStatusBadge } from "../automations/counts";
+import { Dialog } from "../dialog";
 import { ContactCount, FilterBuilder, useTrackedCampaigns } from "../segments/FilterBuilder";
 import { SaveSegment } from "../segments/SaveSegment";
 import {
@@ -372,17 +374,53 @@ function AddContact({ onAdded, onCancel }: { onAdded: (c: Contact) => void; onCa
   );
 }
 
-/** Puts a tag on, or takes it off, the selected contacts. */
+type TagPreview = components["schemas"]["TagChangePreview"];
+
+/** "1 contact", "3 contacts". */
+function contactCount(n: number): string {
+  return `${n.toLocaleString()} ${n === 1 ? "contact" : "contacts"}`;
+}
+
+/**
+ * Puts a tag on, or takes it off, the selected contacts. When the change
+ * would start active automations (MG-147), it first says which, and for
+ * how many contacts, and asks before it's applied.
+ */
 function BulkTag({ ids, tags, onDone }: { ids: string[]; tags: Tag[]; onDone: (message: string) => void }) {
   const api = useApi();
   const [tag, setTag] = useState("");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure>();
+  const [asking, setAsking] = useState<{ remove: boolean; preview: TagPreview } | null>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
   const n = ids.length;
   const contactsWord = n === 1 ? "contact" : "contacts";
+  const tagName = tags.find((t) => t.id === tag)?.name ?? "the tag";
+
+  /** Asks what the change would start; applies it at once when it starts nothing. */
+  async function check(remove: boolean) {
+    setBusy(true);
+    setFailure(undefined);
+    const res = await attempt(() =>
+      api.POST("/v1/tags/{tag_id}/contacts/preview", {
+        params: { path: { tag_id: tag } },
+        body: { change: remove ? "remove" : "add", contact_ids: ids },
+      }),
+    );
+    if (!res.ok) {
+      setBusy(false);
+      return setFailure(res.failure);
+    }
+    const preview = res.data;
+    if (preview && preview.automations.some((a) => a.contacts > 0)) {
+      setBusy(false);
+      return setAsking({ remove, preview });
+    }
+    await apply(remove);
+  }
 
   async function apply(remove: boolean) {
-    const name = tags.find((t) => t.id === tag)?.name ?? "the tag";
+    const name = tagName;
     setBusy(true);
     setFailure(undefined);
     const path = { tag_id: tag };
@@ -393,6 +431,7 @@ function BulkTag({ ids, tags, onDone }: { ids: string[]; tags: Tag[]; onDone: (m
         : api.POST("/v1/tags/{tag_id}/contacts", { params: { path }, body }),
     );
     setBusy(false);
+    setAsking(null);
     if (!res.ok) return setFailure(res.failure);
     const changed = res.data?.changed ?? 0;
     onDone(
@@ -427,16 +466,51 @@ function BulkTag({ ids, tags, onDone }: { ids: string[]; tags: Tag[]; onDone: (m
                 ))}
               </select>
             </label>
-            <button type="button" className="button primary" disabled={!tag || busy} onClick={() => void apply(false)}>
+            <button type="button" className="button primary" disabled={!tag || busy} onClick={() => void check(false)}>
               Add tag
             </button>
-            <button type="button" className="button" disabled={!tag || busy} onClick={() => void apply(true)}>
+            <button type="button" className="button" disabled={!tag || busy} onClick={() => void check(true)}>
               Remove tag
             </button>
           </>
         )}
       </div>
       <FailureNotice failure={failure} />
+      {asking && (
+        <Dialog
+          title={asking.remove ? `Take ${tagName} off and start automations?` : `Add ${tagName} and start automations?`}
+          onClose={() => setAsking(null)}
+          initialFocus={cancel}
+        >
+          <div className="stack">
+            <p>
+              {asking.remove ? "Taking" : "Adding"} {tagName} {asking.remove ? "off" : "to"} {contactCount(asking.preview.changed)} starts
+              {asking.preview.automations.filter((a) => a.contacts > 0).length === 1 ? " this automation:" : " these automations:"}
+            </p>
+            <ul className="automation-starts">
+              {asking.preview.automations
+                .filter((a) => a.contacts > 0)
+                .map((a) => (
+                  <li key={a.id}>
+                    <Link to={`/automations/${a.id}`}>{a.name}</Link> for {contactCount(a.contacts)}
+                  </li>
+                ))}
+            </ul>
+            <p className="muted small">
+              Only subscribed contacts start, and only those who aren't in it now and may go through it again. Its emails go out
+              as its steps say.
+            </p>
+            <div className="modal-actions">
+              <button ref={cancel} type="button" className="button" onClick={() => setAsking(null)} disabled={busy}>
+                Cancel
+              </button>
+              <button type="button" className="button primary" disabled={busy} onClick={() => void apply(asking.remove)}>
+                {busy ? (asking.remove ? "Removing…" : "Adding…") : asking.remove ? "Remove tag and start" : "Add tag and start"}
+              </button>
+            </div>
+          </div>
+        </Dialog>
+      )}
     </div>
   );
 }
@@ -478,6 +552,7 @@ export function ContactDetail() {
       </PageHeader>
       <EditContact key={c.updated_at} contact={c} fields={fieldList} onSaved={replace} />
       <ContactTags contact={c} changed={reload} />
+      <ContactAutomations contact={c} />
       <DeleteContact contact={c} />
     </section>
   );
@@ -654,6 +729,37 @@ function ContactTags({ contact: c, changed }: { contact: Contact; changed: () =>
         </div>
       )}
       <FailureNotice failure={failure} />
+    </div>
+  );
+}
+
+/**
+ * The automations the contact is in, or was in during the last 30 days
+ * (MG-147), each with how its way through stands.
+ */
+function ContactAutomations({ contact: c }: { contact: Contact }) {
+  const list = c.automations ?? [];
+  return (
+    <div className="panel stack">
+      <h2>Automations</h2>
+      {list.length === 0 ? (
+        <p className="muted">Not in any automation, and none in the last 30 days.</p>
+      ) : (
+        <ul className="contact-automations">
+          {list.map((a) => (
+            <li key={a.run_id}>
+              <Link to={`/automations/${a.id}`}>{a.name}</Link>{" "}
+              <Badge tone={runStatusBadge[a.status].tone}>{runStatusBadge[a.status].label}</Badge>
+              <span className="muted small">
+                {" "}
+                Started {formatDate(a.started_at)}
+                {a.ended_at && `, ended ${formatDate(a.ended_at)}`}
+                {a.end_reason && `: ${endReasonText[a.end_reason]}`}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

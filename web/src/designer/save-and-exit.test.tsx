@@ -35,6 +35,7 @@ function server(kind: "blocks" | "html", failFirst = false) {
       kind === "blocks"
         ? { schema_version: 1, settings: { ...settings }, blocks: [{ id: "b_footer001", type: "footer", text: "" }] }
         : { schema_version: 1, settings: { ...settings }, html: '<html><body><a href="{{unsubscribe_url}}">Unsubscribe</a></body></html>' },
+    automations: [],
     created_at: "2026-11-18T10:00:00Z",
     updated_at: "2026-11-18T10:00:00Z",
   };

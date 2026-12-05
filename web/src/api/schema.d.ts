@@ -1157,6 +1157,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/tags/{tag_id}/contacts/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview a bulk tag change
+         * @description Says what tagContacts (`change` `add`) or untagContacts (`remove`)
+         *     would do with the same selection, changing nothing (MG-147): how
+         *     many contacts are selected, how many would gain or lose the tag,
+         *     and each active automation whose trigger the change would set off,
+         *     with how many contacts would start a run in it. Those are the
+         *     changed contacts that are subscribed, have no run in it now, and
+         *     never went through it before or may go through it again. The web
+         *     app asks before a change that starts any; an agent can show the
+         *     same to the person first. The counts are as of now.
+         */
+        post: operations["previewTagChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/contact-fields": {
         parameters: {
             query?: never;
@@ -3737,6 +3765,41 @@ export interface components {
             matched: number;
             /** @description How many gained or lost the tag; the others already had it or didn't. */
             changed: number;
+        };
+        /**
+         * @description The change, and the contacts chosen as for tagContacts: exactly one
+         *     of `contact_ids` and `filter`.
+         */
+        TagChangePreviewRequest: {
+            /**
+             * @description `add` previews tagContacts; `remove` untagContacts.
+             * @enum {string}
+             */
+            change: "add" | "remove";
+            contact_ids?: string[];
+            filter?: components["schemas"]["ContactFilter"];
+        };
+        TagChangePreview: {
+            /** @description How many of the account's contacts are selected. */
+            matched: number;
+            /** @description How many would gain or lose the tag. */
+            changed: number;
+            /**
+             * @description The active automations whose live trigger is this tag being
+             *     added (or removed), by name; empty when none is.
+             */
+            automations: components["schemas"]["TagChangeAutomation"][];
+        };
+        TagChangeAutomation: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /**
+             * @description How many contacts would start a run: those that would change,
+             *     are subscribed, have no run in it now, and never went through
+             *     it or may go through it again.
+             */
+            contacts: number;
         };
         /**
          * @description What a contact must match to be in the segment: every condition
@@ -10618,6 +10681,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TagChange"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CrossOrigin"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    previewTagChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The tag's `id`. */
+                tag_id: components["parameters"]["TagId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TagChangePreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description What the change would do. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagChangePreview"];
                 };
             };
             400: components["responses"]["BadRequest"];

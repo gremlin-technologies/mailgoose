@@ -138,6 +138,12 @@ func selection(w http.ResponseWriter, r *http.Request) (contacts.Selection, bool
 		WriteError(w, err)
 		return contacts.Selection{}, false
 	}
+	return selectionOf(w, req)
+}
+
+// selectionOf turns a ContactSelection into the contacts package's; it
+// writes the error and returns false when a filter is wrong.
+func selectionOf(w http.ResponseWriter, req apigen.ContactSelection) (contacts.Selection, bool) {
 	var sel contacts.Selection
 	if req.ContactIds != nil {
 		sel.IDs = *req.ContactIds
@@ -201,6 +207,36 @@ func (s *Server) TagContacts(w http.ResponseWriter, r *http.Request, id string) 
 // UntagContacts is POST /v1/tags/{tag_id}/contacts/remove.
 func (s *Server) UntagContacts(w http.ResponseWriter, r *http.Request, id string) {
 	s.changeTags(w, r, id, false)
+}
+
+// PreviewTagChange is POST /v1/tags/{tag_id}/contacts/preview (MG-147).
+func (s *Server) PreviewTagChange(w http.ResponseWriter, r *http.Request, id string) {
+	c := s.contactsCaller(w, r)
+	if c == nil || !validTagID(w, id) {
+		return
+	}
+	var req apigen.TagChangePreviewRequest
+	if err := DecodeJSON(w, r, &req); err != nil {
+		WriteError(w, err)
+		return
+	}
+	if !req.Change.Valid() {
+		WriteError(w, Unprocessable("invalid_change", "change must be add or remove."))
+		return
+	}
+	sel, ok := selectionOf(w, apigen.ContactSelection{ContactIds: req.ContactIds, Filter: req.Filter})
+	if !ok {
+		return
+	}
+	p, err := s.Contacts.PreviewTagChange(r.Context(), c.AccountID, id, sel, req.Change == apigen.TagChangePreviewRequestChangeAdd)
+	if s.tagError(w, r, err) {
+		return
+	}
+	out := apigen.TagChangePreview{Matched: p.Matched, Changed: p.Changed, Automations: make([]apigen.TagChangeAutomation, len(p.Automations))}
+	for i, a := range p.Automations {
+		out.Automations[i] = apigen.TagChangeAutomation{Id: a.ID, Name: a.Name, Contacts: a.Contacts}
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // eventSource is who a caller's tag or contact change comes from, for the

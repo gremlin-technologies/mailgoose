@@ -86,6 +86,7 @@ Authenticate with an API key as `Authorization: Bearer mg_…`, or set `MAILGOOS
 - [Delete a tag](reference.md#op-deletetag): `DELETE /v1/tags/{tag_id}`, CLI `mailgoose tags delete`. Takes the tag off every contact and off the recipients of draft and scheduled campaigns, then deletes it.
 - [Tag contacts](reference.md#op-tagcontacts): `POST /v1/tags/{tag_id}/contacts`, CLI `mailgoose tags add`. Puts the tag on the contacts listed in `contact_ids` (up to 1,000), or on every contact matching `filter`; an empty filter is every contact.
 - [Untag contacts](reference.md#op-untagcontacts): `POST /v1/tags/{tag_id}/contacts/remove`, CLI `mailgoose tags remove`. Takes the tag off the selected contacts, chosen as in `tagContacts`.
+- [Preview a bulk tag change](reference.md#op-previewtagchange): `POST /v1/tags/{tag_id}/contacts/preview`, CLI `mailgoose tags add`, `mailgoose tags remove`. Says what tagContacts (`change` `add`) or untagContacts (`remove`) would do with the same selection, changing nothing (MG-147): how many contacts are selected, how many would gain or lose the tag, and each active automation whose trigger the change would set off, with how many contacts would start a run in it.
 
 ## Contact fields
 

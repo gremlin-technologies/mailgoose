@@ -3,7 +3,10 @@
 // closes on Escape, the close button or a click on the backdrop, and gives
 // focus back to whatever had it when it closes.
 import { X } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useId, useRef } from "react";
+import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
+
+import type { Failure } from "./api/result";
+import { FailureNotice } from "./components";
 
 const focusable =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -77,5 +80,57 @@ export function Dialog({
         {children}
       </div>
     </div>
+  );
+}
+
+/**
+ * A yes-or-no question before something that can't be undone, or loses
+ * work: what happens, then Cancel (focused first) and the action.
+ */
+export function ConfirmDialog({
+  title,
+  children,
+  action,
+  busyAction,
+  danger,
+  onClose,
+  onConfirm,
+}: {
+  title: string;
+  children: ReactNode;
+  action: string;
+  busyAction: string;
+  danger?: boolean;
+  onClose: () => void;
+  /** Does it; resolves to why it failed, or undefined once done. */
+  onConfirm: () => Promise<Failure | undefined>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<Failure>();
+  const cancel = useRef<HTMLButtonElement>(null);
+
+  async function go() {
+    setBusy(true);
+    setFailure(undefined);
+    const f = await onConfirm();
+    setBusy(false);
+    setFailure(f);
+  }
+
+  return (
+    <Dialog title={title} onClose={onClose} initialFocus={cancel}>
+      <div className="stack">
+        {children}
+        <FailureNotice failure={failure} />
+        <div className="modal-actions">
+          <button ref={cancel} type="button" className="button" onClick={onClose} disabled={busy}>
+            Cancel
+          </button>
+          <button type="button" className={danger ? "button danger" : "button primary"} onClick={() => void go()} disabled={busy}>
+            {busy ? busyAction : action}
+          </button>
+        </div>
+      </div>
+    </Dialog>
   );
 }
