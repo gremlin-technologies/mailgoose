@@ -1,7 +1,8 @@
 // One signup form's page: its signup and confirmation counts (FRM-6), what
 // stops it taking signups, a preview of the saved form and its embed code to
 // copy (FRM-2), its own page's link to share with its on/off switch and how
-// many signed up there (MG-155), and deleting it. Its layout and settings are edited in the
+// many signed up there (MG-155; its switch updates the whole page, MG-158),
+// and deleting it. Its layout and settings are edited in the
 // form builder (MG-152, Builder.tsx), which "Edit form" opens; an image
 // without alt text is a warning here, as in emails (MG-153).
 import { useCallback, useState } from "react";
@@ -21,7 +22,7 @@ export function FormPage() {
   const api = useApi();
   const { id = "" } = useParams();
   const load = useCallback(() => attempt(() => api.GET("/v1/forms/{form_id}", { params: { path: { form_id: id } } })), [api, id]);
-  const { state, reload } = useLoad<Form>(load);
+  const { state, reload, replace } = useLoad<Form>(load);
 
   if (state.status === "loading") return <Loading />;
   if (state.status === "failed") {
@@ -85,14 +86,17 @@ export function FormPage() {
           </p>
         </div>
       )}
-      <EmbedPanel form={f} />
+      <EmbedPanel form={f} saved={replace} />
       <DeleteForm form={f} />
     </section>
   );
 }
 
-/** The saved form as it looks on a site, its code to copy, and its own page's link. */
-function EmbedPanel({ form }: { form: Form }) {
+/**
+ * The saved form as it looks on a site, its code to copy, and its own page's
+ * link. saved takes the form a change here returned, so the whole page shows it.
+ */
+function EmbedPanel({ form, saved }: { form: Form; saved: (f: Form) => void }) {
   const formId = form.id;
   const api = useApi();
   const load = useCallback(() => attempt(() => api.GET("/v1/forms/{form_id}/embed", { params: { path: { form_id: formId } } })), [api, formId]);
@@ -122,18 +126,18 @@ function EmbedPanel({ form }: { form: Form }) {
           <CopyButton value={e.script} label="script" />
         </div>
       </section>
-      <SharePanel form={form} />
+      <SharePanel form={form} saved={saved} />
     </div>
   );
 }
 
 /**
  * The form's own page (MG-155): its link to copy or open, and the switch
- * that turns it on or off. The switch saves at once.
+ * that turns it on or off. The switch saves at once, and the saved form goes
+ * to the page, so its counts follow the switch too (MG-158).
  */
-function SharePanel({ form }: { form: Form }) {
+function SharePanel({ form: f, saved }: { form: Form; saved: (f: Form) => void }) {
   const api = useApi();
-  const [f, setForm] = useState(form);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure>();
 
@@ -143,7 +147,9 @@ function SharePanel({ form }: { form: Form }) {
     const res = await attempt(() => api.PATCH("/v1/forms/{form_id}", { params: { path: { form_id: f.id } }, body: { hosted: on } }));
     setBusy(false);
     if (!res.ok) return setFailure(res.failure);
-    if (res.data) setForm(res.data);
+    // The update's answer has no problems (only reading a form adds them),
+    // and turning the page on or off doesn't change them: keep the loaded ones.
+    if (res.data) saved({ ...res.data, problems: f.problems });
   }
 
   return (
