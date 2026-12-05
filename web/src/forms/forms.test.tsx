@@ -185,6 +185,23 @@ describe("form page", () => {
     expect(share.textContent).not.toMatch(/mailgoose (form|--)/);
   });
 
+  it("shows the page's count while the page is on, and follows the switch without a reload (MG-158)", async () => {
+    const api = server(form({ hosted_signups: 0 }));
+    const user = userEvent.setup();
+    renderApp(`/forms/${formId}`, api.fetch);
+    const share = await screen.findByRole("region", { name: "Share a link" });
+    const counts = screen.getByLabelText("Counts");
+    const tile = () => within(counts).queryByText("Through its page");
+    expect(tile()).toBeTruthy();
+
+    await user.click(within(share).getByRole("switch", { name: /Page on/ }));
+    await waitFor(() => expect(tile()).toBeNull());
+    await user.click(within(share).getByRole("switch", { name: /Page on/ }));
+    await waitFor(() => expect(tile()).toBeTruthy());
+    // The switch changed the page without loading the form again.
+    expect(api.calls.filter((c) => c.method === "GET" && c.path === base)).toHaveLength(1);
+  });
+
   it("says what stops signups, in the web app's words", async () => {
     const api = server(
       form({
