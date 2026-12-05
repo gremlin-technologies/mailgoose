@@ -44,10 +44,11 @@ const (
 	ConfirmPrefix = "/confirm/"
 	// tokenPrefix starts every confirm token, so its format can change.
 	tokenPrefix = "c1"
-	// SourceForm and SourceHosted are a form signup's consent record's
-	// source: through the embed code (or the API), or through the form's
-	// hosted page (MG-155).
-	SourceForm   = "form"
+	// SourceForm is a form signup's consent record's source when it came
+	// through the embed code (or the API).
+	SourceForm = "form"
+	// SourceHosted is a form signup's consent record's source when it came
+	// through the form's hosted page (MG-155).
 	SourceHosted = "hosted"
 )
 
