@@ -108,10 +108,88 @@ test("sign up, set up, design, test and launch a campaign", async ({ page }, tes
     await expect(dialog.getByRole("combobox", { name: "Tag" }).locator("option:checked")).toHaveText(`vip-${run}`);
     await dialog.getByRole("button", { name: "Create automation" }).click();
     await expect(page.getByRole("heading", { level: 1, name: `Welcome ${run}` })).toBeVisible();
-    await expect(page.getByText(`Trigger: Tag vip-${run} added.`)).toBeVisible();
+    await expect(page.getByRole("button", { name: `Trigger, When a contact gains the tag vip-${run}` })).toBeVisible();
     automationPath = new URL(page.url()).pathname;
     await page.getByRole("main").getByRole("link", { name: "Automations" }).click();
     await expect(page.getByRole("link", { name: `Welcome ${run}` })).toBeVisible();
+  });
+
+  await test.step("draw the automation with a branch as a flowchart (MG-145)", async () => {
+    // The builder can't add steps until MG-146, so the draft is set through
+    // the API with the page's own session: the email sent above, a wait, and
+    // an if/else on whether it was opened.
+    const automationId = automationPath.split("/").pop()!;
+    const current = await page.request.get(`/v1/automations/${automationId}`);
+    expect(current.ok()).toBe(true);
+    const { draft, draft_version } = (await current.json()) as { draft: { trigger: unknown }; draft_version: number };
+    const emails = await page.request.get("/v1/emails?limit=100");
+    const email = ((await emails.json()) as { data: { id: string; name: string }[] }).data.find((e) => e.name === `Spring menu ${run}`);
+    expect(email, "the email designed above").toBeTruthy();
+    const definition = {
+      trigger: draft.trigger,
+      reentry: false,
+      steps: [
+        { id: "st_e2mail", type: "send_email", email_id: email!.id, tracking: true },
+        { id: "st_e2wait", type: "wait", amount: 2, unit: "days" },
+        {
+          id: "st_e2open",
+          type: "branch",
+          condition: { type: "opened", step_id: "st_e2mail" },
+          yes: [{ id: "st_e2same", type: "wait", amount: 1, unit: "days" }],
+          no: [{ id: "st_e2agan", type: "send_email", email_id: email!.id, tracking: true }],
+        },
+      ],
+    };
+    const put = await page.request.put(`/v1/automations/${automationId}/definition`, { data: { draft_version, definition } });
+    expect(put.ok(), await put.text()).toBe(true);
+
+    await page.goto(automationPath);
+    const chart = page.getByRole("region", { name: "Flowchart" });
+    const trigger = chart.getByRole("button", { name: `Trigger, When a contact gains the tag vip-${run}` });
+    await expect(trigger).toBeVisible();
+    await expect(chart.getByRole("group", { name: "Yes path" })).toBeVisible();
+    await expect(chart.getByRole("group", { name: "No path" })).toBeVisible();
+    await expect(chart.getByText("End")).toHaveCount(2);
+
+    // The keyboard path through the branch.
+    await trigger.focus();
+    const path: [string, string][] = [
+      ["ArrowDown", `Step 1, Send email Spring menu ${run}`],
+      ["ArrowDown", "Step 2, Wait 2 days"],
+      ["ArrowDown", `Step 3, If opened Spring menu ${run}`],
+      ["ArrowDown", "Yes path, step 1, Wait 1 day"],
+      ["ArrowRight", `No path, step 1, Send email Spring menu ${run}`],
+      ["ArrowLeft", "Yes path, step 1, Wait 1 day"],
+      ["ArrowUp", `Step 3, If opened Spring menu ${run}`],
+    ];
+    for (const [key, name] of path) {
+      await page.keyboard.press(key);
+      await expect(chart.getByRole("button", { name, exact: true })).toBeFocused();
+    }
+    await chart.getByRole("button", { name: "Step 2, Wait 2 days" }).click();
+    await expect(chart.getByRole("button", { name: "Step 2, Wait 2 days" })).toHaveAttribute("aria-pressed", "true");
+
+    if (testInfo.project.name !== "chromium") return;
+    // Screenshots for the PR, at desktop and phone width, with axe on each.
+    // They're saved under the test's output folder (web/test-results).
+    for (const [label, size] of [
+      ["desktop", { width: 1280, height: 900 }],
+      ["phone", { width: 390, height: 844 }],
+    ] as const) {
+      await page.setViewportSize(size);
+      await page.goto(automationPath);
+      await expect(chart.getByRole("group", { name: "No path" })).toBeVisible();
+      const result = await new AxeBuilder({ page }).withTags(axeTags).analyze();
+      const found = result.violations.map((v) => `${label}: ${v.id} (${v.impact}) ${v.help}: ${v.nodes.map((node) => node.target.join(" ")).join(", ")}`);
+      expect(found, "accessibility violations").toEqual([]);
+      // The page never scrolls sideways; a wide chart scrolls inside its frame.
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(overflow, `no sideways page scroll (${label})`).toBeLessThanOrEqual(0);
+      const path = testInfo.outputPath(`automation-flowchart-${label}.png`);
+      await page.screenshot({ path, fullPage: true });
+      await testInfo.attach(`automation flowchart (${label})`, { path, contentType: "image/png" });
+    }
+    await page.setViewportSize({ width: 1280, height: 720 });
   });
 
   // MG-59: axe on every main page, filled in by the flow above, in one

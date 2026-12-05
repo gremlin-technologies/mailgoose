@@ -112,6 +112,16 @@ scope; they only show where an idea came from.
   `TagPicker` making a new tag) that opens `/automations/:id`, a
   placeholder until MG-145; at `automation_limit` the button becomes the
   limit's message. The app's one dialog shell is `web/src/dialog.tsx`.
+  MG-145 (Dec 5): `/automations/:id` draws the draft, read-only, as
+  `Flowchart` (`web/src/automations/`): DOM cards in nested flex columns
+  (an if/else's Yes and No paths in two equal columns), inline SVG
+  connectors (`aria-hidden`), waits as pills, an End pill per path; zoom
+  is a CSS scale (−, +, Fit, Ctrl/⌘ and the wheel, 25% to 150%) and
+  dragging empty space pans; each path an ordered list, Yes and No
+  labelled groups, each card a button named "Step 3, Send email
+  Welcome"; arrows move along and across paths (`flowMoves` in
+  `flow.ts`); a click selects (`aria-pressed`), the selection held by the
+  page for MG-146's panel.
 - Form builder (Dec 4, owner ask; spec proposed): signup forms become a
   list of blocks edited by drag and drop with the email designer's shared
   parts (`web/src/builder/`): email, names, contact fields (text or

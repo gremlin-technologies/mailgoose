@@ -109,6 +109,19 @@ the app; the mascot keeps them.
 - **Empty states.** A dashed hairline on `--surface-subtle`.
 - **Small screens.** Under 720px the menu becomes a header with a
   horizontally scrolling row of items.
+- **Flowchart** (MG-145, `web/src/automations/Flowchart.tsx`). An
+  automation drawn top to bottom in a frame of `--line-strong` dots on
+  `--surface-subtle` (hairline, large radius). Step cards are 16rem white
+  cards (hairline, `--shadow-card`, 12px radius): a Lucide icon in a small
+  `--surface-subtle` square, the kind in 12px muted type and the sentence
+  with names in bold; a gap or deleted name reads muted. Waits are smaller
+  pills on the line; "Yes", "No" and "End" are small muted pills.
+  Connectors are 1.5px `--line-strong` lines in inline SVG. Hover darkens
+  the border; the selected card gets the blue border, the focus ring's
+  3px glow and a blue icon; a card needing a fix has a `--danger` dot. The
+  empty trigger card is outlined in the blue (dashed). Zoom (−, %, +,
+  Fit) sits above the frame, right-aligned, in small buttons. A wide chart
+  scrolls sideways inside its frame, never the page.
 
 ## Interaction rules
 

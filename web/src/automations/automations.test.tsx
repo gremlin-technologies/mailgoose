@@ -46,6 +46,8 @@ function server(list: AutomationListItem[], limit = 20) {
     "GET /v1/automations": () => ({ status: 200, body: { data: list, next_cursor: null } }),
     "GET /v1/tags": () => ({ status: 200, body: { data: tags, next_cursor: null } }),
     "GET /v1/forms": () => ({ status: 200, body: { data: [newsletter], next_cursor: null } }),
+    "GET /v1/contact-fields": () => ({ status: 200, body: { data: [], next_cursor: null } }),
+    "GET /v1/emails": () => ({ status: 200, body: { data: [], next_cursor: null } }),
     "POST /v1/tags": (b) => {
       const tag = { id: "55555555-5555-4555-8555-555555555555", name: (b as { name: string }).name, contact_count: 0, created_at: "2026-12-05T10:00:00Z" };
       tags.push(tag);
@@ -145,11 +147,11 @@ describe("new automation", () => {
     await waitFor(() => expect(location()).toBe(`/automations/${newId}`));
     const post = api.calls.find((c) => c.method === "POST" && c.path === "/v1/automations");
     expect(post?.body).toEqual({ name: "Welcome series", trigger: { type: "signed_up", form_id: newsletter.id }, reentry: false });
-    // The automation's page, until the builder: its name and the way back.
+    // The automation's page: its name, the way back and its flowchart (MG-145).
     expect(await screen.findByRole("heading", { level: 1, name: "Welcome series" })).toBeTruthy();
     const main = screen.getByRole("main");
     expect(within(main).getByRole("link", { name: "Automations" }).getAttribute("href")).toBe("/automations");
-    expect(await within(main).findByText("Trigger: Tag VIP added.")).toBeTruthy();
+    expect(await within(main).findByRole("button", { name: "Trigger, When a contact gains the tag VIP" })).toBeTruthy();
   });
 
   it("makes a new tag for a tag trigger, and asks for a tag when none is chosen", async () => {

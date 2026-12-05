@@ -2,12 +2,37 @@ import { useCallback, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { useApi } from "../api/context";
-import { attempt, type Failure } from "../api/result";
+import { attempt, type Failure, type Result } from "../api/result";
 import type { components } from "../api/schema";
 import { Badge, FailureNotice, formatDate, LoadFailed, Loading, PageHeader, useLoad } from "../components";
 
 type EmailSummary = components["schemas"]["EmailSummary"];
 type Page = { data: EmailSummary[]; next_cursor: string | null };
+type ApiClient = ReturnType<typeof useApi>;
+
+/** Most pages of emails the app reads in one go: 2,000 emails. */
+const maxEmailPages = 20;
+
+/** Every email on the account, newest first, following next_cursor; to name the emails an automation sends (MG-145). */
+export async function loadAllEmails(api: ApiClient): Promise<Result<EmailSummary[]>> {
+  const emails: EmailSummary[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < maxEmailPages; page++) {
+    const res = await attempt(() => api.GET("/v1/emails", { params: { query: { limit: 100, cursor } } }));
+    if (!res.ok) return res;
+    emails.push(...(res.data?.data ?? []));
+    cursor = res.data?.next_cursor ?? undefined;
+    if (!cursor) break;
+  }
+  return { ok: true, data: emails };
+}
+
+/** The account's emails, loaded when the page opens. */
+export function useEmails() {
+  const api = useApi();
+  const load = useCallback(() => loadAllEmails(api), [api]);
+  return useLoad(load);
+}
 
 /** The account's emails, newest first, and a form to start a new one. */
 export function Emails() {

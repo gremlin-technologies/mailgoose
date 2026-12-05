@@ -1,16 +1,21 @@
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { Link, useParams } from "react-router";
 
 import { useApi } from "../api/context";
 import { attempt } from "../api/result";
-import { Badge, LoadFailed, Loading, PageHeader, useLoad } from "../components";
+import { Badge, LoadFailed, Loading, PageHeader, useLoad, type Loaded } from "../components";
+import { useEmails } from "../pages/Emails";
+import { useContactFields } from "../pages/Fields";
 import { useForms } from "../pages/Forms";
 import { useTags } from "../pages/Tags";
-import { statusBadge, triggerText } from "./automation";
+import { statusBadge, type Named } from "./automation";
+import type { FlowItem } from "./flow";
+import { Flowchart } from "./Flowchart";
 
 /**
- * One automation's page. Until the flowchart builder (MG-145) it shows the
- * automation's name, status and trigger, and the way back to the list.
+ * One automation's page: its name, status and the way back to the list,
+ * then its draft as a flowchart (MG-145). Clicking a card selects it; the
+ * selection lives here so the settings panel (MG-146) can open beside it.
  */
 export function AutomationPage() {
   const api = useApi();
@@ -22,6 +27,9 @@ export function AutomationPage() {
   const { state, reload } = useLoad(load);
   const tags = useTags();
   const forms = useForms();
+  const fields = useContactFields();
+  const emails = useEmails();
+  const [selected, setSelected] = useState<FlowItem | null>(null);
 
   const crumb = (
     <p className="crumb">
@@ -40,18 +48,32 @@ export function AutomationPage() {
   }
   const a = state.data;
   const badge = statusBadge[a.status];
-  const trigger = triggerText(
-    a.draft.trigger,
-    tags.state.status === "ok" ? tags.state.data : [],
-    forms.state.status === "ok" ? forms.state.data : [],
-  );
+  const lists = [tags, forms, fields, emails];
+  const failed = lists.find((l) => l.state.status === "failed");
+  const ready = lists.every((l) => l.state.status === "ok");
   return (
     <section className="page">
       {crumb}
-      <PageHeader title={a.name} about={`Trigger: ${trigger}.`}>
+      <PageHeader title={a.name}>
         <Badge tone={badge.tone}>{badge.label}</Badge>
       </PageHeader>
-      <p className="empty">The builder for this automation's steps is on its way.</p>
+      {failed?.state.status === "failed" ? (
+        <LoadFailed failure={failed.state.failure} retry={failed.reload} />
+      ) : !ready ? (
+        <Loading />
+      ) : (
+        <Flowchart
+          definition={a.draft}
+          refs={{ tags: named(tags.state), forms: named(forms.state), fields: named(fields.state), emails: named(emails.state) }}
+          problems={a.problems}
+          selected={selected}
+          onSelect={setSelected}
+        />
+      )}
     </section>
   );
+}
+
+function named(state: Loaded<Named[]>): Named[] {
+  return state.status === "ok" ? state.data : [];
 }

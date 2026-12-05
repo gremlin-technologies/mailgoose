@@ -4,6 +4,94 @@ Newest first. Each entry says who decided and whether it's confirmed. Anything
 marked **recommended** is a proposal the owner hasn't confirmed yet; treat it as
 the default until the owner does, but don't build anything hard to undo on it.
 
+## 2026-12-05: The automation flowchart, as built (MG-145; reversible defaults)
+
+MG-145 replaces the placeholder at `/automations/{id}` with the draft drawn
+as a flowchart, read-only (editing is MG-146): `Flowchart` in
+`web/src/automations/Flowchart.tsx`, its words and keyboard map in
+`flow.ts`. React DOM cards in nested flex columns, small inline SVG
+connectors, no canvas and no graph library. No endpoint or command is new.
+Where the ticket and `docs/automations.md` left a choice, this is what was
+built:
+
+- **The chart draws the draft**, whatever the status, since that's what
+  the builder edits; the live version isn't drawn. Counts on cards ("38
+  here now · 412 passed"), "Unpublished changes" and the top bar's "2
+  things to fix" come later.
+- **The header keeps the name, status and link back**, and drops MG-144's
+  "Trigger: …" line, since the trigger card says it.
+- **Card words:** each step card has its kind in small muted type ("Send
+  email", "Add tag", "Remove tag", "If") over its sentence, with names in
+  bold ("**Welcome**", "**VIP**", "opened **Welcome**", "has tag **VIP**",
+  "**Company** is set", "**Company** is “Acme”", "clicked a link in
+  **Welcome**"). A wait is a pill on the line ("⏱ 2 days"). The trigger is
+  one sentence: "When a contact gains the tag **VIP**", "loses the tag",
+  "signs up through **any form**" or "through **Newsletter form**" (MG-144's
+  form naming, shared through `triggerTarget`).
+- **Gaps and deleted names read as notes** in muted type: "No email chosen
+  yet", "No tag chosen yet", "Length not set yet", "No condition chosen
+  yet", "The email was deleted", "The tag was deleted", "When a contact
+  gains a tag that was deleted", "signs up through a form that was
+  deleted". A step's name counts as deleted only when the draft's problems
+  say so (`*_deleted`); one that's simply not in the lists reads "An email"
+  or "A tag". The trigger keeps MG-144's rule (not among the account's is
+  deleted).
+- **A card with a problem gets a red dot** (top right) and ", needs a fix"
+  in its name; what to fix is MG-146's panel.
+- **Names come from the card's own text**, the place visually hidden in
+  front: "Trigger, When a contact gains the tag VIP", "Step 3, Send email
+  Welcome", "Step 2, Wait 2 days", and on an if/else's path "Yes path,
+  step 1, Add tag VIP" (numbered within that path; the labelled groups say
+  which if/else). A note gets a comma: "Step 1, Send email, No email
+  chosen yet".
+- **Paths:** each path with steps is an ordered list; an empty path has
+  no list, just its End. Every path ends in an End pill unless it ends in
+  an if/else. An if/else's two paths sit in two equal columns (a grid of
+  `1fr 1fr`), so the line from its card splits at its middle; "Yes" and
+  "No" sit on the lines as small pills, hidden from screen readers (the
+  groups are labelled "Yes path" and "No path").
+- **Empty automation:** the trigger card says "Choose a trigger", outlined
+  in the blue, and under the End pill "Start with a trigger, then add an
+  email."; with a trigger and no steps, "Next, add an email." The **+**
+  buttons come with MG-146.
+- **Keyboard:** Tab follows reading order (each path, Yes before No). Up
+  and Down move along a path; Up from a path's first card goes to its
+  if/else (or the trigger), Down from an if/else to its Yes path's first
+  card (No's when Yes is empty). Left and Right go to the card at the same
+  place on the other path of the nearest if/else (or that path's last
+  card), or, when that path is empty, of the next if/else out. Arrows move
+  focus only; Enter, Space or a click selects; Escape clears the selection
+  (MG-146 makes Enter open the panel and Escape close it).
+- **Selection** is one item, `"trigger"` or a step id, held by the page
+  (`AutomationPage`) and passed to `Flowchart` as `selected`/`onSelect`,
+  shown with the blue border and ring and `aria-pressed`. It isn't kept in
+  the address.
+- **Zoom** starts at 100% every visit, in steps of 25, 33, 50, 67, 75,
+  90, 100, 110, 125 and 150% with − and +; Ctrl/⌘ with the wheel (and a
+  trackpad pinch) zooms smoothly within 25% to 150%; **Fit** fits the
+  chart's width in the frame and its height in what's left of the window,
+  never above 100%. A box around the chart takes the scaled size, so the
+  frame scrolls over exactly what's drawn.
+- **Panning:** the page scrolls up and down; a chart wider than the frame
+  scrolls sideways inside it (the page never does, at any width).
+  Dragging empty space with the mouse pans both ways; touch scrolls as
+  ever.
+- **Look:** the frame is `--surface-subtle` with `--line-strong` dots
+  every 16px, a hairline and the large radius; cards are 16rem (14rem
+  under 720px) white cards with a hairline and `--shadow-card`; connectors
+  are `--line-strong`, a step darker than `--border` so they show on the
+  dots. Icons: Lucide `zap`, `mail`, `timer`, `tag`, `tag-x`, `split`.
+- **The chart waits for the account's tags, forms, contact fields and
+  emails** to name what steps point at, and shows the load error with Try
+  again if one fails. Emails load all pages (`loadAllEmails`, up to 2,000).
+- **End-to-end:** the web flow sets the new automation's draft through the
+  API (a send, a wait and an if/else on opened, until MG-146 can add
+  steps), walks the keyboard path through the branch, and in Chromium
+  runs axe and saves desktop (1280px) and phone (390px) screenshots under
+  the test's output folder (`web/test-results/…/automation-flowchart-*.png`).
+  CI doesn't upload `web/test-results` yet; that needs a workflow change,
+  left for the owner.
+
 ## 2026-12-05: The Automations page, as built (MG-144; reversible defaults)
 
 MG-144 adds the web app's Automations page, its New automation dialog and
