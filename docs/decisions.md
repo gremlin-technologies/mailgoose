@@ -4,6 +4,80 @@ Newest first. Each entry says who decided and whether it's confirmed. Anything
 marked **recommended** is a proposal the owner hasn't confirmed yet; treat it as
 the default until the owner does, but don't build anything hard to undo on it.
 
+## 2026-12-05: Embed code and signups for form blocks, as built (MG-150; reversible defaults)
+
+MG-150 draws every form block in the embed code
+(`internal/forms/embed_blocks.go`) and takes the new fields from posts
+(`internal/signups`, `contacts.SignUp`). No endpoint or command is new;
+the embed's description in `api/openapi.yaml` lists the names a post
+carries, and the consent record's `wording` description its new keys. A
+form of email, names and a button with the default width and button
+renders byte for byte as before (golden files captured from the renderer
+before this change, in `internal/forms/testdata/embed`), and the golden
+form with every block passes axe in a page (`web/src/forms/embed.test.ts`,
+and `web/e2e/form-blocks.spec.ts` in a real browser). Where the ticket and
+`docs/form-builder.md` left a choice:
+
+- **"(required)" is never added to a plain form** (email, names and a
+  button only), even one that mixes required and optional names, so code
+  already on sites keeps its exact markup (default 9 wins over default 14
+  there). Any other form marks its required fields when it also has
+  optional ones; consent counts as required, and tag choices that lost
+  every tag (not drawn) don't count. The mark is " (required)" after the
+  label, the legend or the consent text. Other option: mark plain forms too
+  and accept a changed embed for those that mix.
+- **Merge tags on a form show their fallback**, or nothing (the open point
+  MG-149 left): a form has no contact to fill them from. A text or consent
+  link whose address holds a merge tag is drawn as its words. Other
+  option: refuse merge tags in a form's content blocks.
+- **Heading levels 1, 2 and 3 are `h2`, `h3` and `h4`**, since the site's
+  page has its own `h1`. Each has a size in the style block; the font is
+  the site's.
+- **The form's own look is scoped to it**: a width other than 420 and a
+  button color, text color or alignment other than the default go in rules
+  under `.mg-form[data-mg-form="<id>"]` after the shared rules, so two
+  forms on one page keep their own. Colors are written lower case and
+  short where they can be (`#ffffff` is `#fff`). Rules for the newer
+  elements (select, tick boxes, fieldset, headings, text, images, divider)
+  are added only to a form that has them. A content block's alignment, a
+  divider's color and thickness and a spacer's height are `style`
+  attributes on the block.
+- **Inputs:** a contact field's text input has `maxlength="500"` and no
+  `autocomplete` (only email and names have one); a dropdown's options
+  carry their text as `value`. Tick boxes sit before their words, inside
+  the label.
+- **Posted values:** a dropdown's value must match an option exactly,
+  after trimming. A ticked tag that no block on the form offers is refused
+  (`tags`, naming the first tag choices block's question); on a form with
+  no tag choices, posted tags are ignored like any other unknown name.
+  Required tag choices need one of that block's own tags ticked. The
+  consent box posts `yes`; JSON may send `true` too (and `"on"` or
+  `"true"`). In JSON, `tags` is a list of ids or one id.
+- **Error wording** names the field by its label, as the name fields do:
+  "Please fill in company.", "Please choose team size.", "Please choose
+  one of the options for team size.", "Company can be at most 500
+  characters, on one line.", "Please tick at least one choice for I'm
+  interested in.", "Please pick from the choices for …", "Please tick the
+  box to agree before signing up." `details.field` is the input's name
+  (`field_<key>`, `tags`, `consent`).
+- **A post's body may be 64 KB** (was 8 KB), so a form with its 20
+  contact fields at 500 characters each fits.
+- **Existing contacts:** posted and hidden values fill only keys the
+  contact has no value for (jsonb `new || fields`, so its own win); its
+  `updated_at` moves only when a name or value was filled. Values for a key
+  that's no longer one of the account's fields are dropped (forms keep
+  their fields from being deleted, so this is a guard).
+- **Consent `wording`:** `fields` lists the labels of the email, name and
+  contact field blocks in order; `tag_choices` (each block's `question`,
+  its choices' labels and `required`) and `consent` (the text as typed)
+  are added only when the form has them, so a plain form's record is as
+  before. Which choices were ticked isn't in the wording: the ticked tags
+  are on the contact.
+- **The axe checks:** the vitest check loads the Go golden file (the
+  Vite config now allows `../internal/forms/testdata/embed`), and the
+  Playwright check makes the form through the API and runs in Chromium
+  only, as the main flow's axe step does.
+
 ## 2026-12-05: Form layouts as blocks, as built (MG-149; reversible defaults)
 
 MG-149 stores each signup form as an ordered list of blocks

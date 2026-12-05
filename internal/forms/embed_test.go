@@ -10,12 +10,8 @@ import (
 
 func TestEmbed(t *testing.T) {
 	key := []byte("0123456789abcdef0123456789abcdef")
-	f := &Form{
-		ID:         "3f1c9a2e-6b7d-4c1e-9f0a-1b2c3d4e5f60",
-		Fields:     []Field{{Name: "first_name", Label: `Name "please" <b>`}, {Name: "email", Label: "Email", Required: true}},
-		ButtonText: "Join & save",
-		SigningKey: key,
-	}
+	f := goldenForm(plainField(BlockFirstName, `Name "please" <b>`, false), plainField(BlockEmail, "Email", true), plainButton("Join & save"))
+	f.SigningKey = key
 	now := time.Unix(1_800_000_000, 0)
 	e := MakeEmbed(f, "https://app.mailgoose.example", now)
 	if e.ActionURL != "https://app.mailgoose.example/f/3f1c9a2e-6b7d-4c1e-9f0a-1b2c3d4e5f60" {

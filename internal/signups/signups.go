@@ -13,8 +13,10 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -135,6 +137,14 @@ type Submission struct {
 	Email     string
 	FirstName string
 	LastName  string
+	// Fields are the posted contact field values by key: field_<key> in
+	// the post (MG-150). Keys the form doesn't show are ignored.
+	Fields map[string]string
+	// Tags are the ticked tag choices' tag ids.
+	Tags []string
+	// Consent is the consent tick box's value: forms.ConsentValue when
+	// ticked.
+	Consent string
 	// Honeypot is the hidden field only bots fill in.
 	Honeypot string
 	// Stamp is the embed code's signed stamp.
@@ -287,7 +297,12 @@ func (s *Service) Submit(ctx context.Context, formID string, sub Submission, bas
 	return res, nil
 }
 
-// fieldsOf checks a submission's fields against the form's.
+// fieldsOf checks a submission against the form's blocks (MG-150,
+// docs/form-builder.md "Submissions"): required fields, the consent box
+// and required tag choices are filled in; a dropdown's value is one of its
+// options, a tag one of the choices, a text value one line of up to
+// contacts.MaxFieldValueLen characters. Names the form doesn't have are
+// ignored, and hidden values are the form's, whatever the post says.
 func fieldsOf(f *forms.Form, sub Submission) (contacts.SignUpInput, error) {
 	var in contacts.SignUpInput
 	email, err := contacts.NormalizeEmail(sub.Email)
@@ -298,50 +313,161 @@ func fieldsOf(f *forms.Form, sub Submission) (contacts.SignUpInput, error) {
 		return in, &InvalidError{Field: forms.FieldEmail, Message: "That doesn't look like an email address. Please check it."}
 	}
 	in.Email = email
-	for _, fl := range f.Fields {
-		var v string
-		switch fl.Name {
-		case forms.FieldFirstName:
-			v = strings.TrimSpace(sub.FirstName)
-			if v != "" {
-				in.FirstName = &v
-			}
-		case forms.FieldLastName:
-			v = strings.TrimSpace(sub.LastName)
-			if v != "" {
-				in.LastName = &v
-			}
-		default:
-			continue
+	posted := map[string]bool{}
+	for _, id := range sub.Tags {
+		if id = strings.ToLower(strings.TrimSpace(id)); id != "" {
+			posted[id] = true
 		}
-		if fl.Required && v == "" {
-			return in, &InvalidError{Field: fl.Name, Message: "Please fill in " + strings.ToLower(fl.Label) + "."}
+	}
+	offered := map[string]bool{}
+	var firstQuestion string
+	var ticked []string
+	for _, b := range f.Blocks {
+		switch b.Type {
+		case forms.BlockFirstName, forms.BlockLastName:
+			v := strings.TrimSpace(sub.FirstName)
+			if b.Type == forms.BlockLastName {
+				v = strings.TrimSpace(sub.LastName)
+			}
+			if v != "" {
+				if b.Type == forms.BlockFirstName {
+					in.FirstName = &v
+				} else {
+					in.LastName = &v
+				}
+			}
+			if b.Required && v == "" {
+				return in, &InvalidError{Field: b.Type, Message: "Please fill in " + strings.ToLower(b.Label) + "."}
+			}
+			if len([]rune(v)) > contacts.MaxNameLen || strings.ContainsAny(v, "\r\n") {
+				return in, &InvalidError{Field: b.Type, Message: fmt.Sprintf("%s can be at most %d characters.", b.Label, contacts.MaxNameLen)}
+			}
+		case forms.BlockField:
+			name := forms.FieldName(b.Key)
+			v := strings.TrimSpace(sub.Fields[b.Key])
+			if v == "" {
+				if b.Required {
+					verb := "fill in "
+					if b.Input == forms.InputDropdown {
+						verb = "choose "
+					}
+					return in, &InvalidError{Field: name, Message: "Please " + verb + strings.ToLower(b.Label) + "."}
+				}
+				continue
+			}
+			if b.Input == forms.InputDropdown {
+				if !slices.Contains(b.Options, v) {
+					return in, &InvalidError{Field: name, Message: fmt.Sprintf("Please choose one of the options for %s.", strings.ToLower(b.Label))}
+				}
+			} else if utf8.RuneCountInString(v) > contacts.MaxFieldValueLen || strings.ContainsAny(v, "\r\n") {
+				return in, &InvalidError{Field: name, Message: fmt.Sprintf("%s can be at most %d characters, on one line.", b.Label, contacts.MaxFieldValueLen)}
+			}
+			setField(&in, b.Key, v)
+		case forms.BlockTagChoices:
+			if len(b.Choices) == 0 {
+				continue // its tags were deleted, so the form doesn't show it
+			}
+			if firstQuestion == "" {
+				firstQuestion = b.Question
+			}
+			n := 0
+			for _, c := range b.Choices {
+				offered[c.TagID] = true
+				if posted[c.TagID] {
+					ticked = append(ticked, c.TagID)
+					n++
+				}
+			}
+			if b.Required && n == 0 {
+				return in, &InvalidError{Field: forms.TagsField,
+					Message: fmt.Sprintf("Please tick at least one choice for %s.", strings.TrimRight(b.Question, " .:?…"))}
+			}
+		case forms.BlockConsent:
+			if !consented(sub.Consent) {
+				return in, &InvalidError{Field: forms.ConsentField, Message: "Please tick the box to agree before signing up."}
+			}
+		case forms.BlockHidden:
+			setField(&in, b.Key, b.Value)
 		}
-		if len([]rune(v)) > contacts.MaxNameLen || strings.ContainsAny(v, "\r\n") {
-			return in, &InvalidError{Field: fl.Name, Message: fmt.Sprintf("%s can be at most %d characters.", fl.Label, contacts.MaxNameLen)}
+	}
+	// A tag the form doesn't offer is refused; a form with no tag choices
+	// has no tags to post, so it ignores them.
+	if firstQuestion != "" {
+		for id := range posted {
+			if !offered[id] {
+				return in, &InvalidError{Field: forms.TagsField,
+					Message: fmt.Sprintf("Please pick from the choices for %s.", strings.TrimRight(firstQuestion, " .:?…"))}
+			}
 		}
 	}
 	in.DoubleOptIn = f.DoubleOptIn
 	for _, t := range f.Tags {
 		in.TagIDs = append(in.TagIDs, t.ID)
 	}
+	for _, id := range ticked {
+		if !slices.Contains(in.TagIDs, id) {
+			in.TagIDs = append(in.TagIDs, id)
+		}
+	}
 	return in, nil
 }
 
-// wording is what the form showed, kept with each consent record.
+func setField(in *contacts.SignUpInput, key, v string) {
+	if in.Fields == nil {
+		in.Fields = map[string]string{}
+	}
+	in.Fields[key] = v
+}
+
+// consented reports whether a post ticked the consent box: the box posts
+// forms.ConsentValue; JSON may say true or on too.
+func consented(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case forms.ConsentValue, "on", "true":
+		return true
+	}
+	return false
+}
+
+// wording is what the form showed, kept with each consent record. Fields
+// are the labels of the fields people fill in, in order (MG-150 adds the
+// contact fields'), then the tag choices and the consent text.
 type wording struct {
-	FormName       string   `json:"form_name"`
-	Fields         []string `json:"fields"`
-	ButtonText     string   `json:"button_text"`
-	DoubleOptIn    bool     `json:"double_opt_in"`
-	ConfirmSubject string   `json:"confirm_subject,omitempty"`
-	ConfirmText    string   `json:"confirm_text,omitempty"`
+	FormName       string              `json:"form_name"`
+	Fields         []string            `json:"fields"`
+	TagChoices     []tagChoicesWording `json:"tag_choices,omitempty"`
+	Consent        string              `json:"consent,omitempty"`
+	ButtonText     string              `json:"button_text"`
+	DoubleOptIn    bool                `json:"double_opt_in"`
+	ConfirmSubject string              `json:"confirm_subject,omitempty"`
+	ConfirmText    string              `json:"confirm_text,omitempty"`
+}
+
+// tagChoicesWording is one tag choices block as the form showed it.
+type tagChoicesWording struct {
+	Question string   `json:"question"`
+	Choices  []string `json:"choices"`
+	Required bool     `json:"required"`
 }
 
 func wordingOf(f *forms.Form) wording {
 	w := wording{FormName: f.Name, ButtonText: f.ButtonText, DoubleOptIn: f.DoubleOptIn}
-	for _, fl := range f.Fields {
-		w.Fields = append(w.Fields, fl.Label)
+	for _, b := range f.Blocks {
+		switch b.Type {
+		case forms.BlockEmail, forms.BlockFirstName, forms.BlockLastName, forms.BlockField:
+			w.Fields = append(w.Fields, b.Label)
+		case forms.BlockTagChoices:
+			if len(b.Choices) == 0 {
+				continue
+			}
+			tc := tagChoicesWording{Question: b.Question, Required: b.Required}
+			for _, c := range b.Choices {
+				tc.Choices = append(tc.Choices, c.Label)
+			}
+			w.TagChoices = append(w.TagChoices, tc)
+		case forms.BlockConsent:
+			w.Consent = b.Text
+		}
 	}
 	if f.DoubleOptIn {
 		w.ConfirmSubject, w.ConfirmText = f.ConfirmSubject, f.ConfirmText

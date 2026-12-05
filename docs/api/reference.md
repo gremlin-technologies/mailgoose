@@ -3994,6 +3994,14 @@ after the form, it posts in the page and shows the success message
 there instead of leaving the page. Labels and the button take the
 site's own fonts.
 
+The form's blocks are drawn in order. Inputs post as `email`,
+`first_name`, `last_name` and `field_<key>` for a contact field (a
+dropdown is a `select` whose first option is empty); tag choices are
+tick boxes named `tags`, one for each tag id; consent is a tick box
+posting `consent=yes`. A hidden value has no input: the server
+applies it to every signup. A post may also be JSON with the same
+names, `tags` a list and `consent` `"yes"` or `true`.
+
 | Parameter | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
 | `form_id` | path | string (uuid) | yes | The form's `id`. |

@@ -175,6 +175,19 @@ scope; they only show where an idea came from.
   `fields`/`button_text` change only their blocks; a field a form uses
   is `field_in_use`; a deleted tag drops off tag choices on read, leaving
   `tag_choices_empty`; `form get` prints the layout, `--width` sets it.
+  MG-150 (Dec 5): the embed code draws every block in order
+  (`internal/forms/embed_blocks.go`; `field_<key>` inputs, a `select` with
+  an empty "Choose…" first, tag choices as a fieldset of `tags` tick
+  boxes, consent as `consent=yes`, content through `render.FormHTML`,
+  merge tags as their fallback, no input for hidden values); a plain form
+  with the default look is byte for byte as before (golden files in
+  `internal/forms/testdata/embed`, which `web/src/forms/embed.test.ts`
+  checks with axe), "(required)" marks only a non-plain form that mixes
+  both, and width and button looks are rules scoped to the form;
+  `internal/signups` checks posts against the blocks, a new contact gets
+  posted and hidden values and ticked tags (through `contacts.writeTags`,
+  source `form`), an existing one values only in blank fields; consent
+  `wording` adds the field labels, `tag_choices` and `consent`.
 - Import from Mailchimp (Nov 20): customers can bring their audiences, tags and
   email HTML over from Mailchimp, by uploading Mailchimp's export or (later)
   connecting with OAuth, in the web app, API and CLI. Tickets MG-69 to MG-78
