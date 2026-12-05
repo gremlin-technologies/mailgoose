@@ -211,6 +211,19 @@ scope; they only show where an idea came from.
   saved preview (Desktop 600, Mobile 360) sits below the canvas.
   `/forms/{id}` keeps counts, problems, embed code and delete, with
   "Edit form". No API change.
+  MG-153 (Dec 5): each block's properties in the panel
+  (`web/src/forms/properties.tsx`): label, placeholder, Required (not
+  email or consent); a contact field's text box or dropdown, its options
+  a list of boxes (add, move, remove, 1 to 50); tag choices' question,
+  tags through the shared `TagPicker` (can make one) and a label each;
+  a hidden value's field and value; the content blocks' email-designer
+  properties (an image without a link) and the button's alignment (with
+  Full width) and colors; consent's words on the canvas with bold,
+  italic and link (`RichText` `lists={false}`). Form settings gain the
+  width (280 to 720). What the server would refuse (`blockProblem`) is
+  shown in the panel and stops Save, naming and selecting the block; an
+  image without alt text warns in its panel and on the form's page in
+  the email check's words. No API change.
 - Import from Mailchimp (Nov 20): customers can bring their audiences, tags and
   email HTML over from Mailchimp, by uploading Mailchimp's export or (later)
   connecting with OAuth, in the web app, API and CLI. Tickets MG-69 to MG-78

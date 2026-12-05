@@ -2511,7 +2511,30 @@ h3.canvas-heading {
   margin: 0;
 }
 
-.form-settings h2 {
+.form-settings h2,
+.form-properties h2 {
+  margin: 0;
+}
+
+/* A block's properties (MG-153): a dropdown's options and tag choices'
+ * labels are rows of a box and its Move up, Move down and Remove buttons. */
+.item-row {
+  flex-wrap: nowrap;
+  align-items: end;
+  gap: 0.5rem;
+}
+
+.item-row .field {
+  min-width: 0;
+}
+
+.item-tools {
+  flex: none;
+  flex-wrap: nowrap;
+  gap: 0.25rem;
+}
+
+.form-properties .notice {
   margin: 0;
 }
 

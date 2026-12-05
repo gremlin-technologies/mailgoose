@@ -89,7 +89,8 @@ test("a form with every block type passes axe and takes a signup", async ({ page
 // only (the account's field and tag are made through the API first, as a
 // customer would have them already): a dropdown, tag choices and consent,
 // added from the palette, saved past the required-field warning, and the
-// API's layout matching what the canvas shows.
+// API's layout matching what the canvas shows. MG-153 adds an option to the
+// dropdown in its properties panel before the save.
 
 type Block = { id: string; type: string; key?: string; input?: string; options?: string[]; choices?: { tag_id: string }[]; text?: string };
 
@@ -153,6 +154,14 @@ test("a form with a dropdown, tag choices and consent is built and saved in the 
     });
   }
 
+  await test.step("give the dropdown a third option in its properties", async () => {
+    await canvas.getByRole("group", { name: "Team size block", exact: true }).getByRole("button", { name: "Edit Team size", exact: true }).click();
+    const panel = page.getByRole("form", { name: "Team size settings", exact: true });
+    await panel.getByRole("button", { name: "Add an option", exact: true }).click();
+    await panel.getByRole("textbox", { name: "Option 3", exact: true }).fill("Medium");
+    await expect(canvas.getByText("Options: Small, Large, Medium", { exact: true })).toBeVisible();
+  });
+
   await test.step("save past the warning about code already on a site", async () => {
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByText(/Code already on your site doesn't have this field/)).toBeVisible();
@@ -166,7 +175,7 @@ test("a form with a dropdown, tag choices and consent is built and saved in the 
     expect(res.ok()).toBe(true);
     const blocks = ((await res.json()) as { blocks: Block[] }).blocks;
     expect(blocks.map((b) => b.type)).toEqual(["email", "field", "tag_choices", "consent", "button"]);
-    expect(blocks[1]).toMatchObject({ key: "team_size", input: "dropdown", options: ["Small", "Large"] });
+    expect(blocks[1]).toMatchObject({ key: "team_size", input: "dropdown", options: ["Small", "Large", "Medium"] });
     expect(blocks[2].choices?.map((c) => c.tag_id)).toEqual([tagId]);
     // Opened again, the builder draws the saved layout in the same order.
     await page.reload();

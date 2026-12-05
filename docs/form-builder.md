@@ -13,7 +13,9 @@ built". MG-150 (the embed code and signups for the new blocks) is built
 (Dec 5); its choices are in "Embed code and signups for form blocks, as
 built". MG-151 shared the email designer's parts (Dec 5). MG-152 (the
 builder: palette, canvas, drag and drop, save) is built (Dec 5); its choices
-are in "The form builder, as built".
+are in "The form builder, as built". MG-153 (block properties and form
+settings) is built (Dec 5); its choices are in "Form block properties and
+form settings, as built".
 
 Lines marked **Default** are product choices made so the tickets can be built;
 each is reversible and listed again at the end for the owner to confirm or

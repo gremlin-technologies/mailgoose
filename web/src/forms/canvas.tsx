@@ -134,7 +134,7 @@ export function FormBlockView({
         <div className="fb-choice fb-consent">
           <span className="fb-box" aria-hidden="true" />
           <div className="fb-consent-text">
-            <RichText value={block.text} active={active} autoFocus={fresh} onFocus={select} onChange={(text) => set({ text })} />
+            <RichText value={block.text} active={active} autoFocus={fresh} lists={false} onFocus={select} onChange={(text) => set({ text })} />
           </div>
         </div>
       );

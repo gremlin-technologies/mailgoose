@@ -4,6 +4,70 @@ Newest first. Each entry says who decided and whether it's confirmed. Anything
 marked **recommended** is a proposal the owner hasn't confirmed yet; treat it as
 the default until the owner does, but don't build anything hard to undo on it.
 
+## 2026-12-05: Form block properties and form settings, as built (MG-153; reversible defaults)
+
+MG-153 gives each form block its properties in the builder's panel
+(`web/src/forms/properties.tsx`) and adds the width to Form settings
+(`settings.tsx`), shown when nothing is selected. No endpoint or command is
+new or changed: everything is saved with the layout by Save, as before. The
+old options page's `Options` form had already gone in MG-152; every setting
+it sent (name, tags, the message or page after signing up, double opt-in
+and the confirmation email) is in Form settings and goes in the same body,
+its fields and button text now being blocks; a test checks the body's keys.
+Where the ticket and `docs/form-builder.md` left a choice:
+
+- **The panel names the block and holds its properties**: label,
+  placeholder and Required for the email and names (the email has no
+  Required: it always is); for a contact field its label, "A text box" or
+  "A dropdown list" and Required; the heading's words, size and alignment;
+  the image's picture, address, alt text, width and alignment (no link);
+  the divider's color and thickness; the spacer's height; the button's
+  words, alignment and colors. Words typed on the canvas (labels, headings,
+  the button) can be typed in the panel too, and both show the same value.
+  A text block's and consent's words stay on the canvas only, with the
+  toolbar. Other option: the panel only for what the canvas can't do.
+- **Consent's toolbar has bold, italic and link, no lists**: the embed code
+  draws consent inline beside its box (MG-150), so a list would be
+  flattened. `RichText` gained an optional `lists` prop (on by default, so
+  the email designer is unchanged).
+- **A dropdown's options are a list of boxes**, each with Move up, Move
+  down and Remove (the last one can't be removed), and "Add an option" up
+  to 50, whose new box takes the focus. Switching to a text box drops the
+  options from the block (the API refuses options on a text box) but the
+  panel keeps them while the block stays selected, so switching back finds
+  them; switching to a dropdown drops the placeholder (it has none) and
+  starts with one empty option. The new-block panel from MG-152 (options
+  one a line) stays as it is.
+- **Tag choices add tags one at a time** with the shared tag picker (the
+  automation builder's, MG-144): it lists the tags no tag choices block on
+  the form offers yet, and "New tag…" makes a tag and adds it at once. Each
+  choice has its label box ("Label for news", empty takes the tag's name),
+  Move up, Move down and Remove, up to 20.
+- **A hidden value's field** is picked from the fields the form doesn't
+  show or set yet, plus its own; a link makes a new field on the Fields
+  page (asking first when there are unsaved changes).
+- **What the server would refuse is said first**: an empty or repeated
+  dropdown option, a dropdown with no options, tag choices with no tags
+  (also a form whose offered tags were all deleted), and empty consent
+  words, hidden value, button words or image address. The block's panel
+  says so at its top, and Save stops with "<block>: <what's wrong>",
+  selecting that block, and sends nothing.
+- **An image without alt text is warned about twice, in the email check's
+  words**: in its panel ("The image has no alt text, so people who don't
+  load images, or use a screen reader, get nothing.", the block wording)
+  and on the form's page ("An image has no alt text, …", with "Press Edit
+  form, select the image and give it alt text."). It's worked out in the
+  page from the saved blocks, not a new API problem code. Other option: a
+  `missing_alt` form problem from the API.
+- **Width** is "Form width (pixels)", 280 to 720, last in Form settings;
+  the canvas follows it before it's saved. An image's width is 1 to 800,
+  the email's limit the server checks, empty for the form's full width.
+- **The button's alignment** is Full width (the default), Left, Center or
+  Right, in the form's own radio group, since the shared alignment field
+  has three.
+- **A heading's words are a plain box** in the panel, with no merge-tag
+  picker: a form shows only a merge tag's fallback (MG-150).
+
 ## 2026-12-05: The form builder, as built (MG-152; reversible defaults)
 
 MG-152 replaces the form page's switches with a full-window builder made

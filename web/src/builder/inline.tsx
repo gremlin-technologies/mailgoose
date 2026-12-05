@@ -119,7 +119,8 @@ export function InlineText({
 /**
  * A text block's words, edited as they look. `active` shows the formatting
  * toolbar. `Inserter` adds a control at the toolbar's end that puts words in
- * at the caret (the email designer's merge tags).
+ * at the caret (the email designer's merge tags). `lists` false leaves the
+ * list buttons off, for words that stay on one paragraph (a form's consent).
  */
 export function RichText({
   value,
@@ -129,6 +130,7 @@ export function RichText({
   style,
   autoFocus = false,
   Inserter,
+  lists = true,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -137,6 +139,7 @@ export function RichText({
   style?: CSSProperties;
   autoFocus?: boolean;
   Inserter?: ComponentType<{ onInsert: (text: string) => void }>;
+  lists?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const shown = useRef<string>(undefined);
@@ -243,8 +246,12 @@ export function RichText({
               setLinking((l) => !l);
             }}
           />
-          <Tool label="Bulleted list" icon={<List size={15} aria-hidden="true" />} run={() => command("insertUnorderedList")} />
-          <Tool label="Numbered list" icon={<ListOrdered size={15} aria-hidden="true" />} run={() => command("insertOrderedList")} />
+          {lists && (
+            <>
+              <Tool label="Bulleted list" icon={<List size={15} aria-hidden="true" />} run={() => command("insertUnorderedList")} />
+              <Tool label="Numbered list" icon={<ListOrdered size={15} aria-hidden="true" />} run={() => command("insertOrderedList")} />
+            </>
+          )}
           {Inserter && (
             <span className="format-merge" onMouseDown={remember}>
               <Inserter onInsert={(text) => command("insertText", text)} />

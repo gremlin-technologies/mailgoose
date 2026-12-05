@@ -145,7 +145,11 @@ the app; the mascot keeps them.
   palette item that's on the form already is greyed with a tooltip. The
   saved form's preview sits under the canvas with Desktop and Mobile in a
   small segmented pair. Notices (a conflict, the required-field warning)
-  sit under the top bar.
+  sit under the top bar. A selected block's properties (MG-153) are the
+  shared panel inputs; a list (a dropdown's options, tag choices' labels)
+  is rows of a box beside small icon buttons for Move up, Move down and
+  Remove, and what a block needs before it saves is an error notice at
+  the panel's top.
 - **Automation lifecycle** (MG-147). The builder's top bar ends with the
   primary button and a 36px ⋯ menu button. Counts under a card are a
   12px muted pill on `--surface` (tabular figures); on a send card they're
