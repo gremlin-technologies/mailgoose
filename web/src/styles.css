@@ -2800,3 +2800,264 @@ h3.canvas-heading {
     flex-direction: column-reverse;
   }
 }
+
+/* The automation flowchart (MG-145): DOM cards in nested flex columns with
+   small SVG connectors, on a faint dotted frame. Zoom is a CSS scale on
+   .flow-chart; .flow-sizer takes the scaled size so the frame scrolls over
+   exactly what's drawn. */
+
+.flow {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.flow-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.375rem;
+}
+
+.flow-zoom {
+  min-width: 3rem;
+  text-align: center;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.flow-frame {
+  position: relative;
+  min-height: 20rem;
+  padding: 2rem 1.5rem 2.5rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+  background-color: var(--surface-subtle);
+  background-image: radial-gradient(var(--line-strong) 1px, transparent 1.25px);
+  background-size: 16px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  cursor: grab;
+}
+
+.flow-frame.dragging {
+  cursor: grabbing;
+  user-select: none;
+}
+
+.flow-sizer {
+  position: relative;
+  margin: 0 auto;
+  width: max-content;
+}
+
+.flow-chart {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: max-content;
+  transform-origin: 0 0;
+}
+
+.flow-path {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.flow-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.flow-line,
+.flow-split {
+  display: block;
+  flex: none;
+  overflow: visible;
+}
+
+.flow-line line,
+.flow-split path {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: 1.5;
+}
+
+.flow-split {
+  align-self: stretch;
+  width: 100%;
+  height: 16px;
+}
+
+/* An if/else's two paths side by side, equally wide, so the line from the
+   card splits at its middle. */
+.flow-branch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.flow-arm {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.flow-arm-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0 0.75rem;
+}
+
+.flow-arm-label,
+.flow-end {
+  display: inline-block;
+  padding: 0.0625rem 0.625rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.125rem;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+
+.flow-card,
+.flow-pill {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  font: inherit;
+  color: var(--text);
+  text-align: left;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  transition:
+    border-color var(--ease),
+    box-shadow var(--ease);
+}
+
+.flow-card {
+  width: 16rem;
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.flow-pill {
+  gap: 0.375rem;
+  padding: 0.25rem 0.75rem;
+  font-size: 0.8125rem;
+  border-radius: 999px;
+  box-shadow: var(--shadow-xs);
+}
+
+.flow-card:hover,
+.flow-pill:hover {
+  border-color: var(--line-strong);
+}
+
+.flow-card:focus-visible,
+.flow-pill:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.flow-card.selected,
+.flow-pill.selected {
+  border-color: var(--accent);
+  box-shadow:
+    0 0 0 3px var(--focus-ring),
+    var(--shadow-card);
+}
+
+/* A trigger not chosen yet: outlined in the blue, as the thing to do first. */
+.flow-card.trigger.empty {
+  border: 1px dashed var(--accent);
+}
+
+.flow-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: var(--muted);
+}
+
+.flow-card .flow-icon {
+  width: 2rem;
+  height: 2rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+}
+
+.flow-card.selected .flow-icon,
+.flow-pill.selected .flow-icon,
+.flow-card.trigger.empty .flow-icon {
+  color: var(--accent);
+}
+
+.flow-words {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.flow-kind {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.flow-sentence {
+  font-size: 0.875rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.flow-sentence strong {
+  font-weight: 600;
+}
+
+.unset .flow-sentence {
+  color: var(--muted);
+}
+
+/* A card with something to fix before turning on. */
+.flow-dot {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--danger);
+}
+
+.flow-pill .flow-dot {
+  top: -0.125rem;
+  right: -0.125rem;
+}
+
+.flow-hint {
+  margin-top: 0.75rem;
+  max-width: 16rem;
+  text-align: center;
+}
+
+@media (max-width: 720px) {
+  .flow-frame {
+    padding: 1.5rem 1rem 2rem;
+  }
+
+  .flow-card {
+    width: 14rem;
+  }
+}

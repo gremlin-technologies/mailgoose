@@ -571,6 +571,25 @@ styled with the design system's tokens.
   **Fit** buttons (and Ctrl/⌘ with the wheel); panning is the page's own
   scrolling, plus drag-to-pan on empty space.
 
+**As built (MG-145):** `/automations/{id}` draws the draft, read-only, with
+`Flowchart` (`web/src/automations/Flowchart.tsx`; its words and keyboard
+map are in `flow.ts`, for MG-146 to share). A path is an `<ol>` in a flex
+column; an if/else's Yes and No paths are two equal grid columns under its
+card, each opening with an SVG that draws half the line across and down,
+so the split sits under the card's middle. Each connector is its own small
+`aria-hidden` SVG. The chart sits in a dotted frame that scrolls sideways
+inside itself; zoom is `transform: scale()` on the chart, inside a box that
+takes the scaled size (measured with a `ResizeObserver`) so scrolling
+covers exactly what's drawn: − and + step through 25% to 150%, Ctrl/⌘ with
+the wheel zooms smoothly, Fit fits the width and the window's height, never
+above 100%. Dragging empty space with the mouse pans (sideways in the
+frame, up and down by scrolling the page). The page keeps the name, status
+and the link back; the trigger line under the name went, since the trigger
+card says it. Clicking a card selects it (`aria-pressed`); the selection
+(`"trigger"` or a step id) is the page's state, passed in as
+`selected`/`onSelect`, for MG-146's panel. The card words and other
+defaults are in `docs/decisions.md` (Dec 5, MG-145).
+
 ### Layout
 
 - **Top bar:** the automation's name (click to rename), its status
@@ -655,6 +674,19 @@ styled with the design system's tokens.
 - The e2e suite runs axe on the builder with a branch open, as it does for
   other pages, and checks the keyboard path through a branch.
 - UI text names no CLI commands (MG-121).
+- **As built (MG-145):** names come from each card's own text, with its
+  place visually hidden in front ("Step 3, Send email Welcome", "Yes path,
+  step 1, Add tag VIP", "Trigger, When a contact gains the tag VIP"); a
+  card with a problem adds ", needs a fix". Up and Down follow a path
+  (Up from a path's first card to its if/else, Down from an if/else to its
+  Yes path, or No when Yes is empty); Left and Right go to the same place
+  on the other path of the nearest if/else (its last card if shorter), or
+  of the next if/else out when that path is empty. Arrows only move
+  focus; Enter, Space or a click selects, and Escape clears the selection
+  until MG-146 adds the panel. The "Yes" and "No" pills on the lines are
+  hidden from screen readers, since the groups carry the words. The e2e
+  flow walks a branch by keyboard and runs axe on it at desktop and phone
+  width.
 
 ## Defaults for the owner
 

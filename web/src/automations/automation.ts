@@ -25,11 +25,33 @@ export const triggerChoices: { type: TriggerType; label: string; about: string }
   { type: "tag_removed", label: "Tag is removed", about: "A tag is taken off a contact." },
 ];
 
-type Named = { id: string; name: string };
+export type Named = { id: string; name: string };
 
 /** "Newsletter form" for a form named Newsletter, without doubling "form". */
-function formName(name: string): string {
+export function formName(name: string): string {
   return /\bform$/i.test(name.trim()) ? name : `${name} form`;
+}
+
+/**
+ * What a trigger points at, shared by the list's words (triggerText) and the
+ * flowchart's trigger card (MG-145): any form, a form or tag by name, one
+ * not chosen yet, or one the account no longer has.
+ */
+export type TriggerTarget =
+  | { kind: "any_form" }
+  | { kind: "form" | "tag"; name: string }
+  | { kind: "no_tag" }
+  | { kind: "deleted_form" | "deleted_tag" };
+
+export function triggerTarget(t: Trigger, tags: Named[], forms: Named[]): TriggerTarget {
+  if (t.type === "signed_up") {
+    if (!t.form_id) return { kind: "any_form" };
+    const form = forms.find((f) => f.id === t.form_id);
+    return form ? { kind: "form", name: formName(form.name) } : { kind: "deleted_form" };
+  }
+  if (!t.tag_id) return { kind: "no_tag" };
+  const tag = tags.find((x) => x.id === t.tag_id);
+  return tag ? { kind: "tag", name: tag.name } : { kind: "deleted_tag" };
 }
 
 /**
@@ -39,15 +61,22 @@ function formName(name: string): string {
  */
 export function triggerText(t: Trigger | null, tags: Named[], forms: Named[]): string {
   if (!t) return "No trigger yet";
-  if (t.type === "signed_up") {
-    if (!t.form_id) return "Signs up through any form";
-    const form = forms.find((f) => f.id === t.form_id);
-    return form ? `Signs up through ${formName(form.name)}` : "Signs up through a deleted form";
-  }
+  const target = triggerTarget(t, tags, forms);
   const verb = t.type === "tag_added" ? "added" : "removed";
-  if (!t.tag_id) return `Tag ${verb}, no tag chosen yet`;
-  const tag = tags.find((x) => x.id === t.tag_id);
-  return tag ? `Tag ${tag.name} ${verb}` : `Tag ${verb}, but the tag was deleted`;
+  switch (target.kind) {
+    case "any_form":
+      return "Signs up through any form";
+    case "form":
+      return `Signs up through ${target.name}`;
+    case "deleted_form":
+      return "Signs up through a deleted form";
+    case "no_tag":
+      return `Tag ${verb}, no tag chosen yet`;
+    case "tag":
+      return `Tag ${target.name} ${verb}`;
+    case "deleted_tag":
+      return `Tag ${verb}, but the tag was deleted`;
+  }
 }
 
 /** "3 of 20 automations", or the limit's message once the account is at it. */
