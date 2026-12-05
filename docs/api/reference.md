@@ -2864,7 +2864,7 @@ Responses:
 - `409`: `campaign_locked`: only drafts can be changed, tested, launched or deleted; `details.status` is the campaign's status. `version_conflict`: the campaign changed since the version given; `details.current_version` is its version now. [Error](#schema-error)
 - `422`: `not_ready`: something stops the email being sent; `details.problems` lists each with its `code` (`no_email`, `missing_from`, `unverified_from`, `unverified_reply_to`, `missing_postal_address`, `missing_subject`, `empty_email`, `merge_tag`, `invalid_html`, `unsafe_link` with the link in `url`), `message` and `hint`. `unverified_from` also has `from_email`, the From, and `shared_sending`, true when shared sending is on: the owner's own sign-in address then sends as it is, and so does a sender address added with `addSenderAddress` once its link is opened. `invalid_test`: `to` has an address that isn't one, or more than 5. `test_recipient_not_allowed`: an address in `to` isn't the owner's or on a verified sending domain; `details.address` names it. `test_recipient_suppressed`: an address in `to` unsubscribed, bounced or complained (the owner's own address is never refused); `details.address` names it. `test_mode`: the account is in test mode (MG-80) and an address in `to` is neither the owner's nor a confirmed test address, whatever its domain; `details.address` names it. `tester_limit`: a tester account (MG-86) has ended, or the test needs more tester credits than are left (simulator addresses need none); `details` has `needed`, `credits`, `used`, `left`, `until` and `ended`. A tester account may also test to SES mailbox simulator addresses (`*@simulator.amazonses.com`). [Error](#schema-error)
 - `429`: `test_limit`: the account has sent 50 test emails in the last 24 hours; Retry-After says when enough have aged out. `rate_limited`: the API's request limit. [Error](#schema-error)
-- `502`: `test_send_failed`: a copy was refused, by the send guard or the mail provider, or the provider didn't answer. Copies before it went; copies after it weren't tried. `details.address` is the copy's address, and `details.counted` is true when it still counts toward the day's tests because it may have gone (no answer); a refused copy, and the copies after it, don't count. [Error](#schema-error)
+- `502`: `test_send_failed`: a copy was refused, by the send guard or the mail provider, or the provider didn't answer. Copies before it went; copies after it weren't tried. `details.address` is the copy's address, and `details.counted` is true when it still counts toward the day's tests because it may have gone (no answer); a refused copy, and the copies after it, don't count. For an automation's test, `details.step_id` names the step whose copy it was. [Error](#schema-error)
 - `503`: `service_unavailable`: a dependency the endpoint needs (the database, or Amazon SES for domains) isn't configured or reachable. Try again later. [Error](#schema-error)
 
 <a id="op-launchcampaign"></a>
@@ -3096,7 +3096,7 @@ Responses:
 `GET /v1/automations`
 
 - Operation: `listAutomations`
-- CLI: `mailgoose automation activate`, `mailgoose automation delete`, `mailgoose automation discard-changes`, `mailgoose automation export`, `mailgoose automation get`, `mailgoose automation import`, `mailgoose automation list`, `mailgoose automation pause`, `mailgoose automation publish`, `mailgoose automation rename`, `mailgoose automation report`, `mailgoose automation resume`, `mailgoose automation runs`, `mailgoose automation runs remove`, `mailgoose automation step add`, `mailgoose automation step move`, `mailgoose automation step remove`, `mailgoose automation step update`, `mailgoose automation trigger`, `mailgoose automation update`
+- CLI: `mailgoose automation activate`, `mailgoose automation delete`, `mailgoose automation discard-changes`, `mailgoose automation export`, `mailgoose automation get`, `mailgoose automation import`, `mailgoose automation list`, `mailgoose automation pause`, `mailgoose automation publish`, `mailgoose automation rename`, `mailgoose automation report`, `mailgoose automation resume`, `mailgoose automation runs`, `mailgoose automation runs remove`, `mailgoose automation step add`, `mailgoose automation step move`, `mailgoose automation step remove`, `mailgoose automation step update`, `mailgoose automation test`, `mailgoose automation trigger`, `mailgoose automation update`
 
 The account's automations by name, each with its draft, its live
 version (null until it's first turned on) and the draft's
@@ -3639,6 +3639,50 @@ Responses:
 - `404`: `not_found`: there's no such thing in this account. [Error](#schema-error)
 - `409`: `automation_status`: the automation's status doesn't allow it, such as pausing a draft; `details.status` is its status. [Error](#schema-error)
 - `429`: Rate limited (`rate_limited`), or, for an emailed code, too many wrong codes for the address (`too_many_wrong_codes`). [Error](#schema-error)
+- `503`: `service_unavailable`: a dependency the endpoint needs (the database, or Amazon SES for domains) isn't configured or reachable. Try again later. [Error](#schema-error)
+
+<a id="op-testautomation"></a>
+
+### Send a test of each of an automation's emails
+
+`POST /v1/automations/{automation_id}/test`
+
+- Operation: `testAutomation`
+- CLI: `mailgoose automation test`
+
+Sends each send step's email of the automation's draft (MG-143) to
+one address, now, in path order (each step, then an if/else's Yes
+path, then its No path), with no waits and no tags changed: nothing
+about the automation or any contact changes, and it works whether
+the automation is a draft, active or paused. Each copy is a test as
+testCampaign sends one: `[Test] ` before the subject, an
+unsubscribe link that only says it's a test, no credits (a tester's
+own credits, MG-86, count per copy), and each copy counts toward the
+50 test emails an account can send in any 24 hours; a test that
+would go over sends nothing. `to` is one address with
+testCampaign's rules (the owner's, which is the default, one on a
+verified sending domain of the account, or, in test mode, a
+confirmed test address). A send step that can't go (no email, or an
+email that isn't ready to send or fails its check) is skipped and
+listed with its `problems`; the rest still go. A draft with no send
+step answers 422 `no_send_steps`.
+
+| Parameter | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `automation_id` | path | string (uuid) | yes | The automation's `id`. |
+
+Request body (`application/json`, optional): [TestAutomationRequest](#schema-testautomationrequest)
+
+Responses:
+
+- `200`: Sent, each send step listed as sent or skipped. [AutomationTestResult](#schema-automationtestresult)
+- `400`: The request is malformed. [Error](#schema-error)
+- `401`: `unauthenticated`: no API key or session cookie, or the session has ended. `invalid_api_key`: the key is wrong or revoked. [Error](#schema-error)
+- `403`: `cross_origin_request`: a browser sent this from another site. Only the web app's own origin may change things with a session cookie. [Error](#schema-error)
+- `404`: `not_found`: there's no such thing in this account. [Error](#schema-error)
+- `422`: `no_send_steps`: the automation's draft has no step that sends an email, so there's nothing to test. `invalid_test`: `to` isn't an email address. `test_recipient_not_allowed`, `test_recipient_suppressed` and `test_mode`: `to` can't get tests, as for testCampaign; `details.address` names it. `tester_limit`: a tester account (MG-86) has ended, or the test needs more tester credits than are left; `details` as for testCampaign. [Error](#schema-error)
+- `429`: `test_limit`: the account has sent 50 test emails in the last 24 hours; Retry-After says when enough have aged out. `rate_limited`: the API's request limit. [Error](#schema-error)
+- `502`: `test_send_failed`: a copy was refused, by the send guard or the mail provider, or the provider didn't answer. Copies before it went; copies after it weren't tried. `details.address` is the copy's address, and `details.counted` is true when it still counts toward the day's tests because it may have gone (no answer); a refused copy, and the copies after it, don't count. For an automation's test, `details.step_id` names the step whose copy it was. [Error](#schema-error)
 - `503`: `service_unavailable`: a dependency the endpoint needs (the database, or Amazon SES for domains) isn't configured or reachable. Try again later. [Error](#schema-error)
 
 <a id="op-getautomationreport"></a>
@@ -5646,6 +5690,43 @@ A send step of the live version and the email it sends, as published.
 | `published` | boolean | yes | Whether a version was published now. False for a resume with no changes, or one of an automation that was already active. |
 | `version` | integer or null | yes | The version published now; null when none was. |
 | `runs_ended` | integer | yes | Runs ended because their step isn't in the version published (`step_removed`). |
+
+<a id="schema-testautomationrequest"></a>
+
+### TestAutomationRequest
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `to` | string (email) |  | Who gets every copy. Left out, the account owner. |
+
+<a id="schema-automationtestresult"></a>
+
+### AutomationTestResult
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `automation_id` | string (uuid) | yes |  |
+| `to` | string | yes | Who every copy went to. |
+| `sent` | integer | yes | Send steps whose email went, one copy each. |
+| `skipped` | integer | yes | Send steps skipped for their problems. |
+| `steps` | array of [AutomationTestStep](#schema-automationteststep) | yes | The draft's send steps in path order. |
+| `sent_today` | integer | yes | Test emails the account sent in the last 24 hours, these included. |
+| `daily_limit` | integer | yes | Test emails an account can send in any 24 hours. |
+
+<a id="schema-automationteststep"></a>
+
+### AutomationTestStep
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `step_id` | string | yes |  |
+| `email_id` | string or null | yes | The step's email; null when it has none. |
+| `name` | string | yes | The email's name; empty when the step has no email of the account's. |
+| `subject` | string | yes | The email's subject, before `[Test] `; empty as for `name`. |
+| `status` | string: one of `sent`, `skipped` | yes |  |
+| `reason` | string or null | yes | Why a skipped step was skipped: the first of its `problems`' codes. Null for a sent step. |
+| `from` | [MailAddress](#schema-mailaddress) or null | yes | Who the copy went from; null for a skipped step. |
+| `problems` | array of object | yes | What stops the step's email being sent, each with its `code`, `message`, `hint` and any details (`url` for `unsafe_link`). The codes are the draft's problems on the step (`missing_email`, `email_deleted`), the email's launch problems (`missing_from`, `unverified_from`, `unverified_reply_to`, `missing_postal_address`, `missing_subject`, `empty_email`, `invalid_html`, `merge_tag`), `check_failed` (an email check error) and `unsafe_link`, as activateAutomation lists them. Unlike there, an unsafe link here doesn't pause the account. Empty for a sent step. |
 
 <a id="schema-automationrunstatus"></a>
 

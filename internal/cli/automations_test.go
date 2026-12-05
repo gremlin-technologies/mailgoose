@@ -278,8 +278,21 @@ func TestAutomationLifecycleCommands(t *testing.T) {
 		!strings.Contains(h.errOut.String(), "nothing changed") || !strings.Contains(h.errOut.String(), "Step "+empty) {
 		t.Fatalf("not ready: exit %d %s", code, h.errOut)
 	}
+	// A test skips the step with no email, and says why (MG-143).
+	if out := must("automation", "test", "Welcome"); !strings.Contains(out, "Nothing was sent: every send step was skipped.") ||
+		!strings.Contains(out, "step "+empty+": skipped") || !strings.Contains(out, "Choose the email this step sends.") {
+		t.Errorf("test, skipped: %s", out)
+	}
 	must("automation", "step", "update", "Welcome", empty, "--email", emailID)
 	must("automation", "step", "add", "Welcome", "wait", "--amount", "2")
+	if out := must("automation", "test", "Welcome"); !strings.Contains(out, "Sent 1 test email to ") ||
+		!strings.Contains(out, "step "+empty+`: sent "Spring", subject "Spring menu"`) || !strings.Contains(out, "1 of 50 test emails used") {
+		t.Errorf("test: %s", out)
+	}
+	must("automation", "test", "Welcome", "--json")
+	if r := h.jsonOut(t); r["sent"] != 1.0 || r["sent_today"] != 2.0 || len(r["steps"].([]any)) != 1 {
+		t.Errorf("test --json: %v", r)
+	}
 
 	// The summary, the code and exit 5.
 	if code := h.run("automation", "activate", "Welcome"); code != ExitNeedsConfirmation {

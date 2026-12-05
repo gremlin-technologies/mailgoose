@@ -2514,6 +2514,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/automations/{automation_id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a test of each of an automation's emails
+         * @description Sends each send step's email of the automation's draft (MG-143) to
+         *     one address, now, in path order (each step, then an if/else's Yes
+         *     path, then its No path), with no waits and no tags changed: nothing
+         *     about the automation or any contact changes, and it works whether
+         *     the automation is a draft, active or paused. Each copy is a test as
+         *     testCampaign sends one: `[Test] ` before the subject, an
+         *     unsubscribe link that only says it's a test, no credits (a tester's
+         *     own credits, MG-86, count per copy), and each copy counts toward the
+         *     50 test emails an account can send in any 24 hours; a test that
+         *     would go over sends nothing. `to` is one address with
+         *     testCampaign's rules (the owner's, which is the default, one on a
+         *     verified sending domain of the account, or, in test mode, a
+         *     confirmed test address). A send step that can't go (no email, or an
+         *     email that isn't ready to send or fails its check) is skipped and
+         *     listed with its `problems`; the rest still go. A draft with no send
+         *     step answers 422 `no_send_steps`.
+         */
+        post: operations["testAutomation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/automations/{automation_id}/report": {
         parameters: {
             query?: never;
@@ -4106,6 +4141,64 @@ export interface components {
             version: number | null;
             /** @description Runs ended because their step isn't in the version published (`step_removed`). */
             runs_ended: number;
+        };
+        TestAutomationRequest: {
+            /**
+             * Format: email
+             * @description Who gets every copy. Left out, the account owner.
+             */
+            to?: string;
+        };
+        AutomationTestResult: {
+            /** Format: uuid */
+            automation_id: string;
+            /** @description Who every copy went to. */
+            to: string;
+            /** @description Send steps whose email went, one copy each. */
+            sent: number;
+            /** @description Send steps skipped for their problems. */
+            skipped: number;
+            /** @description The draft's send steps in path order. */
+            steps: components["schemas"]["AutomationTestStep"][];
+            /** @description Test emails the account sent in the last 24 hours, these included. */
+            sent_today: number;
+            /** @description Test emails an account can send in any 24 hours. */
+            daily_limit: number;
+        };
+        AutomationTestStep: {
+            step_id: string;
+            /** @description The step's email; null when it has none. */
+            email_id: string | null;
+            /** @description The email's name; empty when the step has no email of the account's. */
+            name: string;
+            /** @description The email's subject, before `[Test] `; empty as for `name`. */
+            subject: string;
+            /** @enum {string} */
+            status: "sent" | "skipped";
+            /**
+             * @description Why a skipped step was skipped: the first of its `problems`'
+             *     codes. Null for a sent step.
+             */
+            reason: string | null;
+            /** @description Who the copy went from; null for a skipped step. */
+            from: components["schemas"]["MailAddress"] | null;
+            /**
+             * @description What stops the step's email being sent, each with its `code`,
+             *     `message`, `hint` and any details (`url` for `unsafe_link`).
+             *     The codes are the draft's problems on the step
+             *     (`missing_email`, `email_deleted`), the email's launch problems
+             *     (`missing_from`, `unverified_from`, `unverified_reply_to`,
+             *     `missing_postal_address`, `missing_subject`, `empty_email`,
+             *     `invalid_html`, `merge_tag`), `check_failed` (an email check
+             *     error) and `unsafe_link`, as activateAutomation lists them.
+             *     Unlike there, an unsafe link here doesn't pause the account.
+             *     Empty for a sent step.
+             */
+            problems: {
+                code: string;
+                message: string;
+                hint: string;
+            }[];
         };
         /**
          * @description `active` is on its way through the steps; `completed` reached the
@@ -7650,6 +7743,24 @@ export interface components {
             };
         };
         /**
+         * @description `no_send_steps`: the automation's draft has no step that sends an
+         *     email, so there's nothing to test. `invalid_test`: `to` isn't an
+         *     email address. `test_recipient_not_allowed`,
+         *     `test_recipient_suppressed` and `test_mode`: `to` can't get tests,
+         *     as for testCampaign; `details.address` names it. `tester_limit`: a
+         *     tester account (MG-86) has ended, or the test needs more tester
+         *     credits than are left; `details` as for testCampaign.
+         */
+        AutomationTestRefused: {
+            headers: {
+                "X-Request-Id": components["headers"]["X-Request-Id"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /**
          * @description `automation_status`: the automation's status doesn't allow it, such
          *     as pausing a draft; `details.status` is its status.
          */
@@ -8324,7 +8435,8 @@ export interface components {
          *     copies after it weren't tried. `details.address` is the copy's
          *     address, and `details.counted` is true when it still counts toward
          *     the day's tests because it may have gone (no answer); a refused
-         *     copy, and the copies after it, don't count.
+         *     copy, and the copies after it, don't count. For an automation's
+         *     test, `details.step_id` names the step whose copy it was.
          */
         TestSendFailed: {
             headers: {
@@ -12484,6 +12596,42 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["AutomationStatusConflict"];
             429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    testAutomation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The automation's `id`. */
+                automation_id: components["parameters"]["AutomationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["TestAutomationRequest"];
+            };
+        };
+        responses: {
+            /** @description Sent, each send step listed as sent or skipped. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationTestResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CrossOrigin"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["AutomationTestRefused"];
+            429: components["responses"]["TestLimited"];
+            502: components["responses"]["TestSendFailed"];
             503: components["responses"]["ServiceUnavailable"];
         };
     };

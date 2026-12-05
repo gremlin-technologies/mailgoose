@@ -478,6 +478,24 @@ func (e AutomationStepReportType) Valid() bool {
 	}
 }
 
+// Defines values for AutomationTestStepStatus.
+const (
+	AutomationTestStepStatusSent    AutomationTestStepStatus = "sent"
+	AutomationTestStepStatusSkipped AutomationTestStepStatus = "skipped"
+)
+
+// Valid indicates whether the value is a known member of the AutomationTestStepStatus enum.
+func (e AutomationTestStepStatus) Valid() bool {
+	switch e {
+	case AutomationTestStepStatusSent:
+		return true
+	case AutomationTestStepStatusSkipped:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for BlockDocumentSchemaVersion.
 const (
 	BlockDocumentSchemaVersionN1 BlockDocumentSchemaVersion = 1
@@ -3269,6 +3287,69 @@ type AutomationStepReport struct {
 
 // AutomationStepReportType defines model for AutomationStepReport.Type.
 type AutomationStepReportType string
+
+// AutomationTestResult defines model for AutomationTestResult.
+type AutomationTestResult struct {
+	AutomationId string `json:"automation_id"`
+
+	// DailyLimit Test emails an account can send in any 24 hours.
+	DailyLimit int `json:"daily_limit"`
+
+	// Sent Send steps whose email went, one copy each.
+	Sent int `json:"sent"`
+
+	// SentToday Test emails the account sent in the last 24 hours, these included.
+	SentToday int `json:"sent_today"`
+
+	// Skipped Send steps skipped for their problems.
+	Skipped int `json:"skipped"`
+
+	// Steps The draft's send steps in path order.
+	Steps []AutomationTestStep `json:"steps"`
+
+	// To Who every copy went to.
+	To string `json:"to"`
+}
+
+// AutomationTestStep defines model for AutomationTestStep.
+type AutomationTestStep struct {
+	// EmailId The step's email; null when it has none.
+	EmailId *string `json:"email_id"`
+
+	// From Who the copy went from; null for a skipped step.
+	From *MailAddress `json:"from"`
+
+	// Name The email's name; empty when the step has no email of the account's.
+	Name string `json:"name"`
+
+	// Problems What stops the step's email being sent, each with its `code`,
+	// `message`, `hint` and any details (`url` for `unsafe_link`).
+	// The codes are the draft's problems on the step
+	// (`missing_email`, `email_deleted`), the email's launch problems
+	// (`missing_from`, `unverified_from`, `unverified_reply_to`,
+	// `missing_postal_address`, `missing_subject`, `empty_email`,
+	// `invalid_html`, `merge_tag`), `check_failed` (an email check
+	// error) and `unsafe_link`, as activateAutomation lists them.
+	// Unlike there, an unsafe link here doesn't pause the account.
+	// Empty for a sent step.
+	Problems []struct {
+		Code    string `json:"code"`
+		Hint    string `json:"hint"`
+		Message string `json:"message"`
+	} `json:"problems"`
+
+	// Reason Why a skipped step was skipped: the first of its `problems`'
+	// codes. Null for a sent step.
+	Reason *string                  `json:"reason"`
+	Status AutomationTestStepStatus `json:"status"`
+	StepId string                   `json:"step_id"`
+
+	// Subject The email's subject, before `[Test] `; empty as for `name`.
+	Subject string `json:"subject"`
+}
+
+// AutomationTestStepStatus defines model for AutomationTestStep.Status.
+type AutomationTestStepStatus string
 
 // AutomationTrigger What starts a run, by `type`.
 type AutomationTrigger struct {
@@ -6396,6 +6477,12 @@ type TestAddressList struct {
 	NextCursor any           `json:"next_cursor"`
 }
 
+// TestAutomationRequest defines model for TestAutomationRequest.
+type TestAutomationRequest struct {
+	// To Who gets every copy. Left out, the account owner.
+	To *string `json:"to,omitempty"`
+}
+
 // TestCampaignRequest defines model for TestCampaignRequest.
 type TestCampaignRequest struct {
 	// To Who gets the test. Left out or empty, the account owner.
@@ -6790,6 +6877,9 @@ type AutomationStatusConflict = Error
 
 // AutomationStepNotFound defines model for AutomationStepNotFound.
 type AutomationStepNotFound = Error
+
+// AutomationTestRefused defines model for AutomationTestRefused.
+type AutomationTestRefused = Error
 
 // AutomationVersionConflict defines model for AutomationVersionConflict.
 type AutomationVersionConflict = Error
@@ -7473,6 +7563,9 @@ type UpdateAutomationStepJSONRequestBody = UpdateAutomationStepRequest
 
 // MoveAutomationStepJSONRequestBody defines body for MoveAutomationStep for application/json ContentType.
 type MoveAutomationStepJSONRequestBody = MoveAutomationStepRequest
+
+// TestAutomationJSONRequestBody defines body for TestAutomation for application/json ContentType.
+type TestAutomationJSONRequestBody = TestAutomationRequest
 
 // CreateCampaignJSONRequestBody defines body for CreateCampaign for application/json ContentType.
 type CreateCampaignJSONRequestBody = CreateCampaignRequest
@@ -8826,6 +8919,9 @@ type ServerInterface interface {
 	// MoveAutomationStep Move a step along its path
 	// (POST /v1/automations/{automation_id}/steps/{step_id}/move)
 	MoveAutomationStep(w http.ResponseWriter, r *http.Request, automationId AutomationId, stepId AutomationStepIdParam)
+	// TestAutomation Send a test of each of an automation's emails
+	// (POST /v1/automations/{automation_id}/test)
+	TestAutomation(w http.ResponseWriter, r *http.Request, automationId AutomationId)
 	// ListCampaigns List campaigns
 	// (GET /v1/campaigns)
 	ListCampaigns(w http.ResponseWriter, r *http.Request, params ListCampaignsParams)
@@ -10563,6 +10659,32 @@ func (siw *ServerInterfaceWrapper) MoveAutomationStep(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.MoveAutomationStep(w, r, automationId, stepId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// TestAutomation operation middleware
+func (siw *ServerInterfaceWrapper) TestAutomation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "automation_id" -------------
+	var automationId AutomationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "automation_id", r.PathValue("automation_id"), &automationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "automation_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.TestAutomation(w, r, automationId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -14202,6 +14324,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/automations/{automation_id}/pause", wrapper.PauseAutomation)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/automations/{automation_id}/resume", wrapper.ResumeAutomation)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/automations/{automation_id}/discard-changes", wrapper.DiscardAutomationChanges)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/automations/{automation_id}/test", wrapper.TestAutomation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/automations/{automation_id}/report", wrapper.GetAutomationReport)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/automations/{automation_id}/runs", wrapper.ListAutomationRuns)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/v1/automations/{automation_id}/runs/{run_id}", wrapper.RemoveAutomationRun)

@@ -361,6 +361,24 @@ automation sends can't be deleted (`email_in_use`); `mailgoose email get
 <email-id> --json` lists the automations that use it. A deleted tag or field
 shows up in `problems` (`tag_deleted`, `field_deleted`) on the steps that use it.
 
+Before turning it on, send its emails to the person to look at:
+
+```sh
+mailgoose automation test "Welcome series" --json
+mailgoose automation test "Welcome series" --to <address> --json
+```
+
+A test sends one copy of each send step's email in the draft, in path order
+(an if/else's yes path before its no path), now: no waits, no tags changed,
+and nothing about the automation or any contact changes. Each copy is a test
+as `mailgoose campaign test` sends one (`[Test] ` subject, no credits, and
+each copy counts toward the 50 test emails a day; a test that would go over
+sends nothing). `--to` takes one address a campaign test may go to; the
+default is the owner. Each step comes back `sent` or `skipped` with its
+`reason` and `problems` (no email, or an email that isn't ready or fails its
+check); the other steps still go. A draft with no send step is
+`no_send_steps`. A key limited to drafts can test.
+
 Turning an automation on works like launching a campaign: two steps, and the
 person confirms in between.
 

@@ -4,6 +4,56 @@ Newest first. Each entry says who decided and whether it's confirmed. Anything
 marked **recommended** is a proposal the owner hasn't confirmed yet; treat it as
 the default until the owner does, but don't build anything hard to undo on it.
 
+## 2026-12-05: Testing an automation, as built (MG-143; reversible defaults)
+
+MG-143 adds `POST /v1/automations/{id}/test` and `mailgoose automation
+test <automation> [--to <address>]`: each send step's email of the draft
+goes to one address now, in path order (each step, then an if/else's Yes
+path, then its No path), with no waits and no tags changed. The campaign
+test send's sending loop is now shared (`sending.sendTests`): it reserves
+the copies' places among the day's tests, renders each copy with `[Test] `,
+`mail.KindTest` and the `/u/test` unsubscribe page, and gives back the
+places of copies that didn't go (MG-101). `sending.TestAutomation` builds
+on it. Where the ticket and `docs/automations.md` left a choice, this is
+what was built:
+
+- **Who it goes to is a campaign test's rule** (`testRecipients`): the
+  owner's sign-in address by default, an address on a verified sending
+  domain of the account, or, in test mode, a confirmed test address; a
+  tester may also use the SES mailbox simulator. Suppressed addresses are
+  refused as for a campaign test. Other option: only the owner and
+  confirmed test addresses, as the spec's first wording had it.
+- **`to` is one address**, not a list as for a campaign test, since every
+  copy of the test goes to it and each counts toward the day's tests.
+- **The day's 50 tests count each copy**, as campaign tests count each
+  message, not each call; a test that would go over sends nothing (429
+  `test_limit`). No credits are used; a tester's credits count per copy
+  (simulator addresses aside), as for campaign tests.
+- **A draft-scope key may test**, as it may test a campaign: the copies go
+  only where tests may go, and nothing changes.
+- **Any automation can be tested**, draft, active or paused; the draft is
+  what's sent, and nothing about the automation, its runs or any contact
+  changes. No `last_test` is kept: turning an automation on doesn't need
+  a test (MG-139).
+- **A send step with problems is skipped and listed**, the rest still go:
+  the draft's problems on the step (`missing_email`, `email_deleted`), the
+  email's launch problems (Prepare's), `check_failed` (an email check
+  error) and `unsafe_link`, the checks turning it on runs, with the link
+  fetch left out. An unsafe link here skips the step but doesn't pause
+  the account, as a campaign test's doesn't. The answer lists every send
+  step with `step_id`, `email_id`, `name`, `subject`, `status` (`sent` or
+  `skipped`), `reason` (the first problem's code, or null), `from` (for a
+  sent copy) and `problems`, beside `to`, `sent`, `skipped`, `sent_today`
+  and `daily_limit`. Two steps with the same email send two copies.
+- **No send steps is 422 `no_send_steps`**, since there's nothing to test;
+  send steps that are all skipped answer 200 with nothing sent (and
+  nothing counted), so the problems come back per step.
+- **The copies name no campaign:** `test_sends.campaign_id` is null and
+  the message carries no campaign tag, so a test never counts in a backing
+  campaign's numbers. A copy the provider refuses is 502
+  `test_send_failed` as for a campaign test, with `details.step_id`; the
+  copies before it went.
+
 ## 2026-12-05: Automation reports and runs, as built (MG-142; reversible defaults)
 
 MG-142 adds `GET /v1/automations/{id}/report`, `GET

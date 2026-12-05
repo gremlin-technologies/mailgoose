@@ -39,7 +39,7 @@ func (s *Server) TestCampaign(w http.ResponseWriter, r *http.Request, id string)
 		to = *req.To
 	}
 	res, err := s.Sending.Test(r.Context(), c.AccountID, id, to, s.webURL(r))
-	if s.testSendError(w, r, err) {
+	if s.testSendError(w, r, err, "The campaign can't be sent yet.", s.campaignError) {
 		return
 	}
 	out, err := s.withCount(r, res.Campaign)
@@ -59,7 +59,12 @@ func (s *Server) TestCampaign(w http.ResponseWriter, r *http.Request, id string)
 		SharedDomain: res.SharedDomain, Sender: sender, DefaultFrom: res.DefaultFrom})
 }
 
-func (s *Server) testSendError(w http.ResponseWriter, r *http.Request, err error) bool {
+// testSendError writes the answer for an error from a test send, and
+// reports whether there was one. lead starts a not_ready message, and
+// fallback answers the errors that aren't a test's own (not found, the
+// database).
+func (s *Server) testSendError(w http.ResponseWriter, r *http.Request, err error, lead string,
+	fallback func(http.ResponseWriter, *http.Request, error) bool) bool {
 	var notReady *sending.NotReadyError
 	var invalid *sending.InvalidError
 	var recipient *sending.RecipientError
@@ -72,7 +77,7 @@ func (s *Server) testSendError(w http.ResponseWriter, r *http.Request, err error
 	case err == nil:
 		return false
 	case errors.As(err, &notReady):
-		WriteError(w, notReadyError("The campaign can't be sent yet.", notReady))
+		WriteError(w, notReadyError(lead, notReady))
 	case errors.As(err, &invalid):
 		WriteError(w, Unprocessable("invalid_test", "The test can't be sent: "+invalid.Message+".").
 			WithDetails(map[string]any{"field": invalid.Field}))
@@ -110,12 +115,16 @@ func (s *Server) testSendError(w http.ResponseWriter, r *http.Request, err error
 		if failed.Counted {
 			hint = "Try again in a minute. It may have gone, so it counts toward the day's tests."
 		}
+		details := map[string]any{"address": failed.Address, "counted": failed.Counted}
+		if failed.StepID != "" {
+			details["step_id"] = failed.StepID
+		}
 		WriteError(w, &Error{Status: http.StatusBadGateway, Code: "test_send_failed",
 			Message: "The test to " + failed.Address + " couldn't be sent; it was refused, or the mail provider didn't answer.",
-			Hint:    hint, Details: map[string]any{"address": failed.Address, "counted": failed.Counted}})
+			Hint:    hint, Details: details})
 	default:
 		// Not found, a campaign past scheduled, or the database.
-		s.campaignError(w, r, err)
+		fallback(w, r, err)
 	}
 	return true
 }
