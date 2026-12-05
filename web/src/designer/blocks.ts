@@ -1,8 +1,15 @@
 // The designer's block logic, kept apart from React so it can be tested on
 // its own: what a new block starts as, where a drop puts a block, and which
 // moves are allowed. Every change itself goes through the block operations
-// API (MG-20); nothing here edits a document.
+// API (MG-20); nothing here edits a document. Where blocks are and where a
+// move puts them is the shared builder's (web/src/builder/tree.ts), shaped
+// here for an email: a columns block nests a list per column, and the footer
+// stays last.
 import type { components } from "../api/schema";
+import * as tree from "../builder/tree";
+import type { Zone } from "../builder/tree";
+
+export { placeOf, type Zone } from "../builder/tree";
 
 export type Block = components["schemas"]["Block"];
 export type ColumnBlock = components["schemas"]["ColumnContentBlock"];
@@ -74,35 +81,17 @@ export function starterBlock(type: Exclude<PaletteType, "image" | "button" | "so
 /** A block as the add operation takes it: a type, and any fields. */
 export type NewBlock = { type: string } & Record<string, unknown>;
 
-/**
- * Where a drop lands: in the top level (parent null) or in one column of a
- * columns block, after a block, or first in that list when after is null.
- */
-export type Zone = { parent: string | null; column: number | null; after: string | null };
-
-/** The place fields of an add or move request for a zone. */
-export function placeOf(zone: Zone): { after?: string; index?: number; parent_id?: string; column?: number } {
-  if (zone.after) return { after: zone.after };
-  if (zone.parent) return { parent_id: zone.parent, column: zone.column ?? 0, index: 0 };
-  return { index: 0 };
-}
+/** An email's shape: a columns block holds a list per column; the footer stays last. */
+const shape: tree.Shape<Block> = {
+  nest: (b) => (b.type === "columns" ? b.columns.map((col) => col.blocks as Block[]) : undefined),
+  last: (b) => b.type === "footer",
+};
 
 /** Where a block is: its list, the list's owner, and its index in it. */
-export type Location = { list: Block[]; parent: string | null; column: number | null; index: number };
+export type Location = tree.Location<Block>;
 
 export function locate(doc: BlockDocument, id: string): Location | undefined {
-  for (let i = 0; i < doc.blocks.length; i++) {
-    const b = doc.blocks[i];
-    if (b.id === id) return { list: doc.blocks, parent: null, column: null, index: i };
-    if (b.type === "columns") {
-      for (let c = 0; c < b.columns.length; c++) {
-        const list = b.columns[c].blocks as Block[];
-        const j = list.findIndex((x) => x.id === id);
-        if (j >= 0) return { list, parent: b.id, column: c, index: j };
-      }
-    }
-  }
-  return undefined;
+  return tree.locate(doc.blocks, id, shape);
 }
 
 /** The block with an id, wherever it is. */
@@ -112,7 +101,7 @@ export function findBlock(doc: BlockDocument, id: string): Block | undefined {
 }
 
 /** What is being dragged: a new block from the palette, or a block on the canvas. */
-export type Drag = { kind: "new"; type: PaletteType; layout?: ColumnLayout } | { kind: "move"; id: string; type: BlockType };
+export type Drag = tree.Drag<{ type: PaletteType; layout?: ColumnLayout }, BlockType>;
 
 /** Whether a drag may drop in a zone. Columns don't go inside columns. */
 export function canDrop(drag: Drag, zone: Zone, doc: BlockDocument): boolean {
@@ -124,28 +113,17 @@ export function canDrop(drag: Drag, zone: Zone, doc: BlockDocument): boolean {
 
 /** Whether moving id to zone would leave it where it is. */
 export function isNoop(id: string, zone: Zone, doc: BlockDocument): boolean {
-  if (zone.after === id) return true;
-  const at = locate(doc, id);
-  if (!at || at.parent !== zone.parent || at.column !== zone.column) return false;
-  const before = at.index === 0 ? null : at.list[at.index - 1].id;
-  return before === zone.after;
+  return tree.isNoop(doc.blocks, id, zone, shape);
 }
 
 /** The zone one place up in a block's own list, or undefined at the top. */
 export function zoneUp(doc: BlockDocument, id: string): Zone | undefined {
-  const at = locate(doc, id);
-  if (!at || at.index === 0) return undefined;
-  const after = at.index === 1 ? null : at.list[at.index - 2].id;
-  return { parent: at.parent, column: at.column, after };
+  return tree.zoneUp(doc.blocks, id, shape);
 }
 
 /** The zone one place down in a block's own list; the footer stays last. */
 export function zoneDown(doc: BlockDocument, id: string): Zone | undefined {
-  const at = locate(doc, id);
-  if (!at) return undefined;
-  const next = at.list[at.index + 1];
-  if (!next || next.type === "footer") return undefined;
-  return { parent: at.parent, column: at.column, after: next.id };
+  return tree.zoneDown(doc.blocks, id, shape);
 }
 
 /** A copy of a block for adding: the same fields, with no ids, so the API gives new ones. */

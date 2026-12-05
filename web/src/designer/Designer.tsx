@@ -1,10 +1,6 @@
 import {
-  ArrowDown,
   ArrowLeft,
-  ArrowUp,
   Columns2,
-  Copy,
-  GripVertical,
   Heading as HeadingIcon,
   Image as ImageIcon,
   Lock,
@@ -14,18 +10,23 @@ import {
   RectangleHorizontal,
   Share2,
   Smartphone,
-  Trash2,
   Type,
   UnfoldVertical,
   type LucideIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent, type MouseEvent, type ReactNode } from "react";
-import { Link, useParams } from "react-router";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useParams } from "react-router";
 
 import { useApi } from "../api/context";
 import { attempt, type Failure, type Result } from "../api/result";
 import type { components } from "../api/schema";
-import { FailureNotice, LoadFailed, Loading, useLoad } from "../components";
+import { DropZone } from "../builder/drag";
+import { BlockFrame } from "../builder/frame";
+import { base64, maxImageBytes } from "../builder/image";
+import { InlineText, RichText } from "../builder/inline";
+import { Palette, type PaletteSection } from "../builder/palette";
+import { EditorShell, ViewSwitch, type View } from "../builder/shell";
+import { LoadFailed, Loading, useLoad } from "../components";
 import {
   blockLabels,
   canDrop,
@@ -54,11 +55,11 @@ import {
 import { Preview, type Width } from "./Preview";
 import { EMAIL, saveSettings, saveText, useAutosave } from "./autosave";
 import { backLabel, SaveAndExit, useReturnTo } from "./exit";
+import { MergeTags } from "./fields";
 import { HtmlEditor } from "./HtmlEditor";
-import { InlineText, RichText } from "./inline";
 import { LayoutGlyph } from "./layout";
 import { MergeFieldsProvider } from "./mergefields";
-import { base64, BlockProperties, EmailProperties, type Settings } from "./properties";
+import { BlockProperties, EmailProperties, type Settings } from "./properties";
 import { EmailUsage } from "./usage";
 import { networkNames, networks, SocialCanvas, type Network } from "./social";
 
@@ -113,25 +114,38 @@ function idsOf(doc: BlockDocument): Set<string> {
   return ids;
 }
 
-const zoneKey = (z: Zone) => `zone-${z.parent ?? "top"}-${z.column ?? "x"}-${z.after ?? "start"}`;
+/** What the palette adds: a block type, and a columns block's layout. */
+type PaletteNew = { type: PaletteType; layout?: ColumnLayout };
 
-/**
- * The open drop zone nearest a point, so a drag never has to hit a thin
- * target: anywhere over the email picks the closest gap between blocks.
- */
-function nearestZone(root: HTMLElement, x: number, y: number): Zone | undefined {
-  let best: { zone: Zone; score: number } | undefined;
-  for (const el of Array.from(root.querySelectorAll<HTMLElement>(".drop-zone.open"))) {
-    const r = el.getBoundingClientRect();
-    if (r.width === 0) continue;
-    const dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
-    const dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
-    // Being outside a column counts for more than being a little further down.
-    const score = dy + dx * 3;
-    if (!best || score < best.score) best = { zone: JSON.parse(el.dataset.zone ?? "null") as Zone, score };
-  }
-  return best?.zone;
-}
+/** The palette: the blocks, then the column layouts in a section of their own. */
+const paletteSections: PaletteSection<PaletteNew>[] = [
+  {
+    title: "Blocks",
+    about: "Drag one onto the email, or click to add it at the end.",
+    items: paletteTypes
+      .filter((type) => type !== "columns")
+      .map((type) => ({ key: type, item: { type }, icon: blockIcons[type], label: blockLabels[type] })),
+  },
+  {
+    title: "Columns",
+    about: "Lay blocks out side by side. Columns stack on phones.",
+    className: "palette-layouts",
+    itemClassName: "palette-layout",
+    items: columnLayouts.map((layout) => ({
+      key: layout,
+      item: { type: "columns", layout },
+      glyph: <LayoutGlyph layout={layout} />,
+      shown: layout,
+      name: `Add ${layoutLabel(layout)} layout`,
+    })),
+  },
+];
+
+const views: View<Mode>[] = [
+  { mode: "design", label: "Design", icon: PencilRuler, short: "Design" },
+  { mode: "desktop", label: "Desktop preview", icon: Monitor, short: "Desktop" },
+  { mode: "mobile", label: "Mobile preview", icon: Smartphone, short: "Mobile" },
+];
 
 function BlockDesigner({ email, replace, reload }: { email: Email; replace: (e: Email) => void; reload: () => void }) {
   const api = useApi();
@@ -256,21 +270,35 @@ function BlockDesigner({ email, replace, reload }: { email: Email; replace: (e: 
     else void move(d.id, zone);
   }
 
-  const zoneProps = { drag, doc, over, setOver, onDrop: drop };
+  const zoneProps = { drag, accepts: (d: Drag, z: Zone) => canDrop(d, z, doc), over, setOver, onDrop: drop };
   const top = doc.blocks;
-  const frame = (b: Block) => ({
-    block: view(b),
-    doc,
-    busy,
-    selected: selected === b.id,
-    moving: drag?.kind === "move" && drag.id === b.id,
-    select: () => select(b.id),
-    setDrag,
-    endDrag,
-    move,
-    duplicate: (zone: Zone) => add(copyOf(view(b)), zone),
-    remove,
-  });
+  const frame = (b: Block) => {
+    const up = zoneUp(doc, b.id);
+    const down = zoneDown(doc, b.id);
+    // The copy lands right after the block, in its own list.
+    const at = locate(doc, b.id);
+    const here: Zone = { parent: at?.parent ?? null, column: at?.column ?? null, after: b.id };
+    return {
+      id: b.id,
+      type: b.type,
+      label: blockLabels[b.type],
+      busy,
+      selected: selected === b.id,
+      moving: drag?.kind === "move" && drag.id === b.id,
+      select: () => select(b.id),
+      setDrag,
+      endDrag,
+      // The footer stays last.
+      locked: b.type === "footer" ? { title: "Footer, locked: it stays last" } : undefined,
+      // Blocks you type on are dragged by their tab, so the mouse can select words.
+      dragByTab: b.type === "heading" || b.type === "text" || b.type === "button",
+      up: up && (() => void move(b.id, up)),
+      down: down && (() => void move(b.id, down)),
+      duplicate: () => void add(copyOf(view(b)), here),
+      remove: () => remove(b.id),
+      deleteLabel: b.type === "columns" ? "Delete with its contents" : "Delete block",
+    };
+  };
   const content = (b: Block) => (
     <BlockView
       block={view(b)}
@@ -281,380 +309,114 @@ function BlockDesigner({ email, replace, reload }: { email: Email; replace: (e: 
     />
   );
 
-  const views = [
-    ["design", "Design", PencilRuler, "Design"],
-    ["desktop", "Desktop preview", Monitor, "Desktop"],
-    ["mobile", "Mobile preview", Smartphone, "Mobile"],
-  ] as const;
-
   return (
-    <section className="editor">
-      <header className="editor-bar">
-        <Link to={back} className="editor-back" aria-label={backLabel(back)} title={backLabel(back)}>
-          <ArrowLeft size={18} aria-hidden="true" />
-        </Link>
-        <h1>{name || email.name}</h1>
-        <span className={`save-state save-${save}`} role="status">
-          {saveText[save]}
-        </span>
-        <div className="segmented" role="group" aria-label="View">
-          {views.map(([m, label, Icon, short]) => (
-            <button
-              key={m}
-              type="button"
-              aria-label={label}
-              aria-pressed={mode === m}
-              onClick={() => {
-                void flush();
-                setMode(m);
-              }}
-            >
-              <Icon size={15} aria-hidden="true" />
-              {short}
+    <EditorShell
+      back={back}
+      backLabel={backLabel(back)}
+      title={name || email.name}
+      bar={
+        <>
+          <span className={`save-state save-${save}`} role="status">
+            {saveText[save]}
+          </span>
+          <ViewSwitch
+            views={views}
+            mode={mode}
+            choose={(m) => {
+              void flush();
+              setMode(m);
+            }}
+          />
+          <SaveAndExit saveNow={saveNow} />
+        </>
+      }
+      failure={failure}
+      preview={mode !== "design" ? <Preview emailId={email.id} width={mode} version={email.version} /> : undefined}
+      palette={
+        <Palette
+          label="Blocks"
+          sections={paletteSections}
+          busy={busy}
+          setDrag={setDrag}
+          endDrag={endDrag}
+          add={(n) => addNew(n.type, undefined, n.layout)}
+        />
+      }
+      properties={
+        current ? (
+          <>
+            <button type="button" className="inspector-back" onClick={() => select(undefined)}>
+              <ArrowLeft size={15} aria-hidden="true" />
+              Email settings
             </button>
-          ))}
-        </div>
-        <SaveAndExit saveNow={saveNow} />
-      </header>
-      {failure && (
-        <div className="editor-notice">
-          <FailureNotice failure={failure} />
+            <BlockProperties block={view(current)} set={(f) => edit(current.id, f)} />
+          </>
+        ) : (
+          <>
+            <EmailProperties name={name} settings={settings} set={(f) => edit(EMAIL, f)} />
+            <EmailUsage email={email} />
+          </>
+        )
+      }
+      canvasStyle={{ background: settings.background_color }}
+      dragging={!!drag}
+      setOver={setOver}
+      onDrop={drop}
+      deselect={() => select(undefined)}
+    >
+      {pending && (
+        <div className="details-wrap" onClick={(e) => e.stopPropagation()}>
+          <Details
+            type={pending.type}
+            busy={busy}
+            cancel={() => setPending(undefined)}
+            add={async (block) => {
+              if (await add(block, pending.zone)) setPending(undefined);
+            }}
+            setFailure={setFailure}
+          />
         </div>
       )}
-      {mode !== "design" ? (
-        <div className="editor-preview">
-          <Preview emailId={email.id} width={mode} version={email.version} />
-        </div>
-      ) : (
-        <div className="editor-body">
-          <aside className="palette" aria-label="Blocks">
-            <h2>Blocks</h2>
-            <p className="muted small">Drag one onto the email, or click to add it at the end.</p>
-            <ul>
-              {paletteTypes
-                .filter((type) => type !== "columns")
-                .map((type) => {
-                  const Icon = blockIcons[type];
-                  return (
-                    <li key={type}>
-                      <button
-                        type="button"
-                        className="palette-item"
-                        draggable={!busy}
-                        disabled={busy}
-                        aria-label={`Add ${blockLabels[type].toLowerCase()}`}
-                        onDragStart={(e) => startDrag(e, { kind: "new", type }, setDrag)}
-                        onDragEnd={endDrag}
-                        onClick={() => addNew(type)}
-                      >
-                        <Icon size={20} strokeWidth={1.75} aria-hidden="true" />
-                        <span>{blockLabels[type]}</span>
-                      </button>
-                    </li>
-                  );
-                })}
-            </ul>
-            <h2 className="palette-section">Columns</h2>
-            <p className="muted small">Lay blocks out side by side. Columns stack on phones.</p>
-            <ul className="palette-layouts">
-              {columnLayouts.map((layout) => (
-                <li key={layout}>
-                  <button
-                    type="button"
-                    className="palette-item palette-layout"
-                    draggable={!busy}
-                    disabled={busy}
-                    onDragStart={(e) => startDrag(e, { kind: "new", type: "columns", layout }, setDrag)}
-                    onDragEnd={endDrag}
-                    onClick={() => addNew("columns", undefined, layout)}
-                  >
-                    <LayoutGlyph layout={layout} />
-                    {/* Named in words, shown as a ratio. With no aria-label the two needn't match (axe). */}
-                    <span className="visually-hidden">{`Add ${layoutLabel(layout)} layout`}</span>
-                    <span aria-hidden="true">{layout}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </aside>
-          <div
-            className="canvas-wrap"
-            style={{ background: settings.background_color }}
-            onClick={() => select(undefined)}
-            onKeyDown={(e) => {
-              if (e.key !== "Escape") return;
-              (document.activeElement as HTMLElement | null)?.blur?.();
-              select(undefined);
-            }}
-            onDragOver={(e) => {
-              if (!drag) return;
-              const zone = nearestZone(e.currentTarget, e.clientX, e.clientY);
-              if (!zone) return;
-              e.preventDefault();
-              setOver(zoneKey(zone));
-            }}
-            onDragLeave={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(undefined);
-            }}
-            onDrop={(e) => {
-              const zone = nearestZone(e.currentTarget, e.clientX, e.clientY);
-              if (!zone) return;
-              e.preventDefault();
-              drop(zone);
-            }}
-          >
-            {pending && (
-              <div className="details-wrap" onClick={(e) => e.stopPropagation()}>
-                <Details
-                  type={pending.type}
-                  busy={busy}
-                  cancel={() => setPending(undefined)}
-                  add={async (block) => {
-                    if (await add(block, pending.zone)) setPending(undefined);
-                  }}
-                  setFailure={setFailure}
-                />
-              </div>
-            )}
-            <div
-              className={`canvas${drag ? " dragging" : ""}`}
-              style={{ maxWidth: settings.content_width }}
-              aria-busy={busy}
-              aria-label="Email content"
-              role="list"
-            >
-              <DropZone zone={{ parent: null, column: null, after: null }} {...zoneProps} />
-              {top.map((b) => (
-                <div key={b.id} role="listitem">
-                  <BlockFrame {...frame(b)}>
-                    {b.type === "columns" ? (
-                      <div className="canvas-columns" style={{ gridTemplateColumns: layoutGrid(view(b).layout, b.columns.length) }}>
-                        {b.columns.map((col, c) => (
-                          <div
-                            key={c}
-                            className="canvas-column"
-                            // A list needs items; an empty column is a group until it has some.
-                            role={col.blocks.length === 0 ? "group" : "list"}
-                            aria-label={columnLabel(c, b.columns.length)}
-                          >
-                            <DropZone zone={{ parent: b.id, column: c, after: null }} fill={col.blocks.length === 0} {...zoneProps} />
-                            {(col.blocks as Block[]).map((inner) => (
-                              <div key={inner.id} role="listitem">
-                                <BlockFrame {...frame(inner)}>{content(inner)}</BlockFrame>
-                                <DropZone zone={{ parent: b.id, column: c, after: inner.id }} {...zoneProps} />
-                              </div>
-                            ))}
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      content(b)
-                    )}
-                  </BlockFrame>
-                  {b.type !== "footer" && <DropZone zone={{ parent: null, column: null, after: b.id }} {...zoneProps} />}
+      <div
+        className={`canvas${drag ? " dragging" : ""}`}
+        style={{ maxWidth: settings.content_width }}
+        aria-busy={busy}
+        aria-label="Email content"
+        role="list"
+      >
+        <DropZone zone={{ parent: null, column: null, after: null }} {...zoneProps} />
+        {top.map((b) => (
+          <div key={b.id} role="listitem">
+            <BlockFrame {...frame(b)}>
+              {b.type === "columns" ? (
+                <div className="canvas-columns" style={{ gridTemplateColumns: layoutGrid(view(b).layout, b.columns.length) }}>
+                  {b.columns.map((col, c) => (
+                    <div
+                      key={c}
+                      className="canvas-column"
+                      // A list needs items; an empty column is a group until it has some.
+                      role={col.blocks.length === 0 ? "group" : "list"}
+                      aria-label={columnLabel(c, b.columns.length)}
+                    >
+                      <DropZone zone={{ parent: b.id, column: c, after: null }} fill={col.blocks.length === 0} {...zoneProps} />
+                      {(col.blocks as Block[]).map((inner) => (
+                        <div key={inner.id} role="listitem">
+                          <BlockFrame {...frame(inner)}>{content(inner)}</BlockFrame>
+                          <DropZone zone={{ parent: b.id, column: c, after: inner.id }} {...zoneProps} />
+                        </div>
+                      ))}
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
+              ) : (
+                content(b)
+              )}
+            </BlockFrame>
+            {b.type !== "footer" && <DropZone zone={{ parent: null, column: null, after: b.id }} {...zoneProps} />}
           </div>
-          <aside className="inspector" aria-label="Properties">
-            {current ? (
-              <>
-                <button type="button" className="inspector-back" onClick={() => select(undefined)}>
-                  <ArrowLeft size={15} aria-hidden="true" />
-                  Email settings
-                </button>
-                <BlockProperties block={view(current)} set={(f) => edit(current.id, f)} />
-              </>
-            ) : (
-              <>
-                <EmailProperties name={name} settings={settings} set={(f) => edit(EMAIL, f)} />
-                <EmailUsage email={email} />
-              </>
-            )}
-          </aside>
-        </div>
-      )}
-    </section>
-  );
-}
-
-function startDrag(e: DragEvent, d: Drag, setDrag: (d: Drag) => void, image?: Element | null) {
-  // Firefox starts a drag only once something is set.
-  e.dataTransfer?.setData("text/plain", d.kind === "new" ? d.type : d.id);
-  if (e.dataTransfer) e.dataTransfer.effectAllowed = d.kind === "new" ? "copy" : "move";
-  // Dragging by the handle still shows the whole block under the pointer.
-  if (image && e.dataTransfer?.setDragImage) e.dataTransfer.setDragImage(image, 24, 16);
-  setDrag(d);
-}
-
-/**
- * A place between blocks that a drag can drop on, drawn as a line when it's
- * the nearest one. It takes no room, so nothing moves under the pointer.
- * Mouse only: each block's buttons do the same by keyboard.
- */
-function DropZone({
-  zone,
-  drag,
-  doc,
-  over,
-  setOver,
-  onDrop,
-  fill = false,
-}: {
-  zone: Zone;
-  drag?: Drag;
-  doc: BlockDocument;
-  over?: string;
-  setOver: (key?: string) => void;
-  onDrop: (z: Zone) => void;
-  /** An empty column's zone covers the whole column. */
-  fill?: boolean;
-}) {
-  const key = zoneKey(zone);
-  const ok = drag !== undefined && canDrop(drag, zone, doc);
-  return (
-    <div
-      className={`drop-zone${fill ? " fill" : ""}${ok ? " open" : ""}${over === key && ok ? " over" : ""}`}
-      data-testid={key}
-      data-zone={JSON.stringify(zone)}
-      aria-hidden="true"
-      onDragOver={(e) => {
-        if (!ok) return;
-        e.preventDefault();
-        e.stopPropagation();
-        setOver(key);
-      }}
-      onDrop={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        onDrop(zone);
-      }}
-    >
-      {fill && <span className="canvas-empty">Drop blocks here</span>}
-    </div>
-  );
-}
-
-/**
- * A block on the canvas. Selected (or hovered), it shows a tab that names it
- * and drags it, and its buttons: move up and down, duplicate, delete. They
- * float above the block, so the email keeps its real spacing. The footer is
- * locked.
- */
-function BlockFrame({
-  block,
-  doc,
-  busy,
-  selected,
-  moving,
-  select,
-  setDrag,
-  endDrag,
-  move,
-  duplicate,
-  remove,
-  children,
-}: {
-  block: Block;
-  doc: BlockDocument;
-  busy: boolean;
-  selected: boolean;
-  moving: boolean;
-  select: () => void;
-  setDrag: (d?: Drag) => void;
-  endDrag: () => void;
-  move: (id: string, zone: Zone) => Promise<boolean>;
-  duplicate: (zone: Zone) => Promise<boolean>;
-  remove: (id: string) => Promise<boolean>;
-  children: ReactNode;
-}) {
-  const [confirming, setConfirming] = useState(false);
-  const label = blockLabels[block.type];
-  const pick = (e: MouseEvent) => {
-    e.stopPropagation();
-    select();
-  };
-  const cls = `canvas-block canvas-block-${block.type}${selected ? " selected" : ""}${moving ? " moving" : ""}`;
-  if (block.type === "footer") {
-    return (
-      <div className={`${cls} locked`} role="group" aria-label="Footer block" onClick={pick}>
-        <div className="block-bar">
-          <button type="button" className="block-tab" aria-label="Edit" aria-pressed={selected} title="Footer, locked: it stays last" onClick={pick}>
-            <Lock size={12} aria-hidden="true" />
-            <span aria-hidden="true">Footer</span>
-          </button>
-        </div>
-        {children}
+        ))}
       </div>
-    );
-  }
-  const up = zoneUp(doc, block.id);
-  const down = zoneDown(doc, block.id);
-  // The copy lands right after the block, in its own list.
-  const at = locate(doc, block.id);
-  const here: Zone = { parent: at?.parent ?? null, column: at?.column ?? null, after: block.id };
-  // Blocks you type on are dragged by their tab, so the mouse can select words.
-  const typed = block.type === "heading" || block.type === "text" || block.type === "button";
-  const act = (name: string, Icon: LucideIcon, run: () => void, disabled: boolean) => (
-    <button type="button" className="tool" aria-label={name} title={name} disabled={disabled} onClick={run}>
-      <Icon size={15} aria-hidden="true" />
-    </button>
-  );
-  return (
-    <div
-      className={cls}
-      role="group"
-      aria-label={`${label} block`}
-      onClick={pick}
-      draggable={!busy && !typed ? true : undefined}
-      onDragStart={(e) => {
-        e.stopPropagation();
-        startDrag(e, { kind: "move", id: block.id, type: block.type }, setDrag, e.currentTarget);
-      }}
-      onDragEnd={endDrag}
-    >
-      <div className="block-bar" onClick={(e) => e.stopPropagation()}>
-        <button
-          type="button"
-          className="block-tab"
-          aria-label="Edit"
-          aria-pressed={selected}
-          title="Drag to move"
-          draggable={!busy}
-          onClick={pick}
-        >
-          <GripVertical size={12} aria-hidden="true" />
-          <span aria-hidden="true">{label}</span>
-        </button>
-        <div className="block-actions">
-          {confirming ? (
-            <>
-              <button
-                type="button"
-                className="button small danger"
-                disabled={busy}
-                onClick={async () => {
-                  if (await remove(block.id)) setConfirming(false);
-                }}
-              >
-                {block.type === "columns" ? "Delete with its contents" : "Delete block"}
-              </button>
-              <button type="button" className="button small" onClick={() => setConfirming(false)}>
-                Keep
-              </button>
-            </>
-          ) : (
-            <>
-              {act("Move up", ArrowUp, () => up && void move(block.id, up), busy || !up)}
-              {act("Move down", ArrowDown, () => down && void move(block.id, down), busy || !down)}
-              {act("Duplicate", Copy, () => void duplicate(here), busy)}
-              {act("Delete", Trash2, () => setConfirming(true), busy)}
-            </>
-          )}
-        </div>
-      </div>
-      {children}
-    </div>
+    </EditorShell>
   );
 }
 
@@ -696,7 +458,15 @@ function BlockView({
       );
     case "text":
       return (
-        <RichText value={block.text} active={active} style={align(block.align)} autoFocus={fresh} onFocus={select} onChange={(text) => set({ text })} />
+        <RichText
+          value={block.text}
+          active={active}
+          style={align(block.align)}
+          autoFocus={fresh}
+          onFocus={select}
+          onChange={(text) => set({ text })}
+          Inserter={MergeTags}
+        />
       );
     case "image":
       return (
@@ -845,6 +615,4 @@ function Details({
     </form>
   );
 }
-
-const maxImageBytes = 5 * 1024 * 1024;
 

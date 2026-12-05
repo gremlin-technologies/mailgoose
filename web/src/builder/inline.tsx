@@ -1,14 +1,15 @@
-// Editing on the email itself. A heading or a button's words are plain text
-// typed where they sit; a text block is rich text, with a small toolbar for
-// bold, italic, links, lists and merge tags, saved as the block's Markdown.
+// Editing on the canvas itself, shared by the email designer and the form
+// builder (MG-151). A heading or a button's words are plain text typed where
+// they sit; a text block is rich text, with a small toolbar for bold, italic,
+// links and lists (and whatever the editor adds, such as the email's merge
+// tags), saved as the block's Markdown.
 //
 // These elements are edited by the browser, not by React: the content is set
 // once, and again only when the value changes from outside (a reload, or the
 // properties panel), so the caret never jumps while typing.
 import { Bold, Italic, Link as LinkIcon, List, ListOrdered } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type CSSProperties, type FormEvent, type ReactNode } from "react";
 
-import { MergeTags } from "./fields";
 import { htmlToMd, mdToHtml, okLink } from "./richtext";
 
 /** Puts the caret in el with everything selected, so typing replaces a starter text. */
@@ -115,7 +116,11 @@ export function InlineText({
   );
 }
 
-/** A text block's words, edited as they look. `active` shows the formatting toolbar. */
+/**
+ * A text block's words, edited as they look. `active` shows the formatting
+ * toolbar. `Inserter` adds a control at the toolbar's end that puts words in
+ * at the caret (the email designer's merge tags).
+ */
 export function RichText({
   value,
   onChange,
@@ -123,6 +128,7 @@ export function RichText({
   active,
   style,
   autoFocus = false,
+  Inserter,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -130,6 +136,7 @@ export function RichText({
   active: boolean;
   style?: CSSProperties;
   autoFocus?: boolean;
+  Inserter?: ComponentType<{ onInsert: (text: string) => void }>;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const shown = useRef<string>(undefined);
@@ -238,9 +245,11 @@ export function RichText({
           />
           <Tool label="Bulleted list" icon={<List size={15} aria-hidden="true" />} run={() => command("insertUnorderedList")} />
           <Tool label="Numbered list" icon={<ListOrdered size={15} aria-hidden="true" />} run={() => command("insertOrderedList")} />
-          <span className="format-merge" onMouseDown={remember}>
-            <MergeTags onInsert={(tag) => command("insertText", tag)} />
-          </span>
+          {Inserter && (
+            <span className="format-merge" onMouseDown={remember}>
+              <Inserter onInsert={(text) => command("insertText", text)} />
+            </span>
+          )}
           {linking && (
             <form className="format-pop" role="group" aria-label="Add a link" onSubmit={addLink}>
               <label className="field grow">

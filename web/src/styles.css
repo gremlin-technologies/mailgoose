@@ -1097,7 +1097,17 @@ progress {
  * properties panel, each scrolling on its own. The canvas shows the email as
  * it will look, so its colors are the email's own (white content, the
  * email's background color) in light and dark mode alike; only the editing
- * chrome drawn over it uses --ed-accent. */
+ * chrome drawn over it uses --ed-accent.
+ *
+ * Most of these rules style the builder parts the email designer shares with
+ * the form builder (web/src/builder/, MG-151): the shell (.editor, .editor-bar,
+ * .editor-body, .canvas-wrap, .inspector), the palette (.palette,
+ * .palette-item), block frames (.canvas-block, .block-bar, .block-tab,
+ * .block-actions, .tool), drop zones (.drop-zone), typing on the canvas
+ * (.inline-edit, .canvas-text, .format-bar) and the panel's fields
+ * (.color-field, .align-field, .image-picker). They stay here, in order, so the
+ * cascade is unchanged; the rest (columns, layouts, social, footer, merge tags)
+ * is the email's own. */
 .app:has(.editor) {
   grid-template-columns: 1fr;
 }

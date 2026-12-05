@@ -188,6 +188,14 @@ scope; they only show where an idea came from.
   posted and hidden values and ticked tags (through `contacts.writeTags`,
   source `form`), an existing one values only in blank fields; consent
   `wording` adds the field labels, `tag_choices` and `consent`.
+  MG-151 (Dec 5): the designer's interaction parts are shared in
+  `web/src/builder/` (`Palette`, `DropZone`/`nearestZone`/`startDrag`,
+  `BlockFrame` with per-block `hide`, `InlineText`/`RichText` with an
+  optional `Inserter`, the number, color, alignment and image fields, and
+  `EditorShell`), the tree helpers in `tree.ts` generic over a list with
+  one level of nesting (`Shape`: `nest`, `last`); merge tags and columns
+  stay in `web/src/designer/`, whose markup is unchanged; the styles stay
+  in place in `styles.css`.
 - Import from Mailchimp (Nov 20): customers can bring their audiences, tags and
   email HTML over from Mailchimp, by uploading Mailchimp's export or (later)
   connecting with OAuth, in the web app, API and CLI. Tickets MG-69 to MG-78

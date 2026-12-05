@@ -4,8 +4,8 @@
 import { ArrowDown, ArrowUp, X } from "lucide-react";
 
 import type { components } from "../api/schema";
+import { AlignField, NumberField, type Align } from "../builder/fields";
 import type { Fields } from "./autosave";
-import { AlignField, NumberField, type Align } from "./fields";
 
 type Social = components["schemas"]["SocialBlock"];
 export type SocialLink = Social["links"][number];
