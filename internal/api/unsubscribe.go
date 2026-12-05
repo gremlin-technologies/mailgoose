@@ -197,26 +197,65 @@ var unavailablePage = page{
 
 // page is what a recipient page shows. Button, when set, posts back to
 // the page's own address; Back, when set, links to the page the person came
-// from.
+// from, in BackText's words (by default "Back to the page you came from").
+// A form's hosted page (MG-155) sets the rest: hostedPage builds it.
 type page struct {
-	Title  string
-	Body   []string
-	Button string
-	Small  string
-	Back   string
+	Title    string
+	Body     []string
+	Button   string
+	Small    string
+	Back     string
+	BackText string
+	// Light keeps the page light whatever the device's setting, so a form
+	// drawn for a light page reads as its owner saw it.
+	Light bool
+	// Wide is main's maximum width in pixels when the default 440 is too
+	// narrow for what it holds.
+	Wide int
+	// Form is a hosted form, its styles and its script, drawn after Body.
+	Form   template.HTML
+	Script template.HTML
+	// Hosted, when set, replaces the footer with the hosted page's.
+	Hosted *hostedFooter
+	// CSP and Referrer replace the strict defaults, for a page that runs
+	// its own script.
+	CSP      string
+	Referrer string
 }
+
+// hostedFooter is what a hosted form page shows under the form.
+type hostedFooter struct {
+	AccountName string
+	// MadeWith links to mailgoose's site on a free account's page; empty
+	// on a paid account's.
+	MadeWith string
+	// Report is a mailto: link to the abuse address; empty when none is
+	// set.
+	Report string
+}
+
+// strictCSP is the recipient pages' content security policy: no scripts,
+// no frames, posts only to the page's own origin.
+const strictCSP = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 
 // writePage writes a recipient page. The headers keep it out of caches,
 // search results and frames, and keep the token in its address out of
 // Referer headers.
 func writePage(w http.ResponseWriter, status int, p page) {
 	h := w.Header()
+	csp, referrer := strictCSP, "no-referrer"
+	if p.CSP != "" {
+		csp = p.CSP
+	}
+	if p.Referrer != "" {
+		referrer = p.Referrer
+	}
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Cache-Control", "no-store")
-	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("Referrer-Policy", referrer)
 	h.Set("X-Robots-Tag", "noindex")
 	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+	h.Set("Content-Security-Policy", csp)
 	w.WriteHeader(status)
 	_ = pageTemplate.Execute(w, p)
 }
@@ -228,36 +267,42 @@ var pageTemplate = template.Must(template.New("page").Parse(`<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>{{.Title}}</title>
+{{if .Light}}<meta name="color-scheme" content="light">
+{{end}}<title>{{.Title}}</title>
 <style>
 :root{--bg:#faf5ef;--surface:#fff;--text:#473e3b;--muted:#6b5f5a;--border:#ebddd2;--accent:#5562a3;--accent-hover:#47528a;--accent-text:#fff;--focus:#5562a3;--mark:#f68a3f}
-@media (prefers-color-scheme:dark){:root{--bg:#1f1b1a;--surface:#2a2523;--text:#f4e3d2;--muted:#c2b2a6;--border:#3d3532;--accent:#9aa7e0;--accent-hover:#b3bdea;--accent-text:#1f1b1a;--focus:#9aa7e0}}
-*{box-sizing:border-box}
+{{if not .Light}}@media (prefers-color-scheme:dark){:root{--bg:#1f1b1a;--surface:#2a2523;--text:#f4e3d2;--muted:#c2b2a6;--border:#3d3532;--accent:#9aa7e0;--accent-hover:#b3bdea;--accent-text:#1f1b1a;--focus:#9aa7e0}}
+{{end}}*{box-sizing:border-box}
 body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px 16px;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body>div{width:100%;display:grid;justify-items:center}
 main{width:100%;max-width:440px;background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:32px 28px}
 main::before{content:"";display:block;width:36px;height:4px;border-radius:2px;background:var(--mark);margin-bottom:20px}
 h1{font-size:22px;line-height:1.3;margin:0 0 12px;overflow-wrap:anywhere}
 p{margin:0 0 12px;overflow-wrap:anywhere}
 .small{color:var(--muted);font-size:14px;margin-top:20px}
-button{font:inherit;font-weight:600;width:100%;margin-top:12px;padding:12px 16px;border:0;border-radius:10px;background:var(--accent);color:var(--accent-text);cursor:pointer}
-button:hover{background:var(--accent-hover)}
+button:not(.mg-button){font:inherit;font-weight:600;width:100%;margin-top:12px;padding:12px 16px;border:0;border-radius:10px;background:var(--accent);color:var(--accent-text);cursor:pointer}
+button:not(.mg-button):hover{background:var(--accent-hover)}
 button:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+input:focus-visible,select:focus-visible{outline:3px solid var(--focus);outline-offset:1px}
 a{color:var(--accent)}
 a:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 footer{margin-top:20px;color:var(--muted);font-size:13px;text-align:center}
+footer a{color:var(--muted)}
 </style>
 </head>
 <body>
 <div>
-<main>
+<main{{if .Wide}} style="max-width:{{.Wide}}px"{{end}}>
 <h1>{{.Title}}</h1>
 {{range .Body}}<p>{{.}}</p>
 {{end}}{{if .Button}}<form method="post"><button type="submit">{{.Button}}</button></form>
+{{end}}{{if .Form}}{{.Form}}{{.Script}}{{end}}{{if .Hosted}}<p class="small">Signing up for emails from {{.Hosted.AccountName}}</p>
 {{end}}{{if .Small}}<p class="small">{{.Small}}</p>
-{{end}}{{if .Back}}<p class="small"><a href="{{.Back}}">Back to the page you came from</a></p>
+{{end}}{{if .Back}}<p class="small"><a href="{{.Back}}">{{if .BackText}}{{.BackText}}{{else}}Back to the page you came from{{end}}</a></p>
 {{end}}</main>
-<footer>Sent with mailgoose</footer>
-</div>
+{{if .Hosted}}<footer>{{if .Hosted.MadeWith}}<a href="{{.Hosted.MadeWith}}">Made with mailgoose</a>{{end}}{{if and .Hosted.MadeWith .Hosted.Report}} · {{end}}{{if .Hosted.Report}}<a href="{{.Hosted.Report}}">Report this page</a>{{end}}</footer>
+{{else}}<footer>Sent with mailgoose</footer>
+{{end}}</div>
 </body>
 </html>
 `))

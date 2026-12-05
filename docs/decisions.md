@@ -4,6 +4,67 @@ Newest first. Each entry says who decided and whether it's confirmed. Anything
 marked **recommended** is a proposal the owner hasn't confirmed yet; treat it as
 the default until the owner does, but don't build anything hard to undo on it.
 
+## 2026-12-05: A hosted page for each signup form, as built (MG-155; reversible defaults)
+
+MG-155 finishes the form builder tickets: every form has its own page at
+`GET /f/{form_id}`, on by default, as `docs/form-builder.md` ("Hosted
+page") proposed. `Form` gains `hosted`, `page_title`, `hosted_url` and
+`hosted_signups`; `FormEmbed` gains `hosted_url`; a consent's `source` can
+be `hosted`; `form update` takes `--hosted on|off` and `--page-title`.
+Migration 00067 adds the columns (`hosted` true on every existing form).
+Where the ticket left a choice:
+
+- **The page is at the address the form posts to.** A `GET` draws the
+  page, a `POST` is a signup as before; other methods answer 405 with
+  `Allow: GET, HEAD, POST, OPTIONS`, and an unknown or switched-off form's
+  page is a 404 page that doesn't say which.
+- **A hosted signup is told apart by its stamp.** The page's stamp, made
+  as it loads, also signs a hosted mark, so embed code can't pass its
+  posts off as the page's. Those signups count in `signup_count` as well
+  as `hosted_signups`, and their consent records say `source: hosted`
+  (the contacts export reads both sources as signups). Other option: a
+  hidden field, which anyone could copy.
+- **Switching the page off doesn't stop a page that's already open:** its
+  post is a signup like any other, since the form still takes signups.
+- **A draft's page and a closed account's page are 403 pages** ("This form
+  isn't taking signups yet" / "right now") that name no account, so a
+  suspended account's name isn't shown on our domain.
+- **The page:** light only (the form's own colors were made for a light
+  page), the page title as its `<title>` and heading, the box sized to the
+  form's width plus its padding (at least the public pages' 440 pixels),
+  "Signing up for emails from {account}" under the form. A plain post from
+  the page shows the success or error page with "Back to the form" linking
+  to it; the page sends `Referrer-Policy: same-origin` so its posts carry
+  their address.
+- **"Made with mailgoose"** shows on free and tester accounts' pages (the
+  same rule as the emails' footer) and links to
+  `https://mailgoose.app/?ref=hosted-form`.
+- **"Report this page" is a `mailto:` to `ABUSE_EMAIL`** with a subject
+  and the page's address in the body; it's left out where no abuse address
+  is set. Other option: a report form of our own.
+- **Security headers:** `noindex` meta and `X-Robots-Tag: noindex`, and a
+  CSP of `default-src 'none'`, inline styles, images from `https:` and the
+  app, the embed script alone by its hash, `connect-src` and `form-action`
+  only to the app (plus the form's redirect's origin, which browsers check
+  on a plain post's redirect), `frame-ancestors 'none'` and
+  `base-uri 'none'`.
+- **Link checks on save, for every form:** text and consent links must be
+  web or `mailto:` addresses, not relative, not `javascript:` and not made
+  from a merge tag (the email check's rules and words, 422
+  `invalid_form`), and with Web Risk on, a listed link is 422
+  `unsafe_link` naming the field and link. Nothing is fetched on save.
+  Forms already saved aren't checked again until they're changed.
+- **`hosted_url` is null when the page is off**, on `Form` and on
+  `FormEmbed`; `page_title` is one line of up to 100 characters, trimmed,
+  and empty means the account's name.
+- **The CLI** prints the link in `form get` (with the page title, or how
+  to switch the page on) and as an HTML comment after `form embed`'s code,
+  so the printed code still pastes as is.
+- **The web app's switch saves at once** in the "Share a link" panel on
+  the form page (link, Copy, Open), outside the builder's Save; the page
+  title is in Form settings, and the form page shows a "Through its page"
+  count.
+
 ## 2026-12-05: Signup forms in the agent guide, and an end-to-end check, as built (MG-154; reversible defaults)
 
 MG-154 finishes the form builder tickets MG-149 to MG-154:

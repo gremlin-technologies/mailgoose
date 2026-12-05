@@ -1850,7 +1850,7 @@ export interface paths {
          *     gives the whole layout instead; `fields` and `button_text` work as
          *     in updateForm. Everyone who signs up gets the form's tags.
          *     `mailgoose form embed` (getFormEmbed) gives the code to put it on a
-         *     site.
+         *     site, and `hosted_url` is the form's own page, a link to share.
          */
         post: operations["createForm"];
         delete?: never;
@@ -1895,7 +1895,9 @@ export interface paths {
          *     form has now changes nothing, so a form as getForm gives it can be
          *     sent back with only its blocks changed. An empty `redirect_url`
          *     removes it, so the form shows its success message instead. Embed code already on a site keeps
-         *     working, but shows the fields it was made with until it's replaced.
+         *     working, but shows the fields it was made with until it's replaced;
+         *     the hosted page shows the saved form at once. `hosted` switches the
+         *     page on or off, and `page_title` sets its title.
          */
         patch: operations["updateForm"];
         trace?: never;
@@ -1924,6 +1926,7 @@ export interface paths {
          *     posting `consent=yes`. A hidden value has no input: the server
          *     applies it to every signup. A post may also be JSON with the same
          *     names, `tags` a list and `consent` `"yes"` or `true`.
+         *     `hosted_url` is the form's own page, which draws the same form.
          */
         get: operations["getFormEmbed"];
         put?: never;
@@ -3669,8 +3672,11 @@ export interface components {
                 id: string;
                 /** @description Null once the form is deleted; `wording` still says what it showed. */
                 form_id: string | null;
-                /** @enum {string} */
-                source: "form" | "import";
+                /**
+                 * @description `form` for a signup through a form's embed code or its endpoint, `hosted` for one through the form's hosted page, `import` for an import.
+                 * @enum {string}
+                 */
+                source: "form" | "hosted" | "import";
                 /** @description The address a form signup was posted from; null for an import. */
                 ip: string | null;
                 /**
@@ -6790,6 +6796,18 @@ export interface components {
             signups: number;
             /** @description How many confirm links from the form's confirmation emails have been used. */
             confirmations: number;
+            /** @description Whether the form's own page is on: a link to share where there's no site to put the form on, at `hosted_url`. On for every form unless switched off; when off, the page answers 404 and the embed code still works. */
+            hosted: boolean;
+            /**
+             * Format: uri
+             * @description The form's own page, which draws the form and takes signups (with or without JavaScript); null when `hosted` is off. A draft form's page says it isn't taking signups yet, and the page of an account that can't take signups says so. The page isn't indexed by search engines.
+             * @example https://app.mailgoose.app/f/3f1c9a2e-6b7d-4c1e-9f0a-1b2c3d4e5f60
+             */
+            hosted_url: string | null;
+            /** @description The hosted page's title; empty means the account's name, which is what the page then shows. */
+            page_title: string;
+            /** @description How many of `signups` came through the hosted page. Their consent records have `source` `hosted`. */
+            hosted_signups: number;
             /** @description True for a form a Mailchimp import made that hasn't been saved since: it takes no signups, and its public endpoint answers 403 `form_draft`. Saving it (any `PATCH`, even an empty one) makes it live. */
             draft: boolean;
             /** @description Only on getting one form: what stops it taking signups, empty when it can. `draft`: a Mailchimp import made the form and it hasn't been saved yet. `no_verified_from`: the form uses double opt-in and the account has no From address on a verified sending domain to send the confirmation email from. `signup_cap_reached`: the form has added its daily cap of new contacts (1,000 by default) in the last 24 hours, so its public endpoint answers 429 `form_signup_limit` until older signups age out; the message says when. `tag_choices_empty`: a `tag_choices` block offers no tags, since the tags it offered were deleted, so the form leaves it out; signups still work. */
@@ -6853,6 +6871,10 @@ export interface components {
             double_opt_in: boolean;
             confirm_subject?: string;
             confirm_text?: string;
+            /** @description Switches the form's own page on or off (on when left out); see Form's `hosted`. */
+            hosted?: boolean;
+            /** @description The hosted page's title, one line; empty for the account's name. */
+            page_title?: string;
         };
         UpdateFormRequest: {
             name?: string;
@@ -6870,10 +6892,19 @@ export interface components {
             double_opt_in?: boolean;
             confirm_subject?: string;
             confirm_text?: string;
+            /** @description Switches the form's own page on or off; see Form's `hosted`. */
+            hosted?: boolean;
+            /** @description The hosted page's title, one line; empty for the account's name. */
+            page_title?: string;
         };
         FormEmbed: {
             /** @description Where the form posts. */
             action_url: string;
+            /**
+             * Format: uri
+             * @description The form's own page, a link to share instead of the code; null when the form's `hosted` is off.
+             */
+            hosted_url: string | null;
             /** @description The form, with its styles. Works without JavaScript. */
             html: string;
             /** @description Optional. Paste it after the form to show the result in the page. */
@@ -8355,10 +8386,15 @@ export interface components {
         /**
          * @description `invalid_form`: a part of the form breaks a rule; `details.field`
          *     names it (such as `redirect_url`, `fields[1].name` or
-         *     `blocks[3].options`). `unknown_tag`: a tag id, in `tag_ids` or a
+         *     `blocks[3].options`); a text or consent link that isn't a full
+         *     web address, or that a merge tag decides, is one too
+         *     (`blocks[2].text`). `unknown_tag`: a tag id, in `tag_ids` or a
          *     tag choice, isn't one of the account's tags. `unknown_field`: a
          *     `field` or `hidden` block's key isn't one of the account's contact
          *     fields. Both give the place in `details.field` when it's a block's.
+         *     `unsafe_link`: a text or consent link is on Google's phishing and
+         *     malware lists, as the email check finds them; `details.field` and
+         *     `details.url` name it.
          */
         InvalidForm: {
             headers: {

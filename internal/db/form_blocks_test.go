@@ -141,9 +141,12 @@ func TestFormBlocksMigration(t *testing.T) {
 		}
 	}
 
-	// Down gives the same fields and button text back.
-	if _, err := m.Down(ctx); err != nil {
-		t.Fatalf("down: %v", err)
+	// Down gives the same fields and button text back (taking any later
+	// migrations down first).
+	for applied(ctx, t, m, formBlocksMigration) {
+		if _, err := m.Down(ctx); err != nil {
+			t.Fatalf("down: %v", err)
+		}
 	}
 	for i, s := range shapes {
 		var raw []byte

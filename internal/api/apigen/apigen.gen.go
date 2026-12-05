@@ -673,6 +673,7 @@ func (e ColumnsBlockType) Valid() bool {
 // Defines values for ContactDataConsentsSource.
 const (
 	ContactDataConsentsSourceForm   ContactDataConsentsSource = "form"
+	ContactDataConsentsSourceHosted ContactDataConsentsSource = "hosted"
 	ContactDataConsentsSourceImport ContactDataConsentsSource = "import"
 )
 
@@ -680,6 +681,8 @@ const (
 func (e ContactDataConsentsSource) Valid() bool {
 	switch e {
 	case ContactDataConsentsSourceForm:
+		return true
+	case ContactDataConsentsSourceHosted:
 		return true
 	case ContactDataConsentsSourceImport:
 		return true
@@ -4144,7 +4147,9 @@ type ContactData struct {
 		ImportId *string `json:"import_id"`
 
 		// Ip The address a form signup was posted from; null for an import.
-		Ip     *string                   `json:"ip"`
+		Ip *string `json:"ip"`
+
+		// Source `form` for a signup through a form's embed code or its endpoint, `hosted` for one through the form's hosted page, `import` for an import.
 		Source ContactDataConsentsSource `json:"source"`
 
 		// Wording For a form, what it showed: `form_name`, `fields` (the labels of its email, name and contact fields, in order), `tag_choices` (each block's `question`, its `choices`' labels and `required`) and `consent` (its text) when it had them, `button_text`, `double_opt_in`, and with double opt-in `confirm_subject` and `confirm_text`. For an import, `list_source`, `list_source_detail` and `file_name`.
@@ -4193,7 +4198,7 @@ type ContactData struct {
 	} `json:"tags"`
 }
 
-// ContactDataConsentsSource defines model for ContactData.Consents.Source.
+// ContactDataConsentsSource `form` for a signup through a form's embed code or its endpoint, `hosted` for one through the form's hosted page, `import` for an import.
 type ContactDataConsentsSource string
 
 // ContactField defines model for ContactField.
@@ -4386,7 +4391,13 @@ type CreateFormRequest struct {
 	ConfirmText    *string      `json:"confirm_text,omitempty"`
 	DoubleOptIn    *bool        `json:"double_opt_in,omitempty"`
 	Fields         *[]FormField `json:"fields,omitempty"`
-	Name           string       `json:"name"`
+
+	// Hosted Switches the form's own page on or off (on when left out); see Form's `hosted`.
+	Hosted *bool  `json:"hosted,omitempty"`
+	Name   string `json:"name"`
+
+	// PageTitle The hosted page's title, one line; empty for the account's name.
+	PageTitle *string `json:"page_title,omitempty"`
 
 	// RedirectUrl A full https:// address, or empty for none.
 	RedirectUrl    *string   `json:"redirect_url,omitempty"`
@@ -4987,8 +4998,22 @@ type Form struct {
 
 	// Fields The email, first name and last name blocks, in order, as a plain list: worked out from `blocks`, for code written before them.
 	Fields []FormField `json:"fields"`
-	Id     string      `json:"id"`
-	Name   string      `json:"name"`
+
+	// Hosted Whether the form's own page is on: a link to share where there's no site to put the form on, at `hosted_url`. On for every form unless switched off; when off, the page answers 404 and the embed code still works.
+	Hosted bool `json:"hosted"`
+
+	// HostedSignups How many of `signups` came through the hosted page. Their consent records have `source` `hosted`.
+	HostedSignups int `json:"hosted_signups"`
+
+	// HostedUrl The form's own page, which draws the form and takes signups (with or without JavaScript); null when `hosted` is off. A draft form's page says it isn't taking signups yet, and the page of an account that can't take signups says so. The page isn't indexed by search engines.
+	//
+	// Examples: https://app.mailgoose.app/f/3f1c9a2e-6b7d-4c1e-9f0a-1b2c3d4e5f60
+	HostedUrl *string `json:"hosted_url"`
+	Id        string  `json:"id"`
+	Name      string  `json:"name"`
+
+	// PageTitle The hosted page's title; empty means the account's name, which is what the page then shows.
+	PageTitle string `json:"page_title"`
 
 	// Problems Only on getting one form: what stops it taking signups, empty when it can. `draft`: a Mailchimp import made the form and it hasn't been saved yet. `no_verified_from`: the form uses double opt-in and the account has no From address on a verified sending domain to send the confirmation email from. `signup_cap_reached`: the form has added its daily cap of new contacts (1,000 by default) in the last 24 hours, so its public endpoint answers 429 `form_signup_limit` until older signups age out; the message says when. `tag_choices_empty`: a `tag_choices` block offers no tags, since the tags it offered were deleted, so the form leaves it out; signups still work.
 	Problems *[]FormProblem `json:"problems,omitempty"`
@@ -5101,6 +5126,9 @@ type FormContactFieldBlockType string
 type FormEmbed struct {
 	// ActionUrl Where the form posts.
 	ActionUrl string `json:"action_url"`
+
+	// HostedUrl The form's own page, a link to share instead of the code; null when the form's `hosted` is off.
+	HostedUrl *string `json:"hosted_url"`
 
 	// Html The form, with its styles. Works without JavaScript.
 	Html string `json:"html"`
@@ -7149,10 +7177,16 @@ type UpdateFormRequest struct {
 	ConfirmText    *string      `json:"confirm_text,omitempty"`
 	DoubleOptIn    *bool        `json:"double_opt_in,omitempty"`
 	Fields         *[]FormField `json:"fields,omitempty"`
-	Name           *string      `json:"name,omitempty"`
-	RedirectUrl    *string      `json:"redirect_url,omitempty"`
-	SuccessMessage *string      `json:"success_message,omitempty"`
-	TagIds         *[]string    `json:"tag_ids,omitempty"`
+
+	// Hosted Switches the form's own page on or off; see Form's `hosted`.
+	Hosted *bool   `json:"hosted,omitempty"`
+	Name   *string `json:"name,omitempty"`
+
+	// PageTitle The hosted page's title, one line; empty for the account's name.
+	PageTitle      *string   `json:"page_title,omitempty"`
+	RedirectUrl    *string   `json:"redirect_url,omitempty"`
+	SuccessMessage *string   `json:"success_message,omitempty"`
+	TagIds         *[]string `json:"tag_ids,omitempty"`
 
 	// Version The form's `version` when you read it; a different one is a 409 `form_changed` and nothing changes. Left out, the change is saved whatever the version.
 	Version *int `json:"version,omitempty"`

@@ -12,7 +12,7 @@ export default defineConfig({
     strictPort: true,
     // The web app's own files, and the Go form renderer's golden files,
     // which src/forms/embed.test.ts checks with axe (MG-150).
-    fs: { allow: [".", "../internal/forms/testdata/embed"] },
+    fs: { allow: [".", "../internal/forms/testdata/embed", "../internal/api/testdata/hosted"] },
     proxy: {
       "/v1": "http://localhost:8080",
       "/assets": "http://localhost:8080",

@@ -1,7 +1,7 @@
 # Form builder
 
-Gremlin Technologies, Dec 4, 2026. Status: **built** for the form builder
-(MG-149 to MG-154, Dec 5, 2026); the hosted page (MG-155) is still to build.
+Gremlin Technologies, Dec 4, 2026. Status: **built** (MG-149 to MG-155,
+Dec 5, 2026), the hosted page included.
 The owner asked for the signup form editor to reuse the drag-and-drop email
 builder, with field types dragged onto the form instead of the switches the
 form page had (Dec 4), and then for a hosted page for each form (Dec 4).
@@ -13,7 +13,7 @@ signups for form blocks, as built" (MG-150), "The email designer's
 drag-and-drop parts, shared" (MG-151), "The form builder, as built"
 (MG-152), "Form block properties and form settings, as built" (MG-153) and
 "Signup forms in the agent guide, and an end-to-end check, as built"
-(MG-154).
+(MG-154) and "A hosted page for each signup form, as built" (MG-155).
 
 **Where it lives:** the layout, its checks and the embed code in
 `internal/forms` (`blocks.go`, `embed_blocks.go`); signups in
@@ -23,7 +23,12 @@ builder in `web/src/forms/` on the shared parts in `web/src/builder/`. The
 agent guide's worked example (below, "API and CLI") is checked in Go
 (`internal/forms/guide_test.go`) and against the local stack
 (`scripts/e2e-cli.sh`); the builder, from a new form to a confirmed signup
-through its embed code, in `web/e2e/form-blocks.spec.ts`.
+through its embed code, in `web/e2e/form-blocks.spec.ts`. The hosted page
+is `internal/api/hosted.go` (on the public pages' template in
+`unsubscribe.go`), `internal/signups/hosted.go` and the "Share a link"
+panel in `web/src/forms/FormPage.tsx`; its golden page,
+`internal/api/testdata/hosted`, is checked with axe in
+`web/src/forms/hosted.test.ts`.
 
 Lines marked **Default** are product choices made so the tickets can be built;
 each is reversible and listed again at the end for the owner to confirm or
@@ -251,6 +256,24 @@ have no site or don't want to paste code.
   `form update --hosted on|off --page-title`, and `form get` and `form embed`
   print the link.
 
+**As built (MG-155):** as above, with these choices (all in
+`docs/decisions.md`, Dec 5). A post from the page is told apart by its
+stamp, which also signs a hosted mark; it counts in the form's signups and
+in `hosted_signups`. A page that was open when the page was switched off
+still posts. A draft's or a closed account's page is a 403 page that names
+no account. The page is light only, its title also its heading, and its
+box sized to the form's width. "Made with mailgoose" shows for free and
+tester accounts (the emails' footer rule); "Report this page" is a
+`mailto:` to the abuse address with the page's address in it, left out
+where none is set. The CSP runs only the embed script, by its hash, and
+lets the form post only to the app (and go on to the form's redirect);
+`Referrer-Policy: same-origin` lets a plain post's answer link "Back to the
+form". The link checks run on every form's save: the email check's address
+and merge-tag rules (`invalid_form`) and Web Risk (`unsafe_link`), with
+nothing fetched. `hosted_url` is null while the page is off. In the web
+app the switch saves at once; the CLI prints the link in `form get` and in
+an HTML comment after `form embed`'s code.
+
 ## Submissions
 
 `internal/signups` checks a post against the saved blocks:
@@ -357,7 +380,7 @@ the contact's field values and tag).
 ## Defaults to confirm
 
 These are the spec's; the build's own reversible choices are in
-`docs/decisions.md` (Dec 5, MG-149 to MG-154).
+`docs/decisions.md` (Dec 5, MG-149 to MG-155).
 
 1. Dropdowns store the option's text.
 2. Tag choices only add tags.

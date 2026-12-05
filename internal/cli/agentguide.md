@@ -394,6 +394,13 @@ confirms becomes a contact with `team_size` set to `2 to 10`, `origin` to
 `footer`, and the tag `events`. Someone who's already a contact keeps the
 values they have (only blank fields are filled) and gains the tags.
 
+**No site to put it on?** Every form also has its own page, `hosted_url` in
+`form get --json`: a link to share in a bio, a QR code or an email, which
+always shows the saved form, so it never needs replacing. Its title is the
+account's name unless `--page-title` sets one; `form update <form-id>
+--hosted off` switches it off. Signups through it count as the form's, with
+`hosted_signups` saying how many came from the page.
+
 **Changing a form that's already on a site.** The embed code is a copy of
 the form as it was saved, but each signup is checked against the form as it
 is now. So before saving a change, tell the person what it does to code

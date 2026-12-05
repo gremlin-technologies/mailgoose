@@ -48,6 +48,10 @@ function form(over: Partial<Form> = {}): Form {
     signups: 42,
     confirmations: 30,
     draft: false,
+    hosted: true,
+    hosted_url: `https://app.mailgoose.app/f/${formId}`,
+    page_title: "",
+    hosted_signups: 0,
     problems: [],
     created_at: "2026-11-18T10:00:00Z",
     updated_at: "2026-11-18T10:00:00Z",
@@ -399,6 +403,7 @@ describe("form builder", () => {
       confirm_subject: "Please confirm your subscription",
       confirm_text: "Thanks for signing up. Please confirm with the link below.",
       width: 420,
+      page_title: "",
       blocks: [email, button],
     });
     expect(await screen.findByText("Saved")).toBeTruthy();
@@ -709,7 +714,7 @@ describe("block properties", () => {
     expect(patches(api)).toHaveLength(0);
   });
 
-  it("has every setting the old options page had, and saves them in the same body, with the width", async () => {
+  it("has every setting the old options page had, and saves them in the same body, with the width and page title", async () => {
     // The options page before the builder (MG-49) sent name, tag_ids,
     // success_message, redirect_url, double_opt_in, confirm_subject and
     // confirm_text with fields and button_text; those two are blocks now.
@@ -730,6 +735,10 @@ describe("block properties", () => {
     await user.type(within(settings).getByLabelText(/^Confirmation email text/), "One more step.");
     await user.clear(within(settings).getByLabelText(/^Form width/));
     await user.type(within(settings).getByLabelText(/^Form width/), "520");
+    // The hosted page's title (MG-155), empty for the account's name.
+    expect(within(settings).getByLabelText(/^Page title/).getAttribute("placeholder")).toBe("Your account's name");
+    await user.click(within(settings).getByLabelText(/^Page title/));
+    await user.paste(" Bakery news ");
     // The canvas draws the form at its new width at once.
     expect((screen.getByRole("list", { name: "Form content" }) as HTMLElement).style.maxWidth).toBe("calc(520px + 2.5rem)");
     // The old page's button text and fields are the blocks' properties now.
@@ -738,7 +747,7 @@ describe("block properties", () => {
     await user.type(within(panel).getByLabelText("Button text"), "Join");
 
     let body = await saveAll(api);
-    expect(Object.keys(body).filter((k) => !["version", "blocks", "width"].includes(k)).sort()).toEqual([...oldKeys].sort());
+    expect(Object.keys(body).filter((k) => !["version", "blocks", "width", "page_title"].includes(k)).sort()).toEqual([...oldKeys].sort());
     expect(body).toEqual({
       version: 3,
       name: "Footer form",
@@ -749,6 +758,7 @@ describe("block properties", () => {
       confirm_subject: "Confirm, please",
       confirm_text: "One more step.",
       width: 520,
+      page_title: "Bakery news",
       blocks: [email, { ...button, text: "Join" }],
     });
 
@@ -770,6 +780,7 @@ describe("block properties", () => {
     expect(checked(read, /Ask people to confirm by email/)).toBe(true);
     expect(value(read, "Confirmation email subject")).toBe("Confirm, please");
     expect(value(read, /^Form width/)).toBe("520");
+    expect(value(read, /^Page title/)).toBe("Bakery news");
     panel = await selectBlock("Button");
     expect(value(panel, "Button text")).toBe("Join");
   });

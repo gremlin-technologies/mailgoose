@@ -1,7 +1,7 @@
 // A form's settings, shown in the builder's properties panel when no block is
 // selected (docs/form-builder.md, "Form settings"): its name, the tags
 // everyone gets, what happens after signing up, the confirmation email and
-// the form's width (MG-153). They're the options page's settings from
+// the form's width (MG-153), and its own page's title (MG-155). They're the options page's settings from
 // before the builder (MG-49); what that page also had, the fields and the
 // button's words, are blocks now, set on the canvas and in each block's
 // properties. Like the blocks, they're saved with the builder's Save.
@@ -15,6 +15,8 @@ const maxTags = 20;
 /** The least and the most a form's width can be, in pixels (docs/form-builder.md). */
 export const minWidth = 280;
 export const maxWidth = 720;
+/** The most a form's page title holds (docs/form-builder.md, "Hosted page"). */
+export const maxPageTitle = 100;
 
 export type Values = {
   name: string;
@@ -26,6 +28,7 @@ export type Values = {
   confirmSubject: string;
   confirmText: string;
   width: number;
+  pageTitle: string;
 };
 
 export function valuesOf(f: Form): Values {
@@ -39,6 +42,7 @@ export function valuesOf(f: Form): Values {
     confirmSubject: f.confirm_subject,
     confirmText: f.confirm_text,
     width: f.width,
+    pageTitle: f.page_title,
   };
 }
 
@@ -58,6 +62,7 @@ export function bodyOf(v: Values, savedMessage = "") {
     confirm_subject: v.confirmSubject.trim(),
     confirm_text: v.confirmText.trim(),
     width: v.width,
+    page_title: v.pageTitle.trim(),
   };
 }
 
@@ -170,6 +175,12 @@ export function FormSettings({
         hint={`The most room it takes on your site, ${minWidth} to ${maxWidth}. On a phone it fits the screen.`}
         onChange={(w) => w !== null && set({ width: w })}
       />
+
+      <label className="field">
+        <span>Page title</span>
+        <input value={v.pageTitle} onChange={(e) => set({ pageTitle: e.target.value })} maxLength={maxPageTitle} placeholder="Your account's name" />
+        <small className="muted">The title of the form's own page, the one under Share a link. Left empty, it's your account's name.</small>
+      </label>
     </div>
   );
 }
