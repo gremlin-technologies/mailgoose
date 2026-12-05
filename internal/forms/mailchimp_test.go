@@ -35,6 +35,11 @@ func TestMailchimpDraftsForOneAudience(t *testing.T) {
 		len(f.Tags) != 0 || f.SuccessMessage != DefaultSuccessConfirm || len(f.SigningKey) != 32 {
 		t.Fatalf("form = %+v", f)
 	}
+	// It's made of blocks (MG-149): the three fields, then the button.
+	if len(f.Blocks) != 4 || f.Blocks[1].Type != BlockFirstName || f.Blocks[3].Type != BlockButton || f.Blocks[3].Text != DefaultButtonText ||
+		f.Blocks[3].BackgroundColor != DefaultButtonColor || f.Width != DefaultWidth {
+		t.Errorf("blocks = %+v", f.Blocks)
+	}
 
 	// Saving it, even with nothing changed, makes it live.
 	saved, err := h.svc.Update(ctx, h.acc, f.ID, Changes{})

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -56,6 +57,24 @@ var (
 	ErrUnknownTag = errors.New("unknown tag")
 )
 
+// ChangedError means the form was saved since the version a change was
+// made against, so nothing changed (409 form_changed).
+type ChangedError struct {
+	Current int
+}
+
+func (e *ChangedError) Error() string { return fmt.Sprintf("the form is at version %d now", e.Current) }
+
+// RefError means a block names a contact field (Kind "field") or a tag
+// (Kind "tag") that isn't the account's; Field is its path.
+type RefError struct {
+	Field string
+	Kind  string
+	Ref   string
+}
+
+func (e *RefError) Error() string { return fmt.Sprintf("%s: unknown %s %q", e.Field, e.Kind, e.Ref) }
+
 // InvalidError is a form that breaks a rule; Field names which.
 type InvalidError struct {
 	Field   string
@@ -83,9 +102,17 @@ type Tag struct {
 
 // Form is one signup form.
 type Form struct {
-	ID             string
-	AccountID      string
-	Name           string
+	ID        string
+	AccountID string
+	Name      string
+	// Blocks is the form's layout, in order (MG-149).
+	Blocks []Block
+	// Width is the form's maximum width in pixels.
+	Width int
+	// Version counts the form's saves, starting at 1.
+	Version int
+	// Fields and ButtonText are worked out from Blocks: the email and name
+	// blocks, and the button's words.
 	Fields         []Field
 	Tags           []Tag
 	ButtonText     string
@@ -121,9 +148,15 @@ func (f *Form) Asks(name string) bool {
 }
 
 // Changes are the parts of a form to set; nil leaves a part as it is, or
-// takes its default on create. An empty RedirectURL removes it.
+// takes its default on create. An empty RedirectURL removes it. Blocks is
+// the whole layout; Fields and ButtonText then change it as the API's
+// fields and button_text do. Version, on an update, is the version the
+// change was made against: another one is a *ChangedError.
 type Changes struct {
 	Name           *string
+	Blocks         *[]json.RawMessage
+	Width          *int
+	Version        *int
 	Fields         *[]Field
 	TagIDs         *[]string
 	ButtonText     *string
@@ -145,13 +178,13 @@ type Service struct {
 	DB *pgxpool.Pool
 }
 
-const columns = `id, account_id, name, fields, button_text, success_message, redirect_url, double_opt_in,
+const columns = `id, account_id, name, blocks, width, version, success_message, redirect_url, double_opt_in,
 	confirm_subject, confirm_text, signing_key, signup_count, confirm_count, draft, mailchimp_audience, created_at, updated_at`
 
 func scan(row pgx.Row) (*Form, error) {
 	var f Form
-	var fields []byte
-	err := row.Scan(&f.ID, &f.AccountID, &f.Name, &fields, &f.ButtonText, &f.SuccessMessage, &f.RedirectURL,
+	var blocks []json.RawMessage
+	err := row.Scan(&f.ID, &f.AccountID, &f.Name, &blocks, &f.Width, &f.Version, &f.SuccessMessage, &f.RedirectURL,
 		&f.DoubleOptIn, &f.ConfirmSubject, &f.ConfirmText, &f.SigningKey, &f.Signups, &f.Confirmations, &f.Draft, &f.MailchimpAudience, &f.CreatedAt, &f.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
@@ -159,9 +192,10 @@ func scan(row pgx.Row) (*Form, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(fields, &f.Fields); err != nil {
-		return nil, fmt.Errorf("stored fields of form %s: %w", f.ID, err)
+	if f.Blocks, err = parseBlocks(blocks, true); err != nil {
+		return nil, fmt.Errorf("stored blocks of form %s: %w", f.ID, err)
 	}
+	f.derive()
 	return &f, nil
 }
 
@@ -173,19 +207,47 @@ func apply(f *Form, c Changes) error {
 	if f.Name == "" || utf8.RuneCountInString(f.Name) > MaxNameChars {
 		return invalid("name", "a name is 1 to %d characters", MaxNameChars)
 	}
+	// fields and button_text that are what the form has now change
+	// nothing, so a form as the API gives it can be sent back with only its
+	// blocks changed.
+	beforeFields, beforeButton := slices.Clone(f.Fields), f.ButtonText
+	if c.Blocks != nil {
+		blocks, err := parseBlocks(*c.Blocks, false)
+		if err != nil {
+			return err
+		}
+		f.Blocks = blocks
+	}
 	if c.Fields != nil {
 		fields, err := cleanFields(*c.Fields)
 		if err != nil {
 			return err
 		}
-		f.Fields = fields
+		if c.Blocks == nil || !slices.Equal(fields, beforeFields) {
+			f.Blocks = withFields(f.Blocks, fields)
+		}
 	}
 	if c.ButtonText != nil {
-		f.ButtonText = strings.TrimSpace(*c.ButtonText)
+		text, err := buttonText("button_text", *c.ButtonText)
+		if err != nil {
+			return err
+		}
+		for i := range f.Blocks {
+			if f.Blocks[i].Type == BlockButton && (c.Blocks == nil || text != beforeButton) {
+				f.Blocks[i].Text = text
+			}
+		}
 	}
-	if f.ButtonText == "" || utf8.RuneCountInString(f.ButtonText) > MaxButtonChars || strings.ContainsAny(f.ButtonText, "\r\n") {
-		return invalid("button_text", "the button text is one line of 1 to %d characters", MaxButtonChars)
+	if c.Width != nil {
+		f.Width = *c.Width
 	}
+	if f.Width < MinWidth || f.Width > MaxWidth {
+		return invalid("width", "a form is %d to %d pixels wide", MinWidth, MaxWidth)
+	}
+	if err := checkLayout(f.Blocks); err != nil {
+		return err
+	}
+	f.derive()
 	if c.DoubleOptIn != nil {
 		f.DoubleOptIn = *c.DoubleOptIn
 	}
@@ -264,14 +326,17 @@ func checkRedirect(raw string) error {
 
 // newForm is a form with every default, before changes.
 func newForm(accountID string) *Form {
-	return &Form{
+	f := &Form{
 		AccountID:      accountID,
-		Fields:         []Field{{Name: FieldEmail, Label: DefaultLabels[FieldEmail], Required: true}},
-		ButtonText:     DefaultButtonText,
+		Blocks:         []Block{fieldBlock(BlockEmail, true), buttonBlock(DefaultButtonText)},
+		Width:          DefaultWidth,
+		Version:        1,
 		DoubleOptIn:    true,
 		ConfirmSubject: DefaultConfirmSubject,
 		ConfirmText:    DefaultConfirmText,
 	}
+	f.derive()
+	return f
 }
 
 // Create adds a form. Parts the changes leave out take their defaults:
@@ -294,12 +359,18 @@ func (s *Service) Create(ctx context.Context, accountID string, c Changes) (*For
 	}
 	var id string
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
-		fields, _ := json.Marshal(f.Fields)
+		if err := checkRefs(ctx, tx, accountID, f.Blocks); err != nil {
+			return err
+		}
+		blocks, err := json.Marshal(f.Blocks)
+		if err != nil {
+			return err
+		}
 		if err := tx.QueryRow(ctx, `
-			INSERT INTO forms (account_id, name, fields, button_text, success_message, redirect_url, double_opt_in,
+			INSERT INTO forms (account_id, name, blocks, width, success_message, redirect_url, double_opt_in,
 				confirm_subject, confirm_text, signing_key)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
-			accountID, f.Name, fields, f.ButtonText, f.SuccessMessage, f.RedirectURL, f.DoubleOptIn,
+			accountID, f.Name, blocks, f.Width, f.SuccessMessage, f.RedirectURL, f.DoubleOptIn,
 			f.ConfirmSubject, f.ConfirmText, key).Scan(&id); err != nil {
 			return err
 		}
@@ -315,22 +386,35 @@ func (s *Service) Create(ctx context.Context, accountID string, c Changes) (*For
 }
 
 // Update changes a form. Saving a draft form, even with no changes, makes
-// it live.
+// it live. Every save adds one to the form's version.
 func (s *Service) Update(ctx context.Context, accountID, id string, c Changes) (*Form, error) {
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		f, err := scan(tx.QueryRow(ctx, `SELECT `+columns+` FROM forms WHERE account_id = $1 AND id = $2 FOR UPDATE`, accountID, id))
 		if err != nil {
 			return err
 		}
+		if c.Version != nil && *c.Version != f.Version {
+			return &ChangedError{Current: f.Version}
+		}
+		// Tags deleted since the last save are off its tag choices.
+		if err := dropGoneTags(ctx, tx, []*Form{f}); err != nil {
+			return err
+		}
 		if err := apply(f, c); err != nil {
 			return err
 		}
-		fields, _ := json.Marshal(f.Fields)
+		if err := checkRefs(ctx, tx, accountID, f.Blocks); err != nil {
+			return err
+		}
+		blocks, err := json.Marshal(f.Blocks)
+		if err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `
-			UPDATE forms SET name = $3, fields = $4, button_text = $5, success_message = $6, redirect_url = $7,
+			UPDATE forms SET name = $3, blocks = $4, width = $5, version = version + 1, success_message = $6, redirect_url = $7,
 				double_opt_in = $8, confirm_subject = $9, confirm_text = $10, draft = false, updated_at = now()
 			WHERE account_id = $1 AND id = $2`,
-			accountID, id, f.Name, fields, f.ButtonText, f.SuccessMessage, f.RedirectURL, f.DoubleOptIn,
+			accountID, id, f.Name, blocks, f.Width, f.SuccessMessage, f.RedirectURL, f.DoubleOptIn,
 			f.ConfirmSubject, f.ConfirmText); err != nil {
 			return err
 		}
@@ -429,6 +513,9 @@ func (s *Service) List(ctx context.Context, accountID string, after *Cursor, lim
 func (s *Service) loadTags(ctx context.Context, fs []*Form) error {
 	if len(fs) == 0 {
 		return nil
+	}
+	if err := dropGoneTags(ctx, s.DB, fs); err != nil {
+		return err
 	}
 	byID := make(map[string]*Form, len(fs))
 	ids := make([]string, len(fs))

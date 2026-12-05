@@ -1123,6 +1123,93 @@ func (e FooterBlockType) Valid() bool {
 	}
 }
 
+// Defines values for FormButtonBlockAlign.
+const (
+	FormButtonBlockAlignCenter FormButtonBlockAlign = "center"
+	FormButtonBlockAlignFull   FormButtonBlockAlign = "full"
+	FormButtonBlockAlignLeft   FormButtonBlockAlign = "left"
+	FormButtonBlockAlignRight  FormButtonBlockAlign = "right"
+)
+
+// Valid indicates whether the value is a known member of the FormButtonBlockAlign enum.
+func (e FormButtonBlockAlign) Valid() bool {
+	switch e {
+	case FormButtonBlockAlignCenter:
+		return true
+	case FormButtonBlockAlignFull:
+		return true
+	case FormButtonBlockAlignLeft:
+		return true
+	case FormButtonBlockAlignRight:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FormButtonBlockType.
+const (
+	FormButtonBlockTypeButton FormButtonBlockType = "button"
+)
+
+// Valid indicates whether the value is a known member of the FormButtonBlockType enum.
+func (e FormButtonBlockType) Valid() bool {
+	switch e {
+	case FormButtonBlockTypeButton:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FormConsentBlockType.
+const (
+	FormConsentBlockTypeConsent FormConsentBlockType = "consent"
+)
+
+// Valid indicates whether the value is a known member of the FormConsentBlockType enum.
+func (e FormConsentBlockType) Valid() bool {
+	switch e {
+	case FormConsentBlockTypeConsent:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FormContactFieldBlockInput.
+const (
+	FormContactFieldBlockInputDropdown FormContactFieldBlockInput = "dropdown"
+	FormContactFieldBlockInputText     FormContactFieldBlockInput = "text"
+)
+
+// Valid indicates whether the value is a known member of the FormContactFieldBlockInput enum.
+func (e FormContactFieldBlockInput) Valid() bool {
+	switch e {
+	case FormContactFieldBlockInputDropdown:
+		return true
+	case FormContactFieldBlockInputText:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FormContactFieldBlockType.
+const (
+	FormContactFieldBlockTypeField FormContactFieldBlockType = "field"
+)
+
+// Valid indicates whether the value is a known member of the FormContactFieldBlockType enum.
+func (e FormContactFieldBlockType) Valid() bool {
+	switch e {
+	case FormContactFieldBlockTypeField:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for FormFieldName.
 const (
 	FormFieldNameEmail     FormFieldName = "email"
@@ -1138,6 +1225,72 @@ func (e FormFieldName) Valid() bool {
 	case FormFieldNameFirstName:
 		return true
 	case FormFieldNameLastName:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FormFieldInputBlockType.
+const (
+	FormFieldInputBlockTypeEmail     FormFieldInputBlockType = "email"
+	FormFieldInputBlockTypeFirstName FormFieldInputBlockType = "first_name"
+	FormFieldInputBlockTypeLastName  FormFieldInputBlockType = "last_name"
+)
+
+// Valid indicates whether the value is a known member of the FormFieldInputBlockType enum.
+func (e FormFieldInputBlockType) Valid() bool {
+	switch e {
+	case FormFieldInputBlockTypeEmail:
+		return true
+	case FormFieldInputBlockTypeFirstName:
+		return true
+	case FormFieldInputBlockTypeLastName:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FormHiddenBlockType.
+const (
+	FormHiddenBlockTypeHidden FormHiddenBlockType = "hidden"
+)
+
+// Valid indicates whether the value is a known member of the FormHiddenBlockType enum.
+func (e FormHiddenBlockType) Valid() bool {
+	switch e {
+	case FormHiddenBlockTypeHidden:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FormImageBlockType.
+const (
+	FormImageBlockTypeImage FormImageBlockType = "image"
+)
+
+// Valid indicates whether the value is a known member of the FormImageBlockType enum.
+func (e FormImageBlockType) Valid() bool {
+	switch e {
+	case FormImageBlockTypeImage:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FormTagChoicesBlockType.
+const (
+	FormTagChoicesBlockTypeTagChoices FormTagChoicesBlockType = "tag_choices"
+)
+
+// Valid indicates whether the value is a known member of the FormTagChoicesBlockType enum.
+func (e FormTagChoicesBlockType) Valid() bool {
+	switch e {
+	case FormTagChoicesBlockTypeTagChoices:
 		return true
 	default:
 		return false
@@ -4226,6 +4379,8 @@ type CreateEmailRequest struct {
 
 // CreateFormRequest defines model for CreateFormRequest.
 type CreateFormRequest struct {
+	// Blocks The whole layout, checked as one; see Form's `blocks`. Block ids and fields with defaults may be left out.
+	Blocks         *[]FormBlock `json:"blocks,omitempty"`
 	ButtonText     *string      `json:"button_text,omitempty"`
 	ConfirmSubject *string      `json:"confirm_subject,omitempty"`
 	ConfirmText    *string      `json:"confirm_text,omitempty"`
@@ -4237,6 +4392,9 @@ type CreateFormRequest struct {
 	RedirectUrl    *string   `json:"redirect_url,omitempty"`
 	SuccessMessage *string   `json:"success_message,omitempty"`
 	TagIds         *[]string `json:"tag_ids,omitempty"`
+
+	// Width The form's maximum width in pixels (420 when a new form leaves it out).
+	Width *int `json:"width,omitempty"`
 }
 
 // CreateImportRequest defines model for CreateImportRequest.
@@ -4804,6 +4962,11 @@ type FooterBlockType string
 
 // Form defines model for Form.
 type Form struct {
+	// Blocks The form's layout, in order, one column: at most 30 blocks,
+	// exactly one `email` block and one `button`, which is always last.
+	Blocks []FormBlock `json:"blocks"`
+
+	// ButtonText The button block's words.
 	ButtonText string `json:"button_text"`
 
 	// ConfirmSubject The confirmation email's subject.
@@ -4822,12 +4985,12 @@ type Form struct {
 	// Draft True for a form a Mailchimp import made that hasn't been saved since: it takes no signups, and its public endpoint answers 403 `form_draft`. Saving it (any `PATCH`, even an empty one) makes it live.
 	Draft bool `json:"draft"`
 
-	// Fields The fields the form asks for, in order.
+	// Fields The email, first name and last name blocks, in order, as a plain list: worked out from `blocks`, for code written before them.
 	Fields []FormField `json:"fields"`
 	Id     string      `json:"id"`
 	Name   string      `json:"name"`
 
-	// Problems Only on getting one form: what stops it taking signups, empty when it can. `draft`: a Mailchimp import made the form and it hasn't been saved yet. `no_verified_from`: the form uses double opt-in and the account has no From address on a verified sending domain to send the confirmation email from. `signup_cap_reached`: the form has added its daily cap of new contacts (1,000 by default) in the last 24 hours, so its public endpoint answers 429 `form_signup_limit` until older signups age out; the message says when.
+	// Problems Only on getting one form: what stops it taking signups, empty when it can. `draft`: a Mailchimp import made the form and it hasn't been saved yet. `no_verified_from`: the form uses double opt-in and the account has no From address on a verified sending domain to send the confirmation email from. `signup_cap_reached`: the form has added its daily cap of new contacts (1,000 by default) in the last 24 hours, so its public endpoint answers 429 `form_signup_limit` until older signups age out; the message says when. `tag_choices_empty`: a `tag_choices` block offers no tags, since the tags it offered were deleted, so the form leaves it out; signups still work.
 	Problems *[]FormProblem `json:"problems,omitempty"`
 
 	// RedirectUrl Where people go after signing up, instead of seeing the success message.
@@ -4842,7 +5005,97 @@ type Form struct {
 	// Tags Tags put on everyone who signs up with the form.
 	Tags      []TagRef  `json:"tags"`
 	UpdatedAt time.Time `json:"updated_at"`
+
+	// Version Goes up by one with every save. Send it back with a change to updateForm to catch saves made elsewhere.
+	Version int `json:"version"`
+
+	// Width The form's maximum width in pixels.
+	Width int `json:"width"`
 }
+
+// FormBlock One block of a form's layout, by `type` (MG-149). Field blocks:
+// `email`, `first_name`, `last_name`, `field` (a contact field),
+// `tag_choices`, `consent` and `hidden`. Content blocks, as in an
+// email: `heading`, `text`, `image` (no link), `divider` and
+// `spacer`. And the `button`, last. Unknown types and fields are
+// refused.
+type FormBlock struct {
+	union json.RawMessage
+}
+
+// FormButtonBlock The submit button, exactly one, always the last block.
+type FormButtonBlock struct {
+	// Align `full` is the form's whole width.
+	Align FormButtonBlockAlign `json:"align"`
+
+	// BackgroundColor Examples: #18181b
+	BackgroundColor Color `json:"background_color"`
+
+	// Id Stable for the block's life: edits and moves keep it. Leave it out
+	// when adding a block to get a new one (`b_` and ten letters and
+	// digits). Unique within the document.
+	Id BlockId `json:"id"`
+
+	// Text One line.
+	Text string `json:"text"`
+
+	// TextColor Examples: #18181b
+	TextColor Color               `json:"text_color"`
+	Type      FormButtonBlockType `json:"type"`
+}
+
+// FormButtonBlockAlign `full` is the form's whole width.
+type FormButtonBlockAlign string
+
+// FormButtonBlockType defines model for FormButtonBlock.Type.
+type FormButtonBlockType string
+
+// FormConsentBlock A tick box with its text, always required. At most one on a form.
+type FormConsentBlock struct {
+	// Id Stable for the block's life: edits and moves keep it. Leave it out
+	// when adding a block to get a new one (`b_` and ten letters and
+	// digits). Unique within the document.
+	Id BlockId `json:"id"`
+
+	// Text The Markdown subset of a text block, so it can link to a privacy policy.
+	Text string               `json:"text"`
+	Type FormConsentBlockType `json:"type"`
+}
+
+// FormConsentBlockType defines model for FormConsentBlock.Type.
+type FormConsentBlockType string
+
+// FormContactFieldBlock One of the account's contact fields, by `key`, as a text box or a
+// dropdown. Each field at most once on a form, and never both shown
+// and hidden. A dropdown stores the picked option's text. Posts as
+// `field_<key>` (MG-150).
+type FormContactFieldBlock struct {
+	// Id Stable for the block's life: edits and moves keep it. Leave it out
+	// when adding a block to get a new one (`b_` and ten letters and
+	// digits). Unique within the document.
+	Id    BlockId                    `json:"id"`
+	Input FormContactFieldBlockInput `json:"input"`
+
+	// Key The contact field's key; 422 `unknown_field` if the account has none with it.
+	Key string `json:"key"`
+
+	// Label One line. Empty takes the field's name.
+	Label string `json:"label"`
+
+	// Options A dropdown's choices, 1 to 50, each one line of up to 100 characters; none for a text input.
+	Options []string `json:"options"`
+
+	// Placeholder Text inputs only.
+	Placeholder string                    `json:"placeholder"`
+	Required    bool                      `json:"required"`
+	Type        FormContactFieldBlockType `json:"type"`
+}
+
+// FormContactFieldBlockInput defines model for FormContactFieldBlock.Input.
+type FormContactFieldBlockInput string
+
+// FormContactFieldBlockType defines model for FormContactFieldBlock.Type.
+type FormContactFieldBlockType string
 
 // FormEmbed defines model for FormEmbed.
 type FormEmbed struct {
@@ -4869,6 +5122,63 @@ type FormField struct {
 // FormFieldName defines model for FormField.Name.
 type FormFieldName string
 
+// FormFieldInputBlock The email, first name or last name box. A form has exactly one
+// `email` block, always required, and at most one of each name. Posts
+// as `email`, `first_name` or `last_name`.
+type FormFieldInputBlock struct {
+	// Id Stable for the block's life: edits and moves keep it. Leave it out
+	// when adding a block to get a new one (`b_` and ten letters and
+	// digits). Unique within the document.
+	Id BlockId `json:"id"`
+
+	// Label One line. Empty takes the default ("Email", "First name", "Last name").
+	Label       string `json:"label"`
+	Placeholder string `json:"placeholder"`
+
+	// Required Always true for email.
+	Required bool                    `json:"required"`
+	Type     FormFieldInputBlockType `json:"type"`
+}
+
+// FormFieldInputBlockType defines model for FormFieldInputBlock.Type.
+type FormFieldInputBlockType string
+
+// FormHiddenBlock Sets one contact field to a fixed value on every signup, by the
+// server: nothing is drawn or posted. Counts toward the 30 blocks.
+type FormHiddenBlock struct {
+	// Id Stable for the block's life: edits and moves keep it. Leave it out
+	// when adding a block to get a new one (`b_` and ten letters and
+	// digits). Unique within the document.
+	Id BlockId `json:"id"`
+
+	// Key The contact field's key.
+	Key  string              `json:"key"`
+	Type FormHiddenBlockType `json:"type"`
+
+	// Value One line.
+	Value string `json:"value"`
+}
+
+// FormHiddenBlockType defines model for FormHiddenBlock.Type.
+type FormHiddenBlockType string
+
+// FormImageBlock An image block as in an email, without a link, so a click doesn't leave the page.
+type FormImageBlock struct {
+	Align Align  `json:"align"`
+	Alt   string `json:"alt"`
+
+	// Id Stable for the block's life: edits and moves keep it. Leave it out
+	// when adding a block to get a new one (`b_` and ten letters and
+	// digits). Unique within the document.
+	Id    BlockId            `json:"id"`
+	Src   string             `json:"src"`
+	Type  FormImageBlockType `json:"type"`
+	Width *int               `json:"width"`
+}
+
+// FormImageBlockType defines model for FormImageBlock.Type.
+type FormImageBlockType string
+
 // FormList defines model for FormList.
 type FormList struct {
 	Data       []Form  `json:"data"`
@@ -4881,6 +5191,36 @@ type FormProblem struct {
 	Hint    string `json:"hint"`
 	Message string `json:"message"`
 }
+
+// FormTagChoice defines model for FormTagChoice.
+type FormTagChoice struct {
+	// Label One line. Empty takes the tag's name.
+	Label string `json:"label"`
+	TagId string `json:"tag_id"`
+}
+
+// FormTagChoicesBlock A question and 1 to 20 of the account's tags as tick boxes; a ticked
+// one adds its tag (it never removes one). Each tag is offered once
+// on a form. A deleted tag drops off; a block left with none is the
+// form's `tag_choices_empty` problem.
+type FormTagChoicesBlock struct {
+	Choices []FormTagChoice `json:"choices"`
+
+	// Id Stable for the block's life: edits and moves keep it. Leave it out
+	// when adding a block to get a new one (`b_` and ten letters and
+	// digits). Unique within the document.
+	Id BlockId `json:"id"`
+
+	// Question One line. Empty takes "I'm interested in".
+	Question string `json:"question"`
+
+	// Required At least one must be ticked.
+	Required bool                    `json:"required"`
+	Type     FormTagChoicesBlockType `json:"type"`
+}
+
+// FormTagChoicesBlockType defines model for FormTagChoicesBlock.Type.
+type FormTagChoicesBlockType string
 
 // GrantCreditsRequest defines model for GrantCreditsRequest.
 type GrantCreditsRequest struct {
@@ -6802,6 +7142,8 @@ type UpdateEmailRequest struct {
 
 // UpdateFormRequest defines model for UpdateFormRequest.
 type UpdateFormRequest struct {
+	// Blocks The whole layout, checked as one; see Form's `blocks`. Block ids and fields with defaults may be left out.
+	Blocks         *[]FormBlock `json:"blocks,omitempty"`
 	ButtonText     *string      `json:"button_text,omitempty"`
 	ConfirmSubject *string      `json:"confirm_subject,omitempty"`
 	ConfirmText    *string      `json:"confirm_text,omitempty"`
@@ -6811,6 +7153,12 @@ type UpdateFormRequest struct {
 	RedirectUrl    *string      `json:"redirect_url,omitempty"`
 	SuccessMessage *string      `json:"success_message,omitempty"`
 	TagIds         *[]string    `json:"tag_ids,omitempty"`
+
+	// Version The form's `version` when you read it; a different one is a 409 `form_changed` and nothing changes. Left out, the change is saved whatever the version.
+	Version *int `json:"version,omitempty"`
+
+	// Width The form's maximum width in pixels (420 when a new form leaves it out).
+	Width *int `json:"width,omitempty"`
 }
 
 // UpdateSegmentRequest defines model for UpdateSegmentRequest.
@@ -7052,6 +7400,9 @@ type EmailVersionConflict = Error
 
 // Forbidden defines model for Forbidden.
 type Forbidden = Error
+
+// FormChanged defines model for FormChanged.
+type FormChanged = Error
 
 // IdempotencyConflict defines model for IdempotencyConflict.
 type IdempotencyConflict = Error
@@ -8902,6 +9253,347 @@ func (t EmailDocument) MarshalJSON() ([]byte, error) {
 }
 
 func (t *EmailDocument) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsFormFieldInputBlock returns the union data inside the FormBlock as a FormFieldInputBlock
+func (t FormBlock) AsFormFieldInputBlock() (FormFieldInputBlock, error) {
+	var body FormFieldInputBlock
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromFormFieldInputBlock overwrites any union data inside the FormBlock as the provided FormFieldInputBlock
+func (t *FormBlock) FromFormFieldInputBlock(v FormFieldInputBlock) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeFormFieldInputBlock performs a merge with any union data inside the FormBlock, using the provided FormFieldInputBlock
+func (t *FormBlock) MergeFormFieldInputBlock(v FormFieldInputBlock) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsFormContactFieldBlock returns the union data inside the FormBlock as a FormContactFieldBlock
+func (t FormBlock) AsFormContactFieldBlock() (FormContactFieldBlock, error) {
+	var body FormContactFieldBlock
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromFormContactFieldBlock overwrites any union data inside the FormBlock as the provided FormContactFieldBlock
+func (t *FormBlock) FromFormContactFieldBlock(v FormContactFieldBlock) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeFormContactFieldBlock performs a merge with any union data inside the FormBlock, using the provided FormContactFieldBlock
+func (t *FormBlock) MergeFormContactFieldBlock(v FormContactFieldBlock) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsFormTagChoicesBlock returns the union data inside the FormBlock as a FormTagChoicesBlock
+func (t FormBlock) AsFormTagChoicesBlock() (FormTagChoicesBlock, error) {
+	var body FormTagChoicesBlock
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromFormTagChoicesBlock overwrites any union data inside the FormBlock as the provided FormTagChoicesBlock
+func (t *FormBlock) FromFormTagChoicesBlock(v FormTagChoicesBlock) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeFormTagChoicesBlock performs a merge with any union data inside the FormBlock, using the provided FormTagChoicesBlock
+func (t *FormBlock) MergeFormTagChoicesBlock(v FormTagChoicesBlock) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsFormConsentBlock returns the union data inside the FormBlock as a FormConsentBlock
+func (t FormBlock) AsFormConsentBlock() (FormConsentBlock, error) {
+	var body FormConsentBlock
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromFormConsentBlock overwrites any union data inside the FormBlock as the provided FormConsentBlock
+func (t *FormBlock) FromFormConsentBlock(v FormConsentBlock) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeFormConsentBlock performs a merge with any union data inside the FormBlock, using the provided FormConsentBlock
+func (t *FormBlock) MergeFormConsentBlock(v FormConsentBlock) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsFormHiddenBlock returns the union data inside the FormBlock as a FormHiddenBlock
+func (t FormBlock) AsFormHiddenBlock() (FormHiddenBlock, error) {
+	var body FormHiddenBlock
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromFormHiddenBlock overwrites any union data inside the FormBlock as the provided FormHiddenBlock
+func (t *FormBlock) FromFormHiddenBlock(v FormHiddenBlock) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeFormHiddenBlock performs a merge with any union data inside the FormBlock, using the provided FormHiddenBlock
+func (t *FormBlock) MergeFormHiddenBlock(v FormHiddenBlock) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsHeadingBlock returns the union data inside the FormBlock as a HeadingBlock
+func (t FormBlock) AsHeadingBlock() (HeadingBlock, error) {
+	var body HeadingBlock
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromHeadingBlock overwrites any union data inside the FormBlock as the provided HeadingBlock
+func (t *FormBlock) FromHeadingBlock(v HeadingBlock) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeHeadingBlock performs a merge with any union data inside the FormBlock, using the provided HeadingBlock
+func (t *FormBlock) MergeHeadingBlock(v HeadingBlock) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsTextBlock returns the union data inside the FormBlock as a TextBlock
+func (t FormBlock) AsTextBlock() (TextBlock, error) {
+	var body TextBlock
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromTextBlock overwrites any union data inside the FormBlock as the provided TextBlock
+func (t *FormBlock) FromTextBlock(v TextBlock) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeTextBlock performs a merge with any union data inside the FormBlock, using the provided TextBlock
+func (t *FormBlock) MergeTextBlock(v TextBlock) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsFormImageBlock returns the union data inside the FormBlock as a FormImageBlock
+func (t FormBlock) AsFormImageBlock() (FormImageBlock, error) {
+	var body FormImageBlock
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromFormImageBlock overwrites any union data inside the FormBlock as the provided FormImageBlock
+func (t *FormBlock) FromFormImageBlock(v FormImageBlock) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeFormImageBlock performs a merge with any union data inside the FormBlock, using the provided FormImageBlock
+func (t *FormBlock) MergeFormImageBlock(v FormImageBlock) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsDividerBlock returns the union data inside the FormBlock as a DividerBlock
+func (t FormBlock) AsDividerBlock() (DividerBlock, error) {
+	var body DividerBlock
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromDividerBlock overwrites any union data inside the FormBlock as the provided DividerBlock
+func (t *FormBlock) FromDividerBlock(v DividerBlock) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeDividerBlock performs a merge with any union data inside the FormBlock, using the provided DividerBlock
+func (t *FormBlock) MergeDividerBlock(v DividerBlock) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsSpacerBlock returns the union data inside the FormBlock as a SpacerBlock
+func (t FormBlock) AsSpacerBlock() (SpacerBlock, error) {
+	var body SpacerBlock
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromSpacerBlock overwrites any union data inside the FormBlock as the provided SpacerBlock
+func (t *FormBlock) FromSpacerBlock(v SpacerBlock) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeSpacerBlock performs a merge with any union data inside the FormBlock, using the provided SpacerBlock
+func (t *FormBlock) MergeSpacerBlock(v SpacerBlock) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsFormButtonBlock returns the union data inside the FormBlock as a FormButtonBlock
+func (t FormBlock) AsFormButtonBlock() (FormButtonBlock, error) {
+	var body FormButtonBlock
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromFormButtonBlock overwrites any union data inside the FormBlock as the provided FormButtonBlock
+func (t *FormBlock) FromFormButtonBlock(v FormButtonBlock) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeFormButtonBlock performs a merge with any union data inside the FormBlock, using the provided FormButtonBlock
+func (t *FormBlock) MergeFormButtonBlock(v FormButtonBlock) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t FormBlock) Discriminator() (string, error) {
+	var discriminator struct {
+		Discriminator string `json:"type"`
+	}
+	err := json.Unmarshal(t.union, &discriminator)
+	return discriminator.Discriminator, err
+}
+
+func (t FormBlock) ValueByDiscriminator() (interface{}, error) {
+	discriminator, err := t.Discriminator()
+	if err != nil {
+		return nil, err
+	}
+	switch discriminator {
+	case "button":
+		return t.AsFormButtonBlock()
+	case "consent":
+		return t.AsFormConsentBlock()
+	case "divider":
+		return t.AsDividerBlock()
+	case "email":
+		return t.AsFormFieldInputBlock()
+	case "field":
+		return t.AsFormContactFieldBlock()
+	case "first_name":
+		return t.AsFormFieldInputBlock()
+	case "heading":
+		return t.AsHeadingBlock()
+	case "hidden":
+		return t.AsFormHiddenBlock()
+	case "image":
+		return t.AsFormImageBlock()
+	case "last_name":
+		return t.AsFormFieldInputBlock()
+	case "spacer":
+		return t.AsSpacerBlock()
+	case "tag_choices":
+		return t.AsFormTagChoicesBlock()
+	case "text":
+		return t.AsTextBlock()
+	default:
+		return nil, errors.New("unknown discriminator value: " + discriminator)
+	}
+}
+
+func (t FormBlock) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *FormBlock) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }

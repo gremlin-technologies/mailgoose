@@ -49,8 +49,8 @@ func signupTrigger(formID string) string {
 func (h *harness) form(t *testing.T) string {
 	t.Helper()
 	var id string
-	if err := h.svc.DB.QueryRow(context.Background(), `INSERT INTO forms (account_id, name, fields, button_text, success_message, confirm_subject, confirm_text, signing_key)
-		VALUES ($1, 'Footer', '[]', 'Go', 'Thanks', 'Confirm', 'Please', '\x00') RETURNING id`, h.acc).Scan(&id); err != nil {
+	if err := h.svc.DB.QueryRow(context.Background(), `INSERT INTO forms (account_id, name, blocks, success_message, confirm_subject, confirm_text, signing_key)
+		VALUES ($1, 'Footer', '[{"type":"email"},{"type":"button","text":"Go"}]', 'Thanks', 'Confirm', 'Please', '\x00') RETURNING id`, h.acc).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
 	return id

@@ -7,6 +7,10 @@ types dragged onto the form instead of the switches the form page has now
 spec the MG-149 to MG-155 tickets are built from. They queue after the
 automation tickets (MG-135 to MG-148).
 
+MG-149 (the model, migration, checks, API and CLI) is built (Dec 5); its
+as-built choices are in `docs/decisions.md`, "Form layouts as blocks, as
+built".
+
 Lines marked **Default** are product choices made so the tickets can be built;
 each is reversible and listed again at the end for the owner to confirm or
 change. Everything else follows from rules the app already has.

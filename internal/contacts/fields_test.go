@@ -2,11 +2,14 @@ package contacts
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/gremlin-technologies/mailgoose/internal/forms"
 )
 
 func (h *harness) field(t *testing.T, account, name string) *Field {
@@ -162,6 +165,49 @@ func TestDeleteFieldInUse(t *testing.T) {
 	}
 	if _, err := h.svc.DeleteField(ctx, h.acc, company.ID); err != nil {
 		t.Errorf("delete once no draft uses it: %v", err)
+	}
+}
+
+// TestDeleteFieldFormsUse: a field a signup form asks for or sets isn't
+// deleted, and the error names the forms (MG-149).
+func TestDeleteFieldFormsUse(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	company := h.field(t, h.acc, "Company")
+	origin := h.field(t, h.acc, "Origin")
+	spare := h.field(t, h.acc, "Spare")
+	fs := &forms.Service{DB: h.svc.DB}
+	newForm := func(name string, blocks ...string) string {
+		raw := make([]json.RawMessage, len(blocks))
+		for i, b := range blocks {
+			raw[i] = json.RawMessage(b)
+		}
+		f, err := fs.Create(ctx, h.acc, forms.Changes{Name: &name, Blocks: &raw})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f.ID
+	}
+	footer := newForm("Footer", `{"type":"email"}`, `{"type":"field","key":"company"}`, `{"type":"button"}`)
+	event := newForm("Event", `{"type":"email"}`, `{"type":"hidden","key":"company","value":"Acme"}`, `{"type":"hidden","key":"origin","value":"event"}`, `{"type":"button"}`)
+
+	_, err := h.svc.DeleteField(ctx, h.acc, company.ID)
+	var ue *FieldInUseError
+	if !errors.As(err, &ue) || ue.Key != "company" || len(ue.Emails) != 0 || len(ue.Forms) != 2 ||
+		ue.Forms[0] != (FormRef{ID: event, Name: "Event"}) || ue.Forms[1] != (FormRef{ID: footer, Name: "Footer"}) {
+		t.Fatalf("delete a field forms use: %v %+v", err, ue)
+	}
+	if _, err := h.svc.DeleteField(ctx, h.acc, origin.ID); !errors.As(err, &ue) || len(ue.Forms) != 1 || ue.Forms[0].ID != event {
+		t.Errorf("delete a hidden value's field: %v", err)
+	}
+	if _, err := h.svc.DeleteField(ctx, h.acc, spare.ID); err != nil {
+		t.Errorf("delete a field no form uses: %v", err)
+	}
+	if err := fs.Delete(ctx, h.acc, event); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.svc.DeleteField(ctx, h.acc, origin.ID); err != nil {
+		t.Errorf("delete once the form is gone: %v", err)
 	}
 }
 

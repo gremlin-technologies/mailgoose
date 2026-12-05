@@ -1,8 +1,10 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gremlin-technologies/mailgoose/internal/api/apigen"
@@ -25,12 +27,33 @@ func (s *Server) formsCaller(w http.ResponseWriter, r *http.Request) *Caller {
 // there was one.
 func (s *Server) formError(w http.ResponseWriter, r *http.Request, err error) bool {
 	var inv *forms.InvalidError
+	var ref *forms.RefError
+	var changed *forms.ChangedError
 	switch {
 	case err == nil:
 		return false
 	case errors.As(err, &inv):
-		WriteError(w, Unprocessable("invalid_form", "The form can't be saved: "+inv.Message+".").
+		msg := inv.Message
+		if strings.HasPrefix(inv.Field, "blocks") {
+			// A block's rule reads after its place: "blocks[3].options: a
+			// dropdown has 1 to 50 options".
+			msg = inv.Error()
+		}
+		WriteError(w, Unprocessable("invalid_form", "The form can't be saved: "+msg+".").
+			WithHint("The Form schema in the API reference lists every block type and its fields.").
 			WithDetails(map[string]any{"field": inv.Field}))
+	case errors.As(err, &ref) && ref.Kind == "field":
+		WriteError(w, Unprocessable("unknown_field", "The form can't be saved: "+ref.Field+" names "+ref.Ref+", which isn't one of this account's contact fields.").
+			WithHint("`mailgoose fields list` shows the account's fields and their keys.").
+			WithDetails(map[string]any{"field": ref.Field, "key": ref.Ref}))
+	case errors.As(err, &ref):
+		WriteError(w, Unprocessable("unknown_tag", "The form can't be saved: "+ref.Field+" isn't one of this account's tags.").
+			WithHint("`mailgoose tags list` shows the account's tags.").
+			WithDetails(map[string]any{"field": ref.Field}))
+	case errors.As(err, &changed):
+		WriteError(w, Conflict("form_changed", "The form was saved since that version was read, so nothing changed.").
+			WithHint("Get the form again and make the change on its current version.").
+			WithDetails(map[string]any{"current_version": changed.Current}))
 	case errors.Is(err, forms.ErrUnknownTag):
 		WriteError(w, Unprocessable("unknown_tag", "A tag id isn't one of this account's tags.").
 			WithHint("`mailgoose tags list` shows the account's tags."))
@@ -54,7 +77,8 @@ func validFormID(w http.ResponseWriter, id string) bool {
 }
 
 func formJSON(f *forms.Form) apigen.Form {
-	out := apigen.Form{Id: f.ID, Name: f.Name, ButtonText: f.ButtonText, SuccessMessage: f.SuccessMessage,
+	out := apigen.Form{Id: f.ID, Name: f.Name, Width: f.Width, Version: f.Version, Blocks: make([]apigen.FormBlock, len(f.Blocks)),
+		ButtonText: f.ButtonText, SuccessMessage: f.SuccessMessage,
 		RedirectUrl: f.RedirectURL, DoubleOptIn: f.DoubleOptIn, ConfirmSubject: f.ConfirmSubject,
 		ConfirmText: f.ConfirmText, Signups: f.Signups, Confirmations: f.Confirmations, Draft: f.Draft,
 		CreatedAt: f.CreatedAt.UTC(), UpdatedAt: f.UpdatedAt.UTC(),
@@ -66,7 +90,27 @@ func formJSON(f *forms.Form) apigen.Form {
 	for i, t := range f.Tags {
 		out.Tags[i] = apigen.TagRef{Id: t.ID, Name: t.Name}
 	}
+	for i, b := range f.Blocks {
+		raw, err := json.Marshal(b)
+		if err != nil {
+			panic(err) // every stored block has a known type
+		}
+		_ = out.Blocks[i].UnmarshalJSON(raw)
+	}
 	return out
+}
+
+// formBlocks turns the API's blocks into the raw JSON the service checks.
+func formBlocks(in *[]apigen.FormBlock) *[]json.RawMessage {
+	if in == nil {
+		return nil
+	}
+	out := make([]json.RawMessage, len(*in))
+	for i, b := range *in {
+		raw, _ := b.MarshalJSON()
+		out[i] = raw
+	}
+	return &out
 }
 
 // formFields turns the API's fields into the service's. Email is required
@@ -137,7 +181,7 @@ func (s *Server) CreateForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f, err := s.Forms.Create(r.Context(), c.AccountID, forms.Changes{
-		Name: &req.Name, Fields: formFields(req.Fields), TagIDs: req.TagIds, ButtonText: req.ButtonText,
+		Name: &req.Name, Blocks: formBlocks(req.Blocks), Width: req.Width, Fields: formFields(req.Fields), TagIDs: req.TagIds, ButtonText: req.ButtonText,
 		SuccessMessage: req.SuccessMessage, RedirectURL: req.RedirectUrl, DoubleOptIn: req.DoubleOptIn,
 		ConfirmSubject: req.ConfirmSubject, ConfirmText: req.ConfirmText,
 	})
@@ -186,7 +230,7 @@ func (s *Server) UpdateForm(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	f, err := s.Forms.Update(r.Context(), c.AccountID, id, forms.Changes{
-		Name: req.Name, Fields: formFields(req.Fields), TagIDs: req.TagIds, ButtonText: req.ButtonText,
+		Name: req.Name, Blocks: formBlocks(req.Blocks), Width: req.Width, Version: req.Version, Fields: formFields(req.Fields), TagIDs: req.TagIds, ButtonText: req.ButtonText,
 		SuccessMessage: req.SuccessMessage, RedirectURL: req.RedirectUrl, DoubleOptIn: req.DoubleOptIn,
 		ConfirmSubject: req.ConfirmSubject, ConfirmText: req.ConfirmText,
 	})

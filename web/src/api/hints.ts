@@ -77,7 +77,7 @@ export const WEB_HINTS: Record<string, string> = {
   tag_exists: "Pick the existing tag instead.",
   field_exists: "Field names, and the keys made from them, are unique. Pick another name.",
   field_limit: "Delete a field you no longer use on the Fields page to add another.",
-  field_in_use: "Take the field's merge tag out of those emails in the editor, or pick another email for their campaigns, then delete the field.",
+  field_in_use: "Take the field's merge tag out of those emails in the editor, or pick another email for their campaigns, and take the field off those signup forms, then delete the field.",
   unknown_field: "Add the field on the Fields page first.",
   unknown_tag: "Pick one of your tags.",
   unknown_email: "Pick one of your emails.",
@@ -95,6 +95,8 @@ export const WEB_HINTS: Record<string, string> = {
   segment_limit: "Delete a segment you no longer use first.",
   too_many_images: "Delete images you no longer use first.",
   draft: "Check its fields, tags and messages, then make it live on its page.",
+  form_changed: "The form was changed somewhere else. Reload it, then make your change again.",
+  tag_choices_empty: "Pick tags for its tag choices, or take them off the form, then save it.",
   form_not_ready: "Verify a sending domain on the Domains page, so the form can send confirmation emails.",
 
   // Imports.

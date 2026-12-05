@@ -1319,7 +1319,10 @@ Responses:
 - CLI: `mailgoose tags delete`
 
 Takes the tag off every contact and off the recipients of draft and
-scheduled campaigns, then deletes it. The response counts both.
+scheduled campaigns, then deletes it. The response counts both. A
+signup form offering the tag in a `tag_choices` block stops offering
+it; a block left with no tags is the form's `tag_choices_empty`
+problem until it's changed.
 
 | Parameter | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
@@ -1544,6 +1547,9 @@ scheduled campaign isn't deleted: the answer is 409 `field_in_use`,
 naming those emails. Take the tag out of them, or give those
 campaigns another email, first. An email no such campaign uses
 doesn't stop the delete; its check then reports the tag as unknown.
+Nor is a field deleted while a signup form has a `field` or
+`hidden` block for it (the same 409, naming the forms): take those
+blocks off the forms first.
 
 | Parameter | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
@@ -1556,7 +1562,7 @@ Responses:
 - `401`: `unauthenticated`: no API key or session cookie, or the session has ended. `invalid_api_key`: the key is wrong or revoked. [Error](#schema-error)
 - `403`: `cross_origin_request`: a browser sent this from another site. Only the web app's own origin may change things with a session cookie. [Error](#schema-error)
 - `404`: `not_found`: there's no such thing in this account. [Error](#schema-error)
-- `409`: `field_in_use`: the email of a draft or scheduled campaign uses the field's merge tag. `details.key` is the field's key and `details.emails` lists those emails (`id` and `name`). [Error](#schema-error)
+- `409`: `field_in_use`: the email of a draft or scheduled campaign uses the field's merge tag, or a signup form asks for the field or sets it. `details.key` is the field's key, `details.emails` lists those emails and `details.forms` those forms (`id` and `name` each). [Error](#schema-error)
 - `429`: Rate limited (`rate_limited`), or, for an emailed code, too many wrong codes for the address (`too_many_wrong_codes`). [Error](#schema-error)
 - `503`: `service_unavailable`: a dependency the endpoint needs (the database, or Amazon SES for domains) isn't configured or reachable. Try again later. [Error](#schema-error)
 
@@ -3860,10 +3866,12 @@ Responses:
 - CLI: `mailgoose form create`
 
 Makes a signup form. Parts left out take their defaults: an email
-field only, a "Subscribe" button, double opt-in on, and a success
-message and confirmation email that fit it. Everyone who signs up
-gets the form's tags. `mailgoose form embed` (getFormEmbed) gives
-the code to put it on a site.
+block and a "Subscribe" button, 420 pixels wide, double opt-in on,
+and a success message and confirmation email that fit it. `blocks`
+gives the whole layout instead; `fields` and `button_text` work as
+in updateForm. Everyone who signs up gets the form's tags.
+`mailgoose form embed` (getFormEmbed) gives the code to put it on a
+site.
 
 Request body (`application/json`, required): [CreateFormRequest](#schema-createformrequest)
 
@@ -3873,7 +3881,7 @@ Responses:
 - `400`: The request is malformed. [Error](#schema-error)
 - `401`: `unauthenticated`: no API key or session cookie, or the session has ended. `invalid_api_key`: the key is wrong or revoked. [Error](#schema-error)
 - `403`: `cross_origin_request`: a browser sent this from another site. Only the web app's own origin may change things with a session cookie. [Error](#schema-error)
-- `422`: `invalid_form`: a part of the form breaks a rule; `details.field` names it (such as `redirect_url` or `fields[1].name`). `unknown_tag`: a tag id isn't one of the account's tags. [Error](#schema-error)
+- `422`: `invalid_form`: a part of the form breaks a rule; `details.field` names it (such as `redirect_url`, `fields[1].name` or `blocks[3].options`). `unknown_tag`: a tag id, in `tag_ids` or a tag choice, isn't one of the account's tags. `unknown_field`: a `field` or `hidden` block's key isn't one of the account's contact fields. Both give the place in `details.field` when it's a block's. [Error](#schema-error)
 - `429`: Rate limited (`rate_limited`), or, for an emailed code, too many wrong codes for the address (`too_many_wrong_codes`). [Error](#schema-error)
 - `503`: `service_unavailable`: a dependency the endpoint needs (the database, or Amazon SES for domains) isn't configured or reachable. Try again later. [Error](#schema-error)
 
@@ -3908,11 +3916,22 @@ Responses:
 - Operation: `updateForm`
 - CLI: `mailgoose form update`
 
-Changes the parts given; the rest stay. `fields` and `tag_ids`
-replace the whole list. An empty `redirect_url` removes it, so the
-form shows its success message instead. Embed code already on a
-site keeps working, but shows the fields it was made with until
-it's replaced.
+Changes the parts given; the rest stay. `blocks` and `tag_ids`
+replace the whole list: get the form, change its `blocks`, and send
+them back with the `version` you read, so a save made elsewhere in
+between answers 409 `form_changed` instead of being lost (without
+`version` the change is saved whatever the version). Blocks sent
+with an `id` keep it; new blocks get one.
+
+`fields` and `button_text` still work, after `blocks` when both are
+given: `fields` adds, relabels or removes the email, first name and
+last name blocks (a new one goes just before the button) and leaves
+every other block where it is; `button_text` sets the button's
+words. With `blocks`, a `fields` or `button_text` that's what the
+form has now changes nothing, so a form as getForm gives it can be
+sent back with only its blocks changed. An empty `redirect_url`
+removes it, so the form shows its success message instead. Embed code already on a site keeps
+working, but shows the fields it was made with until it's replaced.
 
 | Parameter | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
@@ -3927,7 +3946,8 @@ Responses:
 - `401`: `unauthenticated`: no API key or session cookie, or the session has ended. `invalid_api_key`: the key is wrong or revoked. [Error](#schema-error)
 - `403`: `cross_origin_request`: a browser sent this from another site. Only the web app's own origin may change things with a session cookie. [Error](#schema-error)
 - `404`: `not_found`: there's no such thing in this account. [Error](#schema-error)
-- `422`: `invalid_form`: a part of the form breaks a rule; `details.field` names it (such as `redirect_url` or `fields[1].name`). `unknown_tag`: a tag id isn't one of the account's tags. [Error](#schema-error)
+- `409`: `form_changed`: the form was saved since the `version` given, so nothing changed. `details.current_version` is its version now; get the form again and make the change on that. [Error](#schema-error)
+- `422`: `invalid_form`: a part of the form breaks a rule; `details.field` names it (such as `redirect_url`, `fields[1].name` or `blocks[3].options`). `unknown_tag`: a tag id, in `tag_ids` or a tag choice, isn't one of the account's tags. `unknown_field`: a `field` or `hidden` block's key isn't one of the account's contact fields. Both give the place in `details.field` when it's a block's. [Error](#schema-error)
 - `429`: Rate limited (`rate_limited`), or, for an emailed code, too many wrong codes for the address (`too_many_wrong_codes`). [Error](#schema-error)
 - `503`: `service_unavailable`: a dependency the endpoint needs (the database, or Amazon SES for domains) isn't configured or reachable. Try again later. [Error](#schema-error)
 
@@ -7448,6 +7468,137 @@ Type: [BlockDocument](#schema-blockdocument) or [HtmlDocument](#schema-htmldocum
 | `created_at` | string (date-time) | yes |  |
 | `updated_at` | string (date-time) | yes |  |
 
+<a id="schema-formfieldinputblock"></a>
+
+### FormFieldInputBlock
+
+The email, first name or last name box. A form has exactly one
+`email` block, always required, and at most one of each name. Posts
+as `email`, `first_name` or `last_name`.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | [BlockId](#schema-blockid) | yes |  |
+| `type` | string: one of `email`, `first_name`, `last_name` | yes |  |
+| `label` | string | yes | One line. Empty takes the default ("Email", "First name", "Last name"). |
+| `placeholder` | string | yes |  |
+| `required` | boolean | yes | Always true for email. |
+
+<a id="schema-formcontactfieldblock"></a>
+
+### FormContactFieldBlock
+
+One of the account's contact fields, by `key`, as a text box or a
+dropdown. Each field at most once on a form, and never both shown
+and hidden. A dropdown stores the picked option's text. Posts as
+`field_<key>` (MG-150).
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | [BlockId](#schema-blockid) | yes |  |
+| `type` | string | yes |  |
+| `key` | string | yes | The contact field's key; 422 `unknown_field` if the account has none with it. |
+| `input` | string: one of `text`, `dropdown` | yes |  |
+| `label` | string | yes | One line. Empty takes the field's name. |
+| `placeholder` | string | yes | Text inputs only. |
+| `required` | boolean | yes |  |
+| `options` | array of string | yes | A dropdown's choices, 1 to 50, each one line of up to 100 characters; none for a text input. |
+
+<a id="schema-formtagchoice"></a>
+
+### FormTagChoice
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `tag_id` | string (uuid) | yes |  |
+| `label` | string | yes | One line. Empty takes the tag's name. |
+
+<a id="schema-formtagchoicesblock"></a>
+
+### FormTagChoicesBlock
+
+A question and 1 to 20 of the account's tags as tick boxes; a ticked
+one adds its tag (it never removes one). Each tag is offered once
+on a form. A deleted tag drops off; a block left with none is the
+form's `tag_choices_empty` problem.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | [BlockId](#schema-blockid) | yes |  |
+| `type` | string | yes |  |
+| `question` | string | yes | One line. Empty takes "I'm interested in". |
+| `choices` | array of [FormTagChoice](#schema-formtagchoice) | yes |  |
+| `required` | boolean | yes | At least one must be ticked. |
+
+<a id="schema-formconsentblock"></a>
+
+### FormConsentBlock
+
+A tick box with its text, always required. At most one on a form.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | [BlockId](#schema-blockid) | yes |  |
+| `type` | string | yes |  |
+| `text` | string | yes | The Markdown subset of a text block, so it can link to a privacy policy. |
+
+<a id="schema-formhiddenblock"></a>
+
+### FormHiddenBlock
+
+Sets one contact field to a fixed value on every signup, by the
+server: nothing is drawn or posted. Counts toward the 30 blocks.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | [BlockId](#schema-blockid) | yes |  |
+| `type` | string | yes |  |
+| `key` | string | yes | The contact field's key. |
+| `value` | string | yes | One line. |
+
+<a id="schema-formimageblock"></a>
+
+### FormImageBlock
+
+An image block as in an email, without a link, so a click doesn't leave the page.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | [BlockId](#schema-blockid) | yes |  |
+| `type` | string | yes |  |
+| `src` | string (uri) | yes |  |
+| `alt` | string | yes |  |
+| `width` | integer or null | yes |  |
+| `align` | [Align](#schema-align) | yes |  |
+
+<a id="schema-formbuttonblock"></a>
+
+### FormButtonBlock
+
+The submit button, exactly one, always the last block.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | [BlockId](#schema-blockid) | yes |  |
+| `type` | string | yes |  |
+| `text` | string | yes | One line. |
+| `align` | string: one of `left`, `center`, `right`, `full` | yes | `full` is the form's whole width. |
+| `background_color` | [Color](#schema-color) | yes |  |
+| `text_color` | [Color](#schema-color) | yes |  |
+
+<a id="schema-formblock"></a>
+
+### FormBlock
+
+One block of a form's layout, by `type` (MG-149). Field blocks:
+`email`, `first_name`, `last_name`, `field` (a contact field),
+`tag_choices`, `consent` and `hidden`. Content blocks, as in an
+email: `heading`, `text`, `image` (no link), `divider` and
+`spacer`. And the `button`, last. Unknown types and fields are
+refused.
+
+Type: [FormFieldInputBlock](#schema-formfieldinputblock) or [FormContactFieldBlock](#schema-formcontactfieldblock) or [FormTagChoicesBlock](#schema-formtagchoicesblock) or [FormConsentBlock](#schema-formconsentblock) or [FormHiddenBlock](#schema-formhiddenblock) or [HeadingBlock](#schema-headingblock) or [TextBlock](#schema-textblock) or [FormImageBlock](#schema-formimageblock) or [DividerBlock](#schema-dividerblock) or [SpacerBlock](#schema-spacerblock) or [FormButtonBlock](#schema-formbuttonblock)
+
 <a id="schema-formfield"></a>
 
 ### FormField
@@ -7466,9 +7617,12 @@ Type: [BlockDocument](#schema-blockdocument) or [HtmlDocument](#schema-htmldocum
 | --- | --- | --- | --- |
 | `id` | string (uuid) | yes |  |
 | `name` | string | yes |  |
-| `fields` | array of [FormField](#schema-formfield) | yes | The fields the form asks for, in order. |
+| `blocks` | array of [FormBlock](#schema-formblock) | yes | The form's layout, in order, one column: at most 30 blocks, exactly one `email` block and one `button`, which is always last. |
+| `width` | integer | yes | The form's maximum width in pixels. |
+| `version` | integer | yes | Goes up by one with every save. Send it back with a change to updateForm to catch saves made elsewhere. |
+| `fields` | array of [FormField](#schema-formfield) | yes | The email, first name and last name blocks, in order, as a plain list: worked out from `blocks`, for code written before them. |
 | `tags` | array of [TagRef](#schema-tagref) | yes | Tags put on everyone who signs up with the form. |
-| `button_text` | string | yes |  |
+| `button_text` | string | yes | The button block's words. |
 | `success_message` | string | yes | Shown after someone signs up, unless there's a redirect_url. |
 | `redirect_url` | string or null | yes | Where people go after signing up, instead of seeing the success message. |
 | `double_opt_in` | boolean | yes | When on, people get an email to confirm before they're subscribed. |
@@ -7477,7 +7631,7 @@ Type: [BlockDocument](#schema-blockdocument) or [HtmlDocument](#schema-htmldocum
 | `signups` | integer | yes | How many submissions the form has taken, bots' left out. A person who signs up twice counts twice. |
 | `confirmations` | integer | yes | How many confirm links from the form's confirmation emails have been used. |
 | `draft` | boolean | yes | True for a form a Mailchimp import made that hasn't been saved since: it takes no signups, and its public endpoint answers 403 `form_draft`. Saving it (any `PATCH`, even an empty one) makes it live. |
-| `problems` | array of [FormProblem](#schema-formproblem) |  | Only on getting one form: what stops it taking signups, empty when it can. `draft`: a Mailchimp import made the form and it hasn't been saved yet. `no_verified_from`: the form uses double opt-in and the account has no From address on a verified sending domain to send the confirmation email from. `signup_cap_reached`: the form has added its daily cap of new contacts (1,000 by default) in the last 24 hours, so its public endpoint answers 429 `form_signup_limit` until older signups age out; the message says when. |
+| `problems` | array of [FormProblem](#schema-formproblem) |  | Only on getting one form: what stops it taking signups, empty when it can. `draft`: a Mailchimp import made the form and it hasn't been saved yet. `no_verified_from`: the form uses double opt-in and the account has no From address on a verified sending domain to send the confirmation email from. `signup_cap_reached`: the form has added its daily cap of new contacts (1,000 by default) in the last 24 hours, so its public endpoint answers 429 `form_signup_limit` until older signups age out; the message says when. `tag_choices_empty`: a `tag_choices` block offers no tags, since the tags it offered were deleted, so the form leaves it out; signups still work. |
 | `created_at` | string (date-time) | yes |  |
 | `updated_at` | string (date-time) | yes |  |
 
@@ -7538,6 +7692,8 @@ Type: [BlockDocument](#schema-blockdocument) or [HtmlDocument](#schema-htmldocum
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `name` | string | yes |  |
+| `blocks` | array of [FormBlock](#schema-formblock) |  | The whole layout, checked as one; see Form's `blocks`. Block ids and fields with defaults may be left out. |
+| `width` | integer |  | The form's maximum width in pixels (420 when a new form leaves it out). |
 | `fields` | array of [FormField](#schema-formfield) |  |  |
 | `tag_ids` | array of string (uuid) |  |  |
 | `button_text` | string |  |  |
@@ -7554,6 +7710,9 @@ Type: [BlockDocument](#schema-blockdocument) or [HtmlDocument](#schema-htmldocum
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `name` | string |  |  |
+| `version` | integer |  | The form's `version` when you read it; a different one is a 409 `form_changed` and nothing changes. Left out, the change is saved whatever the version. |
+| `blocks` | array of [FormBlock](#schema-formblock) |  | The whole layout, checked as one; see Form's `blocks`. Block ids and fields with defaults may be left out. |
+| `width` | integer |  | The form's maximum width in pixels (420 when a new form leaves it out). |
 | `fields` | array of [FormField](#schema-formfield) |  |  |
 | `tag_ids` | array of string (uuid) |  |  |
 | `button_text` | string |  |  |
