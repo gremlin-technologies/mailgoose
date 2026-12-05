@@ -149,6 +149,24 @@ func TestReportCounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	// The list's summaries (MG-144) are the report's last 30 days started
+	// and all time completed, for every automation asked for in one go;
+	// one with no runs, or another account's, is left out.
+	sums, err := h.svc.Summaries(context.Background(), h.acc, []string{a, other, d.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSums := map[string]Summary{a: {StartedRecent: 3, Completed: 1}, other: {StartedRecent: 1}}
+	if !maps.Equal(sums, wantSums) {
+		t.Errorf("summaries = %v, want %v", sums, wantSums)
+	}
+	if sums, err := h.svc.Summaries(context.Background(), h.acc2, []string{a}); err != nil || len(sums) != 0 {
+		t.Errorf("other account's summaries = %v, %v", sums, err)
+	}
+	if sums, err := h.svc.Summaries(context.Background(), h.acc, nil); err != nil || len(sums) != 0 {
+		t.Errorf("no ids: %v, %v", sums, err)
+	}
 	rep, err = h.svc.Report(context.Background(), h.acc, d.ID)
 	if err != nil || rep.AllTime.Started != 0 || len(rep.Steps) != 0 || rep.LiveVersion != nil {
 		t.Errorf("draft report: %+v %v", rep, err)

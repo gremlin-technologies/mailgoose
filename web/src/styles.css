@@ -699,6 +699,13 @@ progress {
   overflow-wrap: anywhere;
 }
 
+/* A page's limit message, where its New button would be (MG-144). */
+.page-head .limit-note {
+  max-width: 22rem;
+  margin: 0;
+  text-align: right;
+}
+
 .crumb {
   font-size: 0.8125rem;
   color: var(--muted);

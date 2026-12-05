@@ -2,24 +2,14 @@
 // layout, that any page opens the same way, with useUpgrade().open() or an
 // <UpgradeButton>. Every price, allowance and step in its words comes from
 // GET /v1/plan, so a change to the plan's terms changes the copy with it.
-import { Check, X } from "lucide-react";
-import {
-  createContext,
-  type KeyboardEvent,
-  type ReactNode,
-  useCallback,
-  useContext,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { Check } from "lucide-react";
+import { createContext, type ReactNode, useCallback, useContext, useMemo, useRef, useState } from "react";
 
 import { useApi } from "../api/context";
 import { attempt, type Failure } from "../api/result";
 import type { components } from "../api/schema";
 import { FailureNotice, type Loaded, LoadFailed, Loading, useLoad } from "../components";
+import { Dialog } from "../dialog";
 import { dollars, openStripe } from "./money";
 
 type Plan = components["schemas"]["Plan"];
@@ -163,9 +153,6 @@ export function UpgradeButton({
   );
 }
 
-const focusable =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
 function UpgradeDialog({
   plan,
   reason,
@@ -178,41 +165,9 @@ function UpgradeDialog({
   onRetry: () => void;
 }) {
   const api = useApi();
-  const title = useId();
-  const panel = useRef<HTMLDivElement>(null);
   const [interval, setBillingInterval] = useState<Interval>("month");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure>();
-
-  useEffect(() => {
-    panel.current?.focus();
-    const body = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = body;
-    };
-  }, []);
-
-  function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
-    if (e.key === "Escape") {
-      e.stopPropagation();
-      onClose();
-      return;
-    }
-    if (e.key !== "Tab" || !panel.current) return;
-    const items = Array.from(panel.current.querySelectorAll<HTMLElement>(focusable));
-    if (items.length === 0) return;
-    const first = items[0];
-    const last = items[items.length - 1];
-    const at = document.activeElement;
-    if (e.shiftKey && (at === first || at === panel.current)) {
-      e.preventDefault();
-      last.focus();
-    } else if (!e.shiftKey && at === last) {
-      e.preventDefault();
-      first.focus();
-    }
-  }
 
   async function checkout() {
     setBusy(true);
@@ -223,82 +178,61 @@ function UpgradeDialog({
   }
 
   return (
-    <div
-      className="modal-backdrop"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div
-        ref={panel}
-        className="modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={title}
-        tabIndex={-1}
-        onKeyDown={onKeyDown}
-      >
-        <div className="modal-head">
-          <h2 id={title}>Upgrade to {planName}</h2>
-          <button type="button" className="icon-button" aria-label="Close" onClick={onClose}>
-            <X size={18} strokeWidth={1.75} aria-hidden="true" />
-          </button>
-        </div>
-        {reason && <p className="modal-reason">{reason}</p>}
-        {plan.status === "loading" && <Loading />}
-        {plan.status === "failed" && <LoadFailed failure={plan.failure} retry={onRetry} />}
-        {plan.status === "ok" && (
-          <>
-            <p className="muted">
-              Keep everything you've built, and take the free plan's limits off. You only pay for the contacts you have.
-            </p>
-            <fieldset className="plan-options">
-              <legend className="visually-hidden">How you'd like to pay</legend>
-              <label className="plan-option">
-                <input
-                  type="radio"
-                  name="upgrade-interval"
-                  checked={interval === "month"}
-                  onChange={() => setBillingInterval("month")}
-                />
-                <span className="plan-option-name">Monthly</span>
-                <span className="plan-option-price">{dollars(plan.data.prices.month_cents)} a month</span>
-              </label>
-              <label className="plan-option">
-                <input
-                  type="radio"
-                  name="upgrade-interval"
-                  checked={interval === "year"}
-                  onChange={() => setBillingInterval("year")}
-                />
-                <span className="plan-option-name">Yearly</span>
-                <span className="plan-option-price">{dollars(plan.data.prices.year_cents)} a year</span>
-                {monthsFree(plan.data) && <span className="plan-option-note">{monthsFree(plan.data)}</span>}
-              </label>
-            </fieldset>
-            <ul className="benefits" aria-label={`What ${planName} adds`}>
-              {benefits(plan.data).map((b) => (
-                <li key={b}>
-                  <Check className="benefit-icon" size={16} strokeWidth={2} aria-hidden="true" />
-                  <span>{b}</span>
-                </li>
-              ))}
-            </ul>
-            <p className="small muted">{contactPricing(plan.data, interval)}</p>
-            <p className="modal-total">{todayPrice(plan.data, interval)}</p>
-            <FailureNotice failure={failure} />
-            <div className="modal-actions">
-              <button type="button" className="button" onClick={onClose}>
-                Not now
-              </button>
-              <button type="button" className="button primary" disabled={busy} onClick={() => void checkout()}>
-                {busy ? "Opening Stripe…" : "Continue to payment"}
-              </button>
-            </div>
-            <p className="small muted">You pay on Stripe's page, and you can cancel any time.</p>
-          </>
-        )}
-      </div>
-    </div>
+    <Dialog title={`Upgrade to ${planName}`} onClose={onClose}>
+      {reason && <p className="modal-reason">{reason}</p>}
+      {plan.status === "loading" && <Loading />}
+      {plan.status === "failed" && <LoadFailed failure={plan.failure} retry={onRetry} />}
+      {plan.status === "ok" && (
+        <>
+          <p className="muted">
+            Keep everything you've built, and take the free plan's limits off. You only pay for the contacts you have.
+          </p>
+          <fieldset className="plan-options">
+            <legend className="visually-hidden">How you'd like to pay</legend>
+            <label className="plan-option">
+              <input
+                type="radio"
+                name="upgrade-interval"
+                checked={interval === "month"}
+                onChange={() => setBillingInterval("month")}
+              />
+              <span className="plan-option-name">Monthly</span>
+              <span className="plan-option-price">{dollars(plan.data.prices.month_cents)} a month</span>
+            </label>
+            <label className="plan-option">
+              <input
+                type="radio"
+                name="upgrade-interval"
+                checked={interval === "year"}
+                onChange={() => setBillingInterval("year")}
+              />
+              <span className="plan-option-name">Yearly</span>
+              <span className="plan-option-price">{dollars(plan.data.prices.year_cents)} a year</span>
+              {monthsFree(plan.data) && <span className="plan-option-note">{monthsFree(plan.data)}</span>}
+            </label>
+          </fieldset>
+          <ul className="benefits" aria-label={`What ${planName} adds`}>
+            {benefits(plan.data).map((b) => (
+              <li key={b}>
+                <Check className="benefit-icon" size={16} strokeWidth={2} aria-hidden="true" />
+                <span>{b}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="small muted">{contactPricing(plan.data, interval)}</p>
+          <p className="modal-total">{todayPrice(plan.data, interval)}</p>
+          <FailureNotice failure={failure} />
+          <div className="modal-actions">
+            <button type="button" className="button" onClick={onClose}>
+              Not now
+            </button>
+            <button type="button" className="button primary" disabled={busy} onClick={() => void checkout()}>
+              {busy ? "Opening Stripe…" : "Continue to payment"}
+            </button>
+          </div>
+          <p className="small muted">You pay on Stripe's page, and you can cancel any time.</p>
+        </>
+      )}
+    </Dialog>
   );
 }

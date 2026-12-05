@@ -1,4 +1,4 @@
-import { useCallback, useState, type FormEvent } from "react";
+import { useCallback, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Link } from "react-router";
 
 import { useApi } from "../api/context";
@@ -31,6 +31,101 @@ export function useTags() {
   const api = useApi();
   const load = useCallback(() => loadAllTags(api), [api]);
   return useLoad(load);
+}
+
+/** The picker's option that makes a new tag; never a tag's id, which is a uuid. */
+const newTagOption = "new";
+
+/**
+ * Picks one of the account's tags, or makes a new one and picks it (MG-144;
+ * the automation builder's tag settings use it too). value is the chosen
+ * tag's id, or "" for none. A new tag is made as soon as it's added, and
+ * handed to onCreated so the caller can add it to its list.
+ */
+export function TagPicker({
+  label,
+  tags,
+  value,
+  onChange,
+  onCreated,
+}: {
+  label: string;
+  tags: Tag[];
+  value: string;
+  onChange: (id: string) => void;
+  onCreated: (tag: Tag) => void;
+}) {
+  const api = useApi();
+  const [making, setMaking] = useState(false);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<Failure>();
+
+  async function add() {
+    if (!name.trim() || busy) return;
+    setBusy(true);
+    setFailure(undefined);
+    const res = await attempt(() => api.POST("/v1/tags", { body: { name: name.trim() } }));
+    setBusy(false);
+    if (!res.ok) return setFailure(res.failure);
+    if (!res.data) return;
+    onCreated(res.data);
+    onChange(res.data.id);
+    setMaking(false);
+    setName("");
+  }
+
+  function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
+    // Enter adds the tag here, rather than sending the form around it.
+    if (e.key === "Enter") {
+      e.preventDefault();
+      void add();
+    }
+  }
+
+  return (
+    <div className="stack tag-picker">
+      <label className="field">
+        <span>{label}</span>
+        <select
+          value={making ? newTagOption : value}
+          onChange={(e) => {
+            setFailure(undefined);
+            if (e.target.value === newTagOption) return setMaking(true);
+            setMaking(false);
+            onChange(e.target.value);
+          }}
+        >
+          <option value="">Choose a tag</option>
+          {tags.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.name}
+            </option>
+          ))}
+          <option value={newTagOption}>New tag…</option>
+        </select>
+      </label>
+      {making && (
+        <div className="row-form">
+          <label className="field grow">
+            <span>New tag name</span>
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              onKeyDown={onKeyDown}
+              placeholder="Customers"
+              autoComplete="off"
+              maxLength={50}
+            />
+          </label>
+          <button type="button" className="button" disabled={busy || !name.trim()} onClick={() => void add()}>
+            {busy ? "Adding…" : "Add tag"}
+          </button>
+        </div>
+      )}
+      <FailureNotice failure={failure} />
+    </div>
+  );
 }
 
 /** Tag management: create, rename and delete tags, and see how many contacts each has. */

@@ -4,6 +4,62 @@ Newest first. Each entry says who decided and whether it's confirmed. Anything
 marked **recommended** is a proposal the owner hasn't confirmed yet; treat it as
 the default until the owner does, but don't build anything hard to undo on it.
 
+## 2026-12-05: The Automations page, as built (MG-144; reversible defaults)
+
+MG-144 adds the web app's Automations page, its New automation dialog and
+a placeholder page for one automation, and a `summary` on each item of
+`GET /v1/automations` (`AutomationListItem`, `AutomationSummary`), which
+`mailgoose automation list` shows as two more columns and in `--json`.
+No endpoint or command is new. Where the ticket and `docs/automations.md`
+left a choice, this is what was built:
+
+- **The list's counts come with the list** (`summary`:
+  `started_last_30_days`, and `completed` all time), counted for the page
+  in one query (`automations.Summaries`), the same numbers as the report's
+  `last_30_days.started` and `all_time.completed`, as the campaigns list
+  carries each report's summary (MG-111). Every item has one, zeros for an
+  automation with no runs. Other option: a report call per row.
+- **"Completed" is all time**, "started" the last 30 days, as the spec's
+  column names read; the report has both windows if that changes.
+- **The limit comes from `automation_limit` in `GET /v1/plan`** (MG-135
+  already had it). At it, New automation is replaced by "You have 20
+  automations, the most an account can have. Delete one you no longer use
+  to add another."; under it, the list says "3 of 20 automations". A 409
+  `automation_limit` from a race still shows in the dialog.
+- **One page of 100, no pager**, since an account has at most 20.
+- **Side menu: Automations right after Campaigns**, before Contacts, with
+  Lucide's `workflow` icon (the ticket's "between Campaigns and Forms";
+  Signup forms stays where it was, after Segments).
+- **Trigger words:** "Signs up through Newsletter form" (no second "form"
+  when the name ends in one), "Signs up through any form", "Tag VIP
+  added", "Tag VIP removed"; "No trigger yet", "Tag added, no tag chosen
+  yet", and "Tag added, but the tag was deleted" or "Signs up through a
+  deleted form" for one the account no longer has.
+- **Statuses:** Draft (neutral), Active (green), Paused (amber) badges.
+- **New automation** asks for a name and the trigger (Signs up through a
+  form, the default, with Any form; Tag is added; Tag is removed). A tag
+  trigger must have its tag before it's made, so a new automation never
+  starts with a `missing_tag` problem. Reentry is sent off, the API's
+  default. The dialog makes the automation and opens `/automations/{id}`.
+- **`TagPicker`** (`web/src/pages/Tags.tsx`), a select of the account's
+  tags plus "New tag…", which shows a name box and Add tag; the tag is
+  made at once (Enter adds it without sending the dialog) and picked.
+  It's built for MG-145's tag settings too. A tag made in a dialog that's
+  then cancelled stays.
+- **`/automations/{id}` is a placeholder** until MG-145: the name, its
+  status badge, "Trigger: …", a link back to Automations and a line that
+  the builder is on its way. Deleting an automation in the web app comes
+  with MG-145's menu.
+- **One dialog shell:** the upgrade dialog's focus, Tab, Escape and
+  backdrop handling moved to `Dialog` (`web/src/dialog.tsx`), which both
+  dialogs use; it now also gives focus back to what opened it, and can
+  focus a first field. The upgrade dialog looks and behaves as before.
+- **Web wording:** `automation_exists` gets its own hint ("Automation
+  names are unique. Pick another name."), since the API's names the CLI.
+- **End-to-end:** the web flow starts an automation on a new tag after
+  the campaign launch, and axe checks `/automations`, the new
+  automation's page and the open dialog.
+
 ## 2026-12-05: Testing an automation, as built (MG-143; reversible defaults)
 
 MG-143 adds `POST /v1/automations/{id}/test` and `mailgoose automation

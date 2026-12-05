@@ -66,9 +66,22 @@ type automation struct {
 	UpdatedAt time.Time            `json:"updated_at"`
 }
 
+// automationSummary is the API's AutomationSummary (MG-144).
+type automationSummary struct {
+	StartedLast30Days int `json:"started_last_30_days"`
+	Completed         int `json:"completed"`
+}
+
+// automationListItem is the API's AutomationListItem: an automation and
+// its runs' summary.
+type automationListItem struct {
+	automation
+	Summary automationSummary `json:"summary"`
+}
+
 type automationPage struct {
-	Data       []automation `json:"data"`
-	NextCursor *string      `json:"next_cursor"`
+	Data       []automationListItem `json:"data"`
+	NextCursor *string              `json:"next_cursor"`
 }
 
 // automationTriggers are the trigger types, for help and checks.
@@ -252,10 +265,10 @@ id works wherever an automation is asked for.`,
 				return nil
 			}
 			tw := tabwriter.NewWriter(a.Stdout, 0, 4, 2, ' ', 0)
-			fmt.Fprintln(tw, "ID\tNAME\tSTATUS\tTRIGGER\tSTEPS\tTO FIX")
+			fmt.Fprintln(tw, "ID\tNAME\tSTATUS\tTRIGGER\tSTEPS\tTO FIX\tSTARTED (30 DAYS)\tCOMPLETED")
 			for _, au := range page.Data {
-				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\t%d\n", au.ID, au.Name, au.Status, au.Draft.trigger().describe(),
-					stepCount(au.Draft.Steps), len(au.Problems))
+				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\t%d\t%d\t%d\n", au.ID, au.Name, au.Status, au.Draft.trigger().describe(),
+					stepCount(au.Draft.Steps), len(au.Problems), au.Summary.StartedLast30Days, au.Summary.Completed)
 			}
 			_ = tw.Flush()
 			if page.NextCursor != nil {

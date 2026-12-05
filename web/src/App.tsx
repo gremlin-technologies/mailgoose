@@ -2,8 +2,10 @@ import type { ReactNode } from "react";
 import { Route, Routes } from "react-router";
 
 import { RequireSession, SignedOutOnly } from "./guards";
+import { AutomationPage } from "./automations/AutomationPage";
 import { ApiKeys } from "./pages/ApiKeys";
 import { AppLayout } from "./pages/AppLayout";
+import { Automations } from "./pages/Automations";
 import { Billing } from "./billing/Billing";
 import { CampaignDetail } from "./campaigns/CampaignDetail";
 import { CampaignReport } from "./campaigns/Report";
@@ -37,6 +39,7 @@ const built: Record<string, ReactNode> = {
   "/": <Dashboard />,
   "/emails": <Emails />,
   "/campaigns": <Campaigns />,
+  "/automations": <Automations />,
   "/forms": <Forms />,
   "/credits": <Billing />,
   "/contacts": <Contacts />,
@@ -109,6 +112,7 @@ export function AppRoutes() {
         <Route path="/campaigns/:id" element={<CampaignDetail />} />
         <Route path="/campaigns/:id/report" element={<CampaignReport />} />
         <Route path="/campaigns/:id/report/:activity" element={<ReportRecipients />} />
+        <Route path="/automations/:id" element={<AutomationPage />} />
         <Route path="/forms/:id" element={<FormEditor />} />
         <Route path="/billing" element={<Billing />} />
         <Route path="/test-addresses" element={<TestAddresses />} />

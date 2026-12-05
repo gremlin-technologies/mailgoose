@@ -89,7 +89,8 @@ the app; the mascot keeps them.
   sign-in and policy cards.
 - **Side menu.** 240px, on `--surface-subtle`. The logo, then an account
   box, then the menu in three runs: Dashboard on its own, **Marketing**
-  (Emails, Campaigns, Contacts, Tags, Signup forms) and **Account** (Domains,
+  (Emails, Campaigns, Automations, Contacts, Tags, Fields, Segments, Signup
+  forms) and **Account** (Domains,
   API keys, Credits and billing, Settings). The selected page is a white pill
   with a hairline and a small shadow, and its icon turns blue. Below it, a
   divider, the signed-in email and Sign out.
@@ -170,8 +171,11 @@ asks for its details first, and the HTML email editor keeps its old layout.
 
 - **The mascot** is not used in the app yet. `docs/brand.md` suggests the
   sign-in page, empty states and the 404 page.
-- **Toasts, menus and dialogs** don't exist yet; `--shadow-pop` is ready for
-  them.
+- **Toasts and menus** don't exist yet; `--shadow-pop` is ready for them.
+  Dialogs share one shell, `Dialog` in `web/src/dialog.tsx` (the upgrade
+  dialog, MG-126, and New automation, MG-144): a panel on `--shadow-pop`
+  over a dimmed page that takes focus, keeps Tab inside, closes on Escape
+  or the backdrop, and gives focus back when it closes.
 
 ## The public site
 
