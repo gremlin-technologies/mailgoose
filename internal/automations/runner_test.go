@@ -26,7 +26,32 @@ func newRunnerHarness(t *testing.T) *runnerHarness {
 	t.Helper()
 	h := &runnerHarness{harness: newHarness(t), clock: time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)}
 	h.svc.Now = func() time.Time { return h.clock }
+	h.svc.Copies = fakeCopies{}
 	return h
+}
+
+// fakeCopies queues a run's copy as a bare campaign_recipients row, one
+// per run and campaign, without credits; the sending package's tests run
+// send steps through the real pipeline.
+type fakeCopies struct{}
+
+func (fakeCopies) Queue(ctx context.Context, tx pgx.Tx, accountID, campaignID string, runID int64, contactID string,
+	now time.Time) (Copy, error) {
+	c := Copy{}
+	err := tx.QueryRow(ctx, `SELECT id, status FROM campaign_recipients WHERE campaign_id = $1 AND run_id = $2`,
+		campaignID, runID).Scan(&c.ID, &c.Status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		c.New, c.Status = true, "queued"
+		err = tx.QueryRow(ctx, `INSERT INTO campaign_recipients (account_id, campaign_id, contact_id, run_id, created_at)
+			VALUES ($1, $2, $3, $4, $5) RETURNING id`, accountID, campaignID, contactID, runID, now).Scan(&c.ID)
+	}
+	return c, err
+}
+
+func (fakeCopies) Check(ctx context.Context, tx pgx.Tx, copyID int64) (Copy, error) {
+	c := Copy{ID: copyID}
+	err := tx.QueryRow(ctx, `SELECT status FROM campaign_recipients WHERE id = $1`, copyID).Scan(&c.Status)
+	return c, err
 }
 
 func (h *runnerHarness) advance(d time.Duration) { h.clock = h.clock.Add(d) }
@@ -447,8 +472,9 @@ func TestRunnerBranchConditions(t *testing.T) {
 		t.Fatal(err)
 	}
 	tags := map[string]string{"TAG_VIP": vip, "TAG_YES": yes, "TAG_NO": no, "FIELD": company, "GONE": gone}
-	// One automation per condition: send (which doesn't send yet), then
-	// the if/else, whose paths tag the contact yes or no.
+	// One automation per condition: send (whose copy, when the case has
+	// one, was sent already), then the if/else, whose paths tag the
+	// contact yes or no.
 	branch := func(name, cond string) string {
 		return h.automation(t, name, `{"trigger":{"type":"signed_up"},"steps":[
 			{"id":"st_ssssss","type":"send_email","tracking":true},
@@ -526,7 +552,13 @@ func TestRunnerBranchConditions(t *testing.T) {
 	}
 	for i, c := range cases {
 		r := runs[i]
-		want := []string{"st_bbbbbb:" + c.want, "st_ssssss:skipped"}
+		send := "st_ssssss:skipped"
+		if strings.HasPrefix(c.cond, `{"type":"opened"`) || strings.HasPrefix(c.cond, `{"type":"clicked"`) {
+			if c.name != "no copy" {
+				send = "st_ssssss:sent"
+			}
+		}
+		want := []string{"st_bbbbbb:" + c.want, send}
 		other := "st_nnnnnn:done"
 		if c.want == "no" {
 			other = "st_yyyyyy:done"

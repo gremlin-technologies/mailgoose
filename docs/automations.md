@@ -172,8 +172,10 @@ An automation is `draft`, `active` or `paused`.
   the contact unsubscribed, bounced, complained or was deleted
   (`contact_unsubscribed`, `contact_bounced`, `contact_complained`,
   `contact_deleted`), the owner took it out (`removed`), the automation was
-  deleted (`automation_deleted`), its step was removed (`step_removed`), or
-  a copy waited too long (below). The status is checked before every step.
+  deleted (`automation_deleted`), or its step was removed
+  (`step_removed`). The status is checked before every step. A copy that
+  waited too long doesn't end the run: the step is skipped and the run
+  moves on (below; as built in MG-141).
 - **Default: removing the trigger tag doesn't end the run.** A branch can
   check for the tag when that matters.
 - A contact can be in several automations at once.
@@ -226,8 +228,8 @@ keeps the wait's due time. A contact moved back to unconfirmed ends its runs
 end (`contact_deleted`) when they next come due. An event deeper than 3
 sets `loop_stopped_at` on the automations its trigger matched and on the
 one whose step made it (`automation_events.automation_id`); the API and
-`automation get` show it, and publishing clears it. Until MG-141, a send
-step records `skipped` and moves on. The other defaults are listed in
+`automation get` show it, and publishing clears it. Send steps send from
+MG-141 (below, "When a copy can't go out"). The other defaults are listed in
 `docs/decisions.md` (Dec 5, MG-140).
 
 ### Copies go through the campaign send pipeline
@@ -311,6 +313,25 @@ What changes in the pipeline:
 - **Failed** (the send pipeline's last attempt failed): recorded on the run,
   and the run moves on.
 
+**As built (MG-141):** a send step queues the run's copy with
+`sending.QueueCopy` through `automations.Copies` (the worker sets
+`sending.AutomationCopies`, since the sending package imports
+automations), stores the row on the run (`copy_id`) and waits. Each pass
+of the runner first wakes the runs whose copies are sent, skipped or
+failed, so the next step follows in the same pass; a waiting run is also
+looked at hourly as a backstop. The step records `sent`, `skipped` or
+`failed`, with a code in `automation_run_steps.reason` (`no_credits`,
+`tester_limit`, `waited_too_long`, `test_mode`, `suppressed`,
+`send_failed`, `cancelled`, `no_campaign`) and a sentence in `detail`, and
+`copy_id` is cleared. With no credits the step stays unfinished
+(`no_credits`), the run tries hourly, and seven days after it reached the
+step the step is skipped; the owner gets a notice from notices@ at most
+once a day per automation (`automations.credits_noticed_at`), pointing to
+the Billing page. A tester out of tester credits skips the step at once
+(`tester_limit`). A copy skipped because its contact can't get mail is
+recorded on the step before the run exits for that contact. The other
+defaults are listed in `docs/decisions.md` (Dec 5, MG-141).
+
 ## Limits
 
 One per-plan config value each, the same on free and paid (every feature is
@@ -329,7 +350,8 @@ New tables (one migration per ticket, additive):
 - `automations`: id, account_id, name, status (`draft`, `active`,
   `paused`), `paused_reason`, `draft` (jsonb definition), `draft_version`
   (for optimistic saves, as emails have), `live_version` (null until turned
-  on), `activated_at`, `loop_stopped_at` (MG-140), created_at, updated_at.
+  on), `activated_at`, `loop_stopped_at` (MG-140), `credits_noticed_at`
+  (MG-141), created_at, updated_at.
 - `automation_versions`: automation_id, version, definition (jsonb),
   published_at. Primary key (automation_id, version).
 - `automation_send_steps`: automation_id, step_id, campaign_id (the backing
@@ -343,8 +365,8 @@ New tables (one migration per ticket, additive):
   ended_at, end_reason. Unique (automation_id, contact_id) where status is
   `active`; index on (due_at) where status is `active`.
 - `automation_run_steps`: run_id, step_id, started_at, finished_at, outcome
-  (`done`, `yes`, `no`, `sent`, `skipped`, `failed`), detail. Primary key
-  (run_id, step_id).
+  (`done`, `yes`, `no`, `sent`, `skipped`, `failed`), reason (a send
+  step's code, MG-141), detail. Primary key (run_id, step_id).
 
 Changed: `campaigns.kind` (`campaign` default, `automation`);
 `campaign_recipients.run_id` and the two partial unique indexes.

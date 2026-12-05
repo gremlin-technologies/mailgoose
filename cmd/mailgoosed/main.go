@@ -441,8 +441,10 @@ func runWorker(ctx context.Context, log *slog.Logger) error {
 	imports := &contacts.Service{DB: pool, Prices: prices}
 	run(func() { imports.RunImports(ctx, log.With("job", "import"), 2*time.Second) })
 	// Automations (MG-140): events start runs and due runs move on, every
-	// 2 seconds; like imports, they wait in Postgres, not SQS.
-	runner := &automations.Service{DB: pool}
+	// 2 seconds; like imports, they wait in Postgres, not SQS. Send steps
+	// queue their copies into the send pipeline, and owners hear from
+	// notices@ when an automation is waiting for credits (MG-141).
+	runner := &automations.Service{DB: pool, Copies: sending.AutomationCopies{}, CreditsNotice: notices.WaitingForCredits}
 	run(func() { runner.Run(ctx, log.With("job", "automations"), automations.RunEvery) })
 	// Scheduled campaigns start within 15 seconds of their time.
 	run(func() { sending.RunScheduler(ctx, pool, 15*time.Second, log.With("job", "schedule")) })

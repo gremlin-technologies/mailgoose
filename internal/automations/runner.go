@@ -86,9 +86,13 @@ const (
 	OutcomeYes = "yes"
 	// OutcomeNo is an if/else whose condition didn't hold.
 	OutcomeNo = "no"
-	// OutcomeSkipped is a step that did nothing, such as a send step until
-	// sending from automations comes (MG-141).
+	// OutcomeSkipped is a step that did nothing, such as a send step whose
+	// copy wasn't sent; its reason says why (ReasonNoCredits and the rest).
 	OutcomeSkipped = "skipped"
+	// OutcomeSent is a send step whose copy went out (MG-141).
+	OutcomeSent = "sent"
+	// OutcomeFailed is a send step whose copy's last send attempt failed.
+	OutcomeFailed = "failed"
 )
 
 // Pass is what one pass of the runner did.
@@ -106,6 +110,11 @@ type Pass struct {
 	RunsExited int
 	// LoopsStopped counts the events too deep to start anything.
 	LoopsStopped int
+	// CopiesQueued counts the copies send steps queued.
+	CopiesQueued int
+	// CopiesDone counts the runs woken because their copy was sent,
+	// skipped or failed.
+	CopiesDone int
 	// Failed counts the events and runs that failed, to be tried again.
 	Failed int
 	// Full says a part of the pass took PassLimit items, so there may be
@@ -115,7 +124,7 @@ type Pass struct {
 
 // Busy says whether the pass did anything worth logging.
 func (p Pass) Busy() bool {
-	return p.Events+p.RunsStarted+p.StepsRun+p.RunsCompleted+p.RunsExited+p.LoopsStopped+p.Failed > 0
+	return p.Events+p.RunsStarted+p.StepsRun+p.RunsCompleted+p.RunsExited+p.LoopsStopped+p.CopiesQueued+p.CopiesDone+p.Failed > 0
 }
 
 // Run runs a pass every poll until ctx ends, straight away again when a
@@ -129,7 +138,7 @@ func (s *Service) Run(ctx context.Context, log *slog.Logger, poll time.Duration)
 		if p.Busy() {
 			log.InfoContext(ctx, "automation pass", "events", p.Events, "runs_started", p.RunsStarted,
 				"steps_run", p.StepsRun, "runs_completed", p.RunsCompleted, "runs_exited", p.RunsExited,
-				"loops_stopped", p.LoopsStopped, "failed", p.Failed)
+				"loops_stopped", p.LoopsStopped, "copies_queued", p.CopiesQueued, "copies_done", p.CopiesDone, "failed", p.Failed)
 		}
 		if err == nil && p.Full {
 			continue
@@ -141,16 +150,22 @@ func (s *Service) Run(ctx context.Context, log *slog.Logger, poll time.Duration)
 	}
 }
 
-// RunPass runs one pass: the unprocessed events, then the due runs. An
-// event or run that fails is logged and counted in Failed, and tried again
-// later; an error means the pass itself couldn't go on.
+// RunPass runs one pass: the unprocessed events, then the runs whose
+// copies are done are woken, then the due runs. An event or run that fails
+// is logged and counted in Failed, and tried again later; an error means
+// the pass itself couldn't go on.
 func (s *Service) RunPass(ctx context.Context, log *slog.Logger) (Pass, error) {
 	var p Pass
 	plans := map[string]*plan{}
 	if err := s.runEvents(ctx, log, plans, &p); err != nil {
 		return p, err
 	}
-	err := s.runDue(ctx, log, plans, &p)
+	woken, err := s.wakeRuns(ctx, s.now())
+	if err != nil {
+		return p, err
+	}
+	p.CopiesDone = woken
+	err = s.runDue(ctx, log, plans, &p)
 	return p, err
 }
 
@@ -337,12 +352,19 @@ type run struct {
 	version      int
 	stepID       *string
 	depth        int
+	// copyID is the copy the run waits for at its send step (MG-141).
+	copyID *int64
 }
 
 // result is what moving one run did.
 type result struct {
 	steps int
 	ended string
+	// copies counts the copies queued.
+	copies int
+	// creditsWait says the run found no credits for its copy, so the
+	// owner may need telling once the transaction commits.
+	creditsWait bool
 }
 
 // runOne claims the run due first and moves it as far as it goes. It
@@ -355,11 +377,11 @@ func (s *Service) runOne(ctx context.Context, log *slog.Logger, plans map[string
 	claimed := false
 	err := pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `
-			SELECT r.id, r.account_id::text, r.automation_id::text, r.contact_id::text, r.version, r.step_id, r.depth
+			SELECT r.id, r.account_id::text, r.automation_id::text, r.contact_id::text, r.version, r.step_id, r.depth, r.copy_id
 			FROM automation_runs r JOIN automations a ON a.id = r.automation_id
 			WHERE r.status = 'active' AND r.due_at <= $1 AND a.status = 'active'
 			ORDER BY r.due_at, r.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED`, now).
-			Scan(&r.id, &r.accountID, &r.automationID, &r.contactID, &r.version, &r.stepID, &r.depth)
+			Scan(&r.id, &r.accountID, &r.automationID, &r.contactID, &r.version, &r.stepID, &r.depth, &r.copyID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -372,6 +394,10 @@ func (s *Service) runOne(ctx context.Context, log *slog.Logger, plans map[string
 	})
 	if err == nil {
 		p.StepsRun += res.steps
+		p.CopiesQueued += res.copies
+		if res.creditsWait {
+			s.noticeCredits(ctx, log, r.accountID, r.automationID, now)
+		}
 		switch res.ended {
 		case "":
 		case RunCompleted:
@@ -403,8 +429,8 @@ func (s *Service) advance(ctx context.Context, tx pgx.Tx, r *run, plans map[stri
 	for {
 		if r.stepID == nil {
 			res.ended = RunCompleted
-			_, err := tx.Exec(ctx, `UPDATE automation_runs SET status = 'completed', step_id = NULL, due_at = NULL, ended_at = $2
-				WHERE id = $1`, r.id, now)
+			_, err := tx.Exec(ctx, `UPDATE automation_runs SET status = 'completed', step_id = NULL, due_at = NULL, copy_id = NULL,
+				ended_at = $2 WHERE id = $1`, r.id, now)
 			return res, err
 		}
 		reason, err := exitReason(ctx, tx, r)
@@ -416,9 +442,16 @@ func (s *Service) advance(ctx context.Context, tx pgx.Tx, r *run, plans map[stri
 			reason = EndStepRemoved
 		}
 		if reason != "" {
+			// A run leaving a send step whose copy is done records how the
+			// copy went first, so the step shows it.
+			if ok && r.copyID != nil {
+				if err := s.settleCopy(ctx, tx, r, *r.stepID, now); err != nil {
+					return res, err
+				}
+			}
 			res.ended = reason
-			_, err := tx.Exec(ctx, `UPDATE automation_runs SET status = 'exited', end_reason = $2, due_at = NULL, ended_at = $3
-				WHERE id = $1`, r.id, reason, now)
+			_, err := tx.Exec(ctx, `UPDATE automation_runs SET status = 'exited', end_reason = $2, due_at = NULL, copy_id = NULL,
+				ended_at = $3 WHERE id = $1`, r.id, reason, now)
 			return res, err
 		}
 		step := pos.path[pos.i]
@@ -427,45 +460,81 @@ func (s *Service) advance(ctx context.Context, tx pgx.Tx, r *run, plans map[stri
 		if err != nil {
 			return res, err
 		}
-		var outcome string
+		var sr stepResult
+		finished := false
 		if tag.RowsAffected() == 0 {
-			// It ran already: a wait whose time is up, or a retry. Move on
-			// the way it went.
-			if err := tx.QueryRow(ctx, `UPDATE automation_run_steps SET finished_at = coalesce(finished_at, $3),
-				outcome = coalesce(outcome, 'done') WHERE run_id = $1 AND step_id = $2 RETURNING outcome`,
-				r.id, step.ID, now).Scan(&outcome); err != nil {
+			// It ran already: a wait whose time is up, a send step waiting
+			// on its copy or for credits, or a retry.
+			var outcome *string
+			var reached time.Time
+			if err := tx.QueryRow(ctx, `SELECT outcome, started_at FROM automation_run_steps WHERE run_id = $1 AND step_id = $2`,
+				r.id, step.ID).Scan(&outcome, &reached); err != nil {
 				return res, err
+			}
+			switch {
+			case outcome != nil:
+				// Finished: move on the way it went.
+				sr.outcome, finished = *outcome, true
+			case step.Type == StepSendEmail:
+				if r.copyID != nil {
+					sr, err = s.checkCopy(ctx, tx, r)
+				} else {
+					sr, err = s.sendStep(ctx, tx, r, step, reached, now, &res)
+				}
+				if err == nil {
+					err = s.stepDone(r, step)
+				}
+				if err != nil {
+					return res, err
+				}
+			default:
+				sr.outcome = OutcomeDone
 			}
 		} else {
 			res.steps++
-			var detail *string
-			var wait time.Duration
-			outcome, detail, wait, err = s.carryOut(ctx, tx, r, step, now)
+			sr, err = s.carryOut(ctx, tx, r, step, now, &res)
+			if err == nil {
+				err = s.stepDone(r, step)
+			}
 			if err != nil {
 				return res, err
 			}
-			if wait > 0 {
-				// The wait stays recorded but unfinished, and the run
-				// waits on its step.
-				if _, err := tx.Exec(ctx, `UPDATE automation_runs SET due_at = $2 WHERE id = $1`, r.id, now.Add(wait)); err != nil {
-					return res, err
-				}
-				return res, s.stepDone(r, step)
-			}
-			if _, err := tx.Exec(ctx, `UPDATE automation_run_steps SET finished_at = $3, outcome = $4, detail = $5
-				WHERE run_id = $1 AND step_id = $2`, r.id, step.ID, now, outcome, detail); err != nil {
+		}
+		if sr.wait > 0 {
+			// The step stays recorded but unfinished, and the run waits on
+			// it: a wait, or a send step's copy or credits.
+			if _, err := tx.Exec(ctx, `UPDATE automation_run_steps SET reason = $3, detail = $4 WHERE run_id = $1 AND step_id = $2`,
+				r.id, step.ID, sr.reason, sr.detail); err != nil {
 				return res, err
 			}
-			if err := s.stepDone(r, step); err != nil {
+			_, err := tx.Exec(ctx, `UPDATE automation_runs SET due_at = $2, copy_id = $3 WHERE id = $1`, r.id, now.Add(sr.wait), r.copyID)
+			return res, err
+		}
+		if !finished {
+			if _, err := tx.Exec(ctx, `UPDATE automation_run_steps SET finished_at = $3, outcome = $4, reason = $5, detail = $6
+				WHERE run_id = $1 AND step_id = $2`, r.id, step.ID, now, sr.outcome, sr.reason, sr.detail); err != nil {
 				return res, err
 			}
 		}
-		r.stepID = pl.next(pos, outcome)
-		if _, err := tx.Exec(ctx, `UPDATE automation_runs SET step_id = $2, due_at = $3 WHERE id = $1`,
+		r.stepID = pl.next(pos, sr.outcome)
+		r.copyID = nil
+		if _, err := tx.Exec(ctx, `UPDATE automation_runs SET step_id = $2, due_at = $3, copy_id = NULL WHERE id = $1`,
 			r.id, r.stepID, now); err != nil {
 			return res, err
 		}
 	}
+}
+
+// settleCopy records the outcome of r's send step at stepID when its copy
+// is done, and leaves the step as it is while the copy is on its way.
+func (s *Service) settleCopy(ctx context.Context, tx pgx.Tx, r *run, stepID string, now time.Time) error {
+	sr, err := s.checkCopy(ctx, tx, r)
+	if err != nil || sr.outcome == "" {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE automation_run_steps SET finished_at = $3, outcome = $4, reason = $5, detail = $6
+		WHERE run_id = $1 AND step_id = $2 AND outcome IS NULL`, r.id, stepID, now, sr.outcome, sr.reason, sr.detail)
+	return err
 }
 
 // stepDone calls the test hook that fails a run after a step, before its
@@ -505,49 +574,47 @@ func exitReason(ctx context.Context, tx pgx.Tx, r *run) (string, error) {
 	}
 }
 
-// carryOut does one step for r: its outcome and a detail for a person, or
-// how long a wait step holds the run.
-func (s *Service) carryOut(ctx context.Context, tx pgx.Tx, r *run, step *Step, now time.Time) (string, *string, time.Duration, error) {
-	note := func(msg string) *string { return &msg }
+// carryOut does one step for r: its outcome with a reason and a detail
+// for a person, or how long the run waits at the step.
+func (s *Service) carryOut(ctx context.Context, tx pgx.Tx, r *run, step *Step, now time.Time, res *result) (stepResult, error) {
+	done := func(detail *string) (stepResult, error) { return stepResult{outcome: OutcomeDone, detail: detail}, nil }
 	switch step.Type {
 	case StepWait:
 		if w := step.Wait(); w > 0 {
-			return "", nil, w, nil
+			return stepResult{wait: w}, nil
 		}
-		return OutcomeDone, nil, 0, nil
+		return done(nil)
 	case StepAddTag, StepRemoveTag:
 		if step.TagID == nil {
-			return OutcomeSkipped, note("The step has no tag."), 0, nil
+			return stepResult{outcome: OutcomeSkipped, detail: note("The step has no tag.")}, nil
 		}
 		add := step.Type == StepAddTag
 		changed, err := contacts.SetTag(ctx, tx, r.accountID, *r.contactID, *step.TagID, add,
 			contacts.Origin{Source: contacts.FromAutomation, Depth: r.depth + 1, AutomationID: r.automationID}, now)
 		if err != nil {
-			return "", nil, 0, err
+			return stepResult{}, err
 		}
 		switch {
 		case changed:
-			return OutcomeDone, nil, 0, nil
+			return done(nil)
 		case add:
-			return OutcomeDone, note("The contact already had the tag, or the tag was deleted."), 0, nil
+			return done(note("The contact already had the tag, or the tag was deleted."))
 		default:
-			return OutcomeDone, note("The contact didn't have the tag, or the tag was deleted."), 0, nil
+			return done(note("The contact didn't have the tag, or the tag was deleted."))
 		}
 	case StepBranch:
 		yes, err := evaluate(ctx, tx, r, step.Condition)
 		if err != nil {
-			return "", nil, 0, err
+			return stepResult{}, err
 		}
 		if yes {
-			return OutcomeYes, nil, 0, nil
+			return stepResult{outcome: OutcomeYes}, nil
 		}
-		return OutcomeNo, nil, 0, nil
+		return stepResult{outcome: OutcomeNo}, nil
 	case StepSendEmail:
-		// Sending from automations comes with MG-141; until then a send
-		// step moves on without sending.
-		return OutcomeSkipped, note("Not sent: automations don't send email yet."), 0, nil
+		return s.sendStep(ctx, tx, r, step, now, now, res)
 	default:
-		return "", nil, 0, fmt.Errorf("automations: step %s has unknown type %q", step.ID, step.Type)
+		return stepResult{}, fmt.Errorf("automations: step %s has unknown type %q", step.ID, step.Type)
 	}
 }
 

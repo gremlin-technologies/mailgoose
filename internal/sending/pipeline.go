@@ -877,7 +877,7 @@ func (p *Pipeline) claim(ctx context.Context, b Batch, id int64) (claimed, bool,
 		}
 		if !ok {
 			skip = true
-			why := "skipped: the account is in test mode and this isn't one of its test addresses"
+			why := testModeSkipped
 			reason = &why
 			p.log().WarnContext(ctx, "test mode: skipped a copy for an address that isn't a test address",
 				"campaign_id", b.CampaignID, "recipient_row", id)

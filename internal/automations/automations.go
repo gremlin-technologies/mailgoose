@@ -134,6 +134,14 @@ type Service struct {
 	DB  *pgxpool.Pool
 	Now func() time.Time
 
+	// Copies queues and checks the copies send steps send (MG-141); the
+	// worker sets sending.AutomationCopies. A run reaching a send step
+	// without it fails and is retried.
+	Copies Copies
+	// CreditsNotice tells an automation's owner its runs are waiting for
+	// credits (sending.Notices.WaitingForCredits); nil tells nobody.
+	CreditsNotice func(ctx context.Context, w CreditsWait)
+
 	// afterStep, when set, is called after each step the runner carries
 	// out, before its transaction commits; an error fails the run there.
 	// Tests use it to stand for a crash mid-step.
