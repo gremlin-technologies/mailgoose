@@ -410,6 +410,17 @@ var contractCases = map[string][]contractCase{
 		{name: "rate limited", server: fullKey(rateLimitedAuthServer), before: send(bearer(request(http.MethodGet, "/v1/automations"))), req: bearer(automationAction("pause", "")), status: http.StatusTooManyRequests},
 		{name: "no database", server: serverWith(nil), req: bearer(automationAction("pause", "")), status: http.StatusServiceUnavailable},
 	},
+	"testAutomation": {
+		{name: "sent", server: draftKey(authServer), before: readyAutomation, req: bearer(automationAction("test", "")), status: http.StatusOK},
+		{name: "malformed", server: fullKey(authServer), before: readyAutomation, req: bearer(automationAction("test", `{"to":["pat@example.com"]}`)), status: http.StatusBadRequest},
+		{name: "unknown", server: fullKey(authServer), req: bearer(automationAction("test", "")), status: http.StatusNotFound},
+		{name: "no send steps", server: fullKey(authServer), before: addedAutomation, req: bearer(automationAction("test", "")), status: http.StatusUnprocessableEntity},
+		{name: "over the day's tests", server: fullKey(authServer), before: automationTestsUsedUp, req: bearer(automationAction("test", "")), status: http.StatusTooManyRequests},
+		{name: "provider down", server: fullKey(authServer), before: automationMailDown, req: bearer(automationAction("test", "")), status: http.StatusBadGateway},
+		{name: "no credentials", server: authServer, req: automationAction("test", ""), status: http.StatusUnauthorized},
+		{name: "from another site", server: authServer, before: signedIn, req: fromAnotherSite(withSession(automationAction("test", ""))), status: http.StatusForbidden},
+		{name: "no database", server: serverWith(nil), req: bearer(automationAction("test", "")), status: http.StatusServiceUnavailable},
+	},
 	"getAutomationReport": {
 		{name: "found", server: draftKey(authServer), before: runningAutomation, req: bearer(automationSubPath(http.MethodGet, "/report", "")), status: http.StatusOK},
 		{name: "with send steps", server: fullKey(authServer), before: liveAutomation, req: bearer(automationSubPath(http.MethodGet, "/report", "")), status: http.StatusOK},

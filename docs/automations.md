@@ -450,6 +450,19 @@ is `mailgoose automation` (alias `automations`).
 - **Test** sends every send step's email, in path order, to the owner's
   address or a confirmed test address, now, with no waits and no tags
   changed, through the test-send path (MG-29), its limits and credits.
+  **As built (MG-143):** `to` is one address, checked as a campaign
+  test's are (the owner's by default; one on a verified sending domain, or
+  in test mode a confirmed test address); the draft is tested whatever the
+  automation's status, and nothing about it changes. Each copy counts
+  toward the 50 test emails a day (a test that would go over sends
+  nothing), uses no credits (a tester's credits count per copy) and carries
+  `[Test] ` and the test unsubscribe page. A send step with problems (the
+  draft's own, such as `missing_email`, the email's launch problems,
+  `check_failed` or `unsafe_link`) is skipped and listed with its `reason`
+  and `problems`, and the rest still go; an unsafe link doesn't pause the
+  account here. A draft with no send step is 422 `no_send_steps`; one whose
+  steps are all skipped is 200 with nothing sent. A draft-scope key may
+  test. A refused copy is 502 `test_send_failed` with `details.step_id`.
 - Tag changes made through the API, CLI or web app answer as today. **Default:
   no extra gate on bulk tag changes.** A person or agent turned the
   automation on with a confirm, which is the consent to send; the web app's

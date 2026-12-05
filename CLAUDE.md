@@ -98,6 +98,12 @@ scope; they only show where an idea came from.
   first; `DELETE …/runs/{run}` (full key) ends one `removed`, skipping its
   queued copy with the credit back; a contact's `GET` lists its
   `automations` (active, or ended in 30 days); indexes in 00065.
+  MG-143 (Dec 5): `POST …/test` (draft key too) sends each draft send
+  step's email once to one address (a campaign test's rules, the owner by
+  default) in path order, through the campaign test's shared
+  `sending.sendTests` (50 a day per copy, no credits, `[Test] `); a step
+  with problems is skipped and listed, the rest go; no send steps is 422
+  `no_send_steps`; copies name no campaign.
 - Form builder (Dec 4, owner ask; spec proposed): signup forms become a
   list of blocks edited by drag and drop with the email designer's shared
   parts (`web/src/builder/`): email, names, contact fields (text or

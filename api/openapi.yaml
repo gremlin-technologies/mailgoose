@@ -4936,6 +4936,65 @@ paths:
           $ref: "#/components/responses/TooManyRequests"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /v1/automations/{automation_id}/test:
+    post:
+      operationId: testAutomation
+      summary: Send a test of each of an automation's emails
+      description: |
+        Sends each send step's email of the automation's draft (MG-143) to
+        one address, now, in path order (each step, then an if/else's Yes
+        path, then its No path), with no waits and no tags changed: nothing
+        about the automation or any contact changes, and it works whether
+        the automation is a draft, active or paused. Each copy is a test as
+        testCampaign sends one: `[Test] ` before the subject, an
+        unsubscribe link that only says it's a test, no credits (a tester's
+        own credits, MG-86, count per copy), and each copy counts toward the
+        50 test emails an account can send in any 24 hours; a test that
+        would go over sends nothing. `to` is one address with
+        testCampaign's rules (the owner's, which is the default, one on a
+        verified sending domain of the account, or, in test mode, a
+        confirmed test address). A send step that can't go (no email, or an
+        email that isn't ready to send or fails its check) is skipped and
+        listed with its `problems`; the rest still go. A draft with no send
+        step answers 422 `no_send_steps`.
+      tags: [automations]
+      security:
+        - apiKey: []
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/AutomationId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TestAutomationRequest"
+      responses:
+        "200":
+          description: Sent, each send step listed as sent or skipped.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomationTestResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/AutomationTestRefused"
+        "429":
+          $ref: "#/components/responses/TestLimited"
+        "502":
+          $ref: "#/components/responses/TestSendFailed"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /v1/automations/{automation_id}/report:
     get:
       operationId: getAutomationReport
@@ -7735,6 +7794,94 @@ components:
         runs_ended:
           type: integer
           description: Runs ended because their step isn't in the version published (`step_removed`).
+    TestAutomationRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        to:
+          type: string
+          format: email
+          description: Who gets every copy. Left out, the account owner.
+    AutomationTestResult:
+      type: object
+      additionalProperties: false
+      required: [automation_id, to, sent, skipped, steps, sent_today, daily_limit]
+      properties:
+        automation_id:
+          type: string
+          format: uuid
+        to:
+          type: string
+          description: Who every copy went to.
+        sent:
+          type: integer
+          description: Send steps whose email went, one copy each.
+        skipped:
+          type: integer
+          description: Send steps skipped for their problems.
+        steps:
+          type: array
+          description: The draft's send steps in path order.
+          items:
+            $ref: "#/components/schemas/AutomationTestStep"
+        sent_today:
+          type: integer
+          description: Test emails the account sent in the last 24 hours, these included.
+        daily_limit:
+          type: integer
+          description: Test emails an account can send in any 24 hours.
+    AutomationTestStep:
+      type: object
+      additionalProperties: false
+      required: [step_id, email_id, name, subject, status, reason, from, problems]
+      properties:
+        step_id:
+          type: string
+        email_id:
+          type: [string, "null"]
+          description: The step's email; null when it has none.
+        name:
+          type: string
+          description: The email's name; empty when the step has no email of the account's.
+        subject:
+          type: string
+          description: The email's subject, before `[Test] `; empty as for `name`.
+        status:
+          type: string
+          enum: [sent, skipped]
+        reason:
+          type: [string, "null"]
+          description: |
+            Why a skipped step was skipped: the first of its `problems`'
+            codes. Null for a sent step.
+        from:
+          description: Who the copy went from; null for a skipped step.
+          oneOf:
+            - $ref: "#/components/schemas/MailAddress"
+            - type: "null"
+        problems:
+          type: array
+          description: |
+            What stops the step's email being sent, each with its `code`,
+            `message`, `hint` and any details (`url` for `unsafe_link`).
+            The codes are the draft's problems on the step
+            (`missing_email`, `email_deleted`), the email's launch problems
+            (`missing_from`, `unverified_from`, `unverified_reply_to`,
+            `missing_postal_address`, `missing_subject`, `empty_email`,
+            `invalid_html`, `merge_tag`), `check_failed` (an email check
+            error) and `unsafe_link`, as activateAutomation lists them.
+            Unlike there, an unsafe link here doesn't pause the account.
+            Empty for a sent step.
+          items:
+            type: object
+            required: [code, message, hint]
+            properties:
+              code:
+                type: string
+              message:
+                type: string
+              hint:
+                type: string
     AutomationRunStatus:
       type: string
       enum: [active, completed, exited]
@@ -13088,6 +13235,22 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
+    AutomationTestRefused:
+      description: |
+        `no_send_steps`: the automation's draft has no step that sends an
+        email, so there's nothing to test. `invalid_test`: `to` isn't an
+        email address. `test_recipient_not_allowed`,
+        `test_recipient_suppressed` and `test_mode`: `to` can't get tests,
+        as for testCampaign; `details.address` names it. `tester_limit`: a
+        tester account (MG-86) has ended, or the test needs more tester
+        credits than are left; `details` as for testCampaign.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/X-Request-Id"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
     AutomationStatusConflict:
       description: |
         `automation_status`: the automation's status doesn't allow it, such
@@ -13685,7 +13848,8 @@ components:
         copies after it weren't tried. `details.address` is the copy's
         address, and `details.counted` is true when it still counts toward
         the day's tests because it may have gone (no answer); a refused
-        copy, and the copies after it, don't count.
+        copy, and the copies after it, don't count. For an automation's
+        test, `details.step_id` names the step whose copy it was.
       headers:
         X-Request-Id:
           $ref: "#/components/headers/X-Request-Id"

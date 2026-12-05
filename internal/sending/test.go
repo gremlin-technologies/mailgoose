@@ -95,6 +95,9 @@ func (e *LimitError) Error() string {
 // provider didn't answer (MG-101).
 type SendError struct {
 	Address string
+	// StepID is the automation step whose copy it was (MG-143); empty for
+	// a campaign's test.
+	StepID  string
 	Err     error
 	Counted bool
 }
@@ -171,25 +174,64 @@ func (s *Service) Test(ctx context.Context, accountID, campaignID string, to []s
 		}
 		return nil, &NotReadyError{Problems: problems}
 	}
-	sentToday, reserved, err := s.reserveTests(ctx, accountID, campaignID, recipients)
+	copies := make([]testCopy, len(recipients))
+	for i, addr := range recipients {
+		copies[i] = testCopy{to: addr, prepared: p}
+	}
+	sentToday, err := s.sendTests(ctx, accountID, campaignID, copies, unsubURL)
 	if err != nil {
 		return nil, err
 	}
 
+	t := campaigns.Test{At: s.now(), Version: p.Campaign.Version, EmailVersion: p.Email.Version}
+	if err := s.Campaigns.RecordTest(ctx, accountID, campaignID, t); err != nil {
+		return nil, err
+	}
+	p.Campaign.LastTest = &t
+	return &TestResult{Campaign: p.Campaign, To: recipients, SentToday: sentToday,
+		From: p.From, ReplyTo: p.ReplyTo, SharedDomain: p.Shared, Sender: p.Sender, DefaultFrom: p.DefaultFrom}, nil
+}
+
+// testCopy is one test message: who it goes to and the prepared email
+// it's made from. stepID names the automation step it's for (MG-143), or
+// is empty for a campaign's test.
+type testCopy struct {
+	to       string
+	prepared *Prepared
+	stepID   string
+}
+
+// sendTests sends each copy now, in order, marked as a test: "[Test] "
+// before the subject, mail.KindTest, and the unsubscribe link and header
+// at unsubURL, a page that changes nothing. First it counts every copy
+// against the account's day of tests, and a tester's credits
+// (reserveTests), so a test that would go over sends nothing. campaignID
+// is the campaign the copies are for, or "" for none. A copy that isn't
+// sent stops the rest, which give their places back (MG-101), and is a
+// *SendError. It returns the day's count of tests, these included.
+func (s *Service) sendTests(ctx context.Context, accountID, campaignID string, copies []testCopy, unsubURL string) (int, error) {
+	recipients := make([]string, len(copies))
+	for i, c := range copies {
+		recipients[i] = c.to
+	}
+	sentToday, reserved, err := s.reserveTests(ctx, accountID, campaignID, recipients)
+	if err != nil {
+		return 0, err
+	}
 	// A test shows the footer a free account's campaign carries (MG-119).
 	branded, err := Branded(ctx, s.DB, accountID)
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
-	for i, addr := range recipients {
-		r := s.testRecipient(ctx, accountID, addr)
+	for i, c := range copies {
+		r := s.testRecipient(ctx, accountID, c.to)
 		r.UnsubscribeURL = unsubURL
 		r.Branded = branded
-		m := p.Template.Personalize(r)
+		m := c.prepared.Template.Personalize(r)
 		msg := mail.Message{
-			From:       p.From,
-			To:         mail.Address{Email: addr},
-			ReplyTo:    p.ReplyTo,
+			From:       c.prepared.From,
+			To:         mail.Address{Email: c.to},
+			ReplyTo:    c.prepared.ReplyTo,
 			Subject:    TestSubjectPrefix + m.Subject,
 			HTML:       m.HTML,
 			Text:       m.Text,
@@ -213,17 +255,10 @@ func (s *Service) Test(ctx context.Context, accountID, campaignID string, to []s
 				s.log().ErrorContext(ctx, "test places not given back", "account_id", accountID, "err", rerr)
 				counted = true
 			}
-			return nil, &SendError{Address: addr, Err: err, Counted: counted}
+			return 0, &SendError{Address: c.to, StepID: c.stepID, Err: err, Counted: counted}
 		}
 	}
-
-	t := campaigns.Test{At: s.now(), Version: p.Campaign.Version, EmailVersion: p.Email.Version}
-	if err := s.Campaigns.RecordTest(ctx, accountID, campaignID, t); err != nil {
-		return nil, err
-	}
-	p.Campaign.LastTest = &t
-	return &TestResult{Campaign: p.Campaign, To: recipients, SentToday: sentToday,
-		From: p.From, ReplyTo: p.ReplyTo, SharedDomain: p.Shared, Sender: p.Sender, DefaultFrom: p.DefaultFrom}, nil
+	return sentToday, nil
 }
 
 func (s *Service) ownerEmail(ctx context.Context, accountID string) (string, error) {
@@ -337,10 +372,11 @@ func (s *Service) testRecipient(ctx context.Context, accountID, addr string) ren
 // account's (MG-86) also count against its credits, but for simulator
 // addresses, or it gets a *tester.ShortError when too few are left. The
 // account row is locked, so two tests at once can't both take the last
-// places. It returns the day's count with these included, and each
-// recipient's reserved test_sends row, in order. A copy that then isn't
-// sent gives its row back with releaseTests (MG-101); the day's count, and
-// a tester's credits, count only the rows left.
+// places. campaignID is recorded on each row, or null when it's "" (an
+// automation's test, MG-143). It returns the day's count with these
+// included, and each recipient's reserved test_sends row, in order. A copy
+// that then isn't sent gives its row back with releaseTests (MG-101); the
+// day's count, and a tester's credits, count only the rows left.
 func (s *Service) reserveTests(ctx context.Context, accountID, campaignID string, recipients []string) (int, []string, error) {
 	n := len(recipients)
 	tx, err := s.DB.Begin(ctx)
@@ -383,7 +419,7 @@ func (s *Service) reserveTests(ctx context.Context, accountID, campaignID string
 	}
 	rows, err := tx.Query(ctx, `
 		INSERT INTO test_sends (account_id, campaign_id, sent_at, simulated)
-		SELECT $1, $2, $3, s FROM unnest($4::boolean[]) AS s
+		SELECT $1, NULLIF($2, '')::uuid, $3, s FROM unnest($4::boolean[]) AS s
 		RETURNING id, simulated`, accountID, campaignID, now, simulated)
 	if err != nil {
 		return 0, nil, err
