@@ -71,6 +71,12 @@ scope; they only show where an idea came from.
   campaign endpoints (404); `sending.QueueCopy` queues one copy and one
   credit per run, and a copy queued over 7 days is skipped
   (`waited_too_long`) with its credit back.
+  MG-139 (Dec 4): activate, publish and resume (with changes) take a
+  launch's summary and code, store a version and snapshot each send step's
+  email; edits change only the draft until published; publishing ends runs
+  on removed steps; suspension pauses automations (`paused_reason
+  suspended`) and lifting it resumes none; `automation_runs` is in, for
+  MG-140's runner.
 - Form builder (Dec 4, owner ask; spec proposed): signup forms become a
   list of blocks edited by drag and drop with the email designer's shared
   parts (`web/src/builder/`): email, names, contact fields (text or

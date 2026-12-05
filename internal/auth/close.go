@@ -32,6 +32,8 @@ var AccountTables = []string{
 	"campaign_recipients",
 	"campaign_launch_codes",
 	"campaigns",
+	"automation_runs",
+	"automation_confirm_codes",
 	"automation_events",
 	"automations",
 	"segments",

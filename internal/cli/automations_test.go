@@ -1,8 +1,11 @@
 package cli
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // MG-135: automations round trip through the real API, by name.
@@ -240,5 +243,105 @@ func TestAutomationStepCommands(t *testing.T) {
 	must("automation", "step", "rm", "Welcome", send, "--json")
 	if v := h.jsonOut(t); len(v["removed_step_ids"].([]any)) != 1 {
 		t.Errorf("remove --json: %v", v)
+	}
+}
+
+// MG-139: an automation goes live through its summary and code, and is
+// paused, resumed, published and put back from the CLI.
+func TestAutomationLifecycleCommands(t *testing.T) {
+	h := liveAPI(t)
+	must := func(args ...string) string {
+		t.Helper()
+		if code := h.run(args...); code != ExitOK {
+			t.Fatalf("%v: exit %d %s", args, code, h.errOut)
+		}
+		return h.out.String()
+	}
+	h.app.Stdin = strings.NewReader(strings.Replace(springDoc, "news@bakery.example", "hello@patsbakery.com", 1))
+	must("email", "create", "--name", "Spring", "--file", "-", "--json")
+	emailID := h.jsonOut(t)["id"].(string)
+	must("account", "update", "--postal-address", "12 Main St")
+	v, _ := liveDBs.Load(t)
+	if _, err := v.(*pgxpool.Pool).Exec(t.Context(), `
+		INSERT INTO domains (account_id, name, mail_from, created_at, check_until, status)
+		SELECT id, 'patsbakery.com', 'bounce', now(), now(), 'verified' FROM accounts`); err != nil {
+		t.Fatal(err)
+	}
+	must("automation", "create", "Welcome", "--trigger", "signed_up")
+
+	// Not ready: the problems, each on its step.
+	must("automation", "step", "add", "Welcome", "send_email", "--json")
+	empty := h.jsonOut(t)["step"].(map[string]any)["id"].(string)
+	if code := h.run("automation", "activate", "Welcome"); code != ExitError ||
+		!strings.Contains(h.errOut.String(), "nothing changed") || !strings.Contains(h.errOut.String(), "Step "+empty) {
+		t.Fatalf("not ready: exit %d %s", code, h.errOut)
+	}
+	must("automation", "step", "update", "Welcome", empty, "--email", emailID)
+	must("automation", "step", "add", "Welcome", "wait", "--amount", "2")
+
+	// The summary, the code and exit 5.
+	if code := h.run("automation", "activate", "Welcome"); code != ExitNeedsConfirmation {
+		t.Fatalf("summary: exit %d %s", code, h.errOut)
+	}
+	out := h.out.String()
+	for _, want := range []string{"Automation:", "Starts when:", "signs up through any form", "Longest path:", "2 days of waiting",
+		"step " + empty + `: "Spring", subject "Spring menu", from`, "hello@patsbakery.com", "Confirmation code: "} {
+		if !strings.Contains(out, want) {
+			t.Errorf("summary lacks %q:\n%s", want, out)
+		}
+	}
+	code := strings.TrimSpace(out[strings.Index(out, "Confirmation code: ")+len("Confirmation code: "):])
+	if !strings.Contains(h.errOut.String(), "mailgoose automation activate ") || !strings.Contains(h.errOut.String(), "--confirm "+code) {
+		t.Errorf("summary hint: %s", h.errOut)
+	}
+	if out := must("automation", "activate", "Welcome", "--confirm", code); out != "Turned \"Welcome\" on (version 1).\n" {
+		t.Errorf("activate: %q", out)
+	}
+	if out := must("automation", "get", "Welcome"); !strings.Contains(out, "Status: active") || !strings.Contains(out, "Live: version 1") {
+		t.Errorf("get: %s", out)
+	}
+
+	// An edit changes only the draft, until it's published.
+	must("tags", "create", "new")
+	must("automation", "step", "add", "Welcome", "add_tag", "--tag", "new")
+	if out := must("automation", "get", "Welcome"); !strings.Contains(out, "The draft has changes that aren't published.") {
+		t.Errorf("get: %s", out)
+	}
+	must("automation", "get", "Welcome", "--json")
+	if a := h.jsonOut(t); a["has_unpublished_changes"] != true || len(a["send_steps"].([]any)) != 1 {
+		t.Errorf("get --json: %v", a)
+	}
+	if code := h.run("automation", "publish", "Welcome", "--json"); code != ExitNeedsConfirmation || !strings.Contains(h.errOut.String(), `"confirmation_required"`) {
+		t.Fatalf("publish summary: exit %d %s", code, h.errOut)
+	}
+	var e struct {
+		Error struct {
+			Details struct {
+				Code string `json:"code"`
+			} `json:"details"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(h.errOut.Bytes(), &e); err != nil || e.Error.Details.Code == "" {
+		t.Fatalf("publish summary: %v %s", err, h.errOut)
+	}
+	must("automation", "publish", "Welcome", "--confirm", e.Error.Details.Code, "--json")
+	if p := h.jsonOut(t); p["published"] != true || p["version"] != 2.0 {
+		t.Errorf("publish --json: %v", p)
+	}
+
+	// Pause, change, discard, resume.
+	if out := must("automation", "pause", "Welcome"); !strings.Contains(out, `Paused "Welcome".`) {
+		t.Errorf("pause: %q", out)
+	}
+	must("automation", "step", "add", "Welcome", "wait", "--amount", "1")
+	if out := must("automation", "discard-changes", "Welcome"); !strings.Contains(out, "matches its live version 2 again") {
+		t.Errorf("discard: %q", out)
+	}
+	if out := must("automation", "resume", "Welcome"); out != "Resumed \"Welcome\".\n" {
+		t.Errorf("resume: %q", out)
+	}
+	must("automation", "pause", "Welcome", "--json")
+	if a := h.jsonOut(t); a["status"] != "paused" {
+		t.Errorf("pause --json: %v", a)
 	}
 }

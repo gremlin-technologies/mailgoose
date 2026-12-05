@@ -3096,7 +3096,7 @@ Responses:
 `GET /v1/automations`
 
 - Operation: `listAutomations`
-- CLI: `mailgoose automation delete`, `mailgoose automation export`, `mailgoose automation get`, `mailgoose automation import`, `mailgoose automation list`, `mailgoose automation rename`, `mailgoose automation step add`, `mailgoose automation step move`, `mailgoose automation step remove`, `mailgoose automation step update`, `mailgoose automation trigger`, `mailgoose automation update`
+- CLI: `mailgoose automation activate`, `mailgoose automation delete`, `mailgoose automation discard-changes`, `mailgoose automation export`, `mailgoose automation get`, `mailgoose automation import`, `mailgoose automation list`, `mailgoose automation pause`, `mailgoose automation publish`, `mailgoose automation rename`, `mailgoose automation resume`, `mailgoose automation step add`, `mailgoose automation step move`, `mailgoose automation step remove`, `mailgoose automation step update`, `mailgoose automation trigger`, `mailgoose automation update`
 
 The account's automations by name, each with its draft, its live
 version (null until it's first turned on) and the draft's
@@ -3217,8 +3217,10 @@ Responses:
 - CLI: `mailgoose automation delete`
 
 Deletes a draft or paused automation and its published versions,
-which can't be undone. An active one is a 409 `automation_active`:
-pause it first.
+which can't be undone. Its runs in progress end
+(`automation_deleted`), and its copies still queued are skipped,
+with their credits back. An active one is a 409
+`automation_active`: pause it first.
 
 | Parameter | In | Type | Required | Description |
 | --- | --- | --- | --- | --- |
@@ -3436,6 +3438,206 @@ Responses:
 - `404`: `not_found`: there's no such automation in this account. `step_not_found`: its draft has no step with that id. [Error](#schema-error)
 - `409`: `version_conflict`: the automation's draft changed since the `draft_version` given was read, and nothing changed. `details.current_draft_version` is its version now; read it again and redo the change. [Error](#schema-error)
 - `422`: `invalid_definition`: the step or the fields break the schema, or the change would (more than 50 steps, if/else more than 5 deep); `details.path` names the place, such as `step.amount`. `invalid_position`: the place can't be used, such as `after` a step that isn't there, anything after an if/else, an if/else anywhere but the end of a path, or a move onto another path. [Error](#schema-error)
+- `429`: Rate limited (`rate_limited`), or, for an emailed code, too many wrong codes for the address (`too_many_wrong_codes`). [Error](#schema-error)
+- `503`: `service_unavailable`: a dependency the endpoint needs (the database, or Amazon SES for domains) isn't configured or reachable. Try again later. [Error](#schema-error)
+
+<a id="op-activateautomation"></a>
+
+### Turn an automation on, after confirmation
+
+`POST /v1/automations/{automation_id}/activate`
+
+- Operation: `activateAutomation`
+- CLI: `mailgoose automation activate`
+- Needs a `full`-scope key
+
+Turning on takes two calls, as a campaign launch does.
+
+1. Without `confirm`, nothing changes. The automation is checked
+   the way a launch checks a campaign: its draft has no
+   `problems`, each send step's email passes the launch's email
+   checks and the link check, and the account may launch. If it
+   can, the answer is a 409 `confirmation_required` whose
+   `details.summary` has the trigger, the emails, the longest path
+   and any warnings, and `details.code` a one-time code. If it
+   can't, a 422 `not_ready` lists every reason, each with the
+   `step_id` it's on where it's on one.
+2. Show the summary to the person. Only after they say yes, call
+   again with `confirm` set to the code. In one transaction the
+   draft becomes version 1, each send step's email is copied into
+   its backing campaign (later edits to the email change nothing
+   sent until the automation is published again) and the
+   automation becomes `active`. Runs start from the next trigger;
+   contacts that already match don't start one.
+
+The code lasts 15 minutes, works once, allows 5 wrong tries, and
+stops working if the draft or one of its emails changes. Only a
+draft automation can be turned on (409 `automation_status`); an
+active or paused one publishes its changes instead. An account in
+test mode can turn automations on: their copies go only to its test
+addresses and its owner, and the rest are skipped. A draft-scope
+key gets a 403.
+
+| Parameter | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `automation_id` | path | string (uuid) | yes | The automation's `id`. |
+
+Request body (`application/json`, optional): [ConfirmAutomationRequest](#schema-confirmautomationrequest)
+
+Responses:
+
+- `200`: Turned on. [AutomationPublished](#schema-automationpublished)
+- `400`: The request is malformed. [Error](#schema-error)
+- `401`: `unauthenticated`: no API key or session cookie, or the session has ended. `invalid_api_key`: the key is wrong or revoked. [Error](#schema-error)
+- `403`: `insufficient_scope`: a draft-scope key can't do this; use a full-scope key or the web app. `cross_origin_request`: a browser sent this from another site. `admin_only`: only a signed-in mailgoose admin can do this. `account_suspended`: the account is suspended; see the API's description for what it can still do. [Error](#schema-error)
+- `404`: `not_found`: there's no such thing in this account. [Error](#schema-error)
+- `409`: `confirmation_required`: nothing changed. `details.summary` is what the person confirms: `automation_id`, `name`, `action` (`activate`, `publish` or `resume`), `trigger`, `steps` (how many), `emails` (each send step's `step_id`, `email_id`, `name`, `subject`, `email_version`, `from`, `reply_to`, `shared_domain`, `sender`, `tracking`, and `changed`: true when the step was published before with another email or version), `longest_path` (the way through that takes longest: its `steps`, `emails` and `wait_minutes`), `draft_version`, `live_version`, `removed_steps` and `runs_ending` (live steps the draft removes, and the runs on them that would end), `runs_active`, `test_mode` (only test addresses and the owner get the emails) and `warnings` (the email check's warnings, each with its `step_id`). `details.code` is the code that goes ahead once they say yes, and `details.expires_at` when it stops working. `automation_status`: the automation's status doesn't allow it; `details.status` is its status. `no_changes`: there's nothing to publish. [Error](#schema-error)
+- `422`: `not_ready`: the automation can't be turned on or published; `details.problems` lists each reason with its `code`, `message`, `hint` and, for one on the trigger or a step, `step_id` (null for the trigger). The codes are the draft's `problems` (as on the Automation), a send step's email's launch problems (`missing_from`, `unverified_from`, `unverified_reply_to`, `missing_postal_address`, `missing_subject`, `empty_email`, `invalid_html`, `merge_tag`, `check_failed`, and `unsafe_link`, which also pauses the account's sending), and the account's (`account_paused`, `account_suspended`, `account_in_review`, `signup_rejected`, `subscription_past_due`, `new_terms_not_accepted`, `over_contact_limit`), as for launchCampaign. `invalid_confirmation`: the code can't be used; `details.reason` is `no_code`, `expired`, `wrong`, `too_many_attempts` or `changed` (the draft or an email changed since the summary). Ask for a new summary. [Error](#schema-error)
+- `429`: Rate limited (`rate_limited`), or, for an emailed code, too many wrong codes for the address (`too_many_wrong_codes`). [Error](#schema-error)
+- `503`: `service_unavailable`: a dependency the endpoint needs (the database, or Amazon SES for domains) isn't configured or reachable. Try again later. [Error](#schema-error)
+
+<a id="op-publishautomation"></a>
+
+### Publish an automation's changes, after confirmation
+
+`POST /v1/automations/{automation_id}/publish`
+
+- Operation: `publishAutomation`
+- CLI: `mailgoose automation publish`
+- Needs a `full`-scope key
+
+Publishes an active or paused automation's draft as a new version,
+in the same two calls, with the same checks and code, as
+activateAutomation. The summary also says which live steps the
+draft removes (`removed_steps`) and how many runs sit on them
+(`runs_ending`): publishing ends those runs (`step_removed`). Every
+other run carries on in the new version from the step it's on, and
+a wait keeps the due time it had. Each send step's email is copied
+again, so an email edited since the last publish
+(`email_changed_since_publish`) goes out as it is now. A paused
+automation stays paused.
+
+Nothing to publish (the draft is the live version and no email
+changed) is a 409 `no_changes`; a draft automation is a 409
+`automation_status` (turn it on instead). A draft-scope key gets a
+403.
+
+| Parameter | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `automation_id` | path | string (uuid) | yes | The automation's `id`. |
+
+Request body (`application/json`, optional): [ConfirmAutomationRequest](#schema-confirmautomationrequest)
+
+Responses:
+
+- `200`: Published. [AutomationPublished](#schema-automationpublished)
+- `400`: The request is malformed. [Error](#schema-error)
+- `401`: `unauthenticated`: no API key or session cookie, or the session has ended. `invalid_api_key`: the key is wrong or revoked. [Error](#schema-error)
+- `403`: `insufficient_scope`: a draft-scope key can't do this; use a full-scope key or the web app. `cross_origin_request`: a browser sent this from another site. `admin_only`: only a signed-in mailgoose admin can do this. `account_suspended`: the account is suspended; see the API's description for what it can still do. [Error](#schema-error)
+- `404`: `not_found`: there's no such thing in this account. [Error](#schema-error)
+- `409`: `confirmation_required`: nothing changed. `details.summary` is what the person confirms: `automation_id`, `name`, `action` (`activate`, `publish` or `resume`), `trigger`, `steps` (how many), `emails` (each send step's `step_id`, `email_id`, `name`, `subject`, `email_version`, `from`, `reply_to`, `shared_domain`, `sender`, `tracking`, and `changed`: true when the step was published before with another email or version), `longest_path` (the way through that takes longest: its `steps`, `emails` and `wait_minutes`), `draft_version`, `live_version`, `removed_steps` and `runs_ending` (live steps the draft removes, and the runs on them that would end), `runs_active`, `test_mode` (only test addresses and the owner get the emails) and `warnings` (the email check's warnings, each with its `step_id`). `details.code` is the code that goes ahead once they say yes, and `details.expires_at` when it stops working. `automation_status`: the automation's status doesn't allow it; `details.status` is its status. `no_changes`: there's nothing to publish. [Error](#schema-error)
+- `422`: `not_ready`: the automation can't be turned on or published; `details.problems` lists each reason with its `code`, `message`, `hint` and, for one on the trigger or a step, `step_id` (null for the trigger). The codes are the draft's `problems` (as on the Automation), a send step's email's launch problems (`missing_from`, `unverified_from`, `unverified_reply_to`, `missing_postal_address`, `missing_subject`, `empty_email`, `invalid_html`, `merge_tag`, `check_failed`, and `unsafe_link`, which also pauses the account's sending), and the account's (`account_paused`, `account_suspended`, `account_in_review`, `signup_rejected`, `subscription_past_due`, `new_terms_not_accepted`, `over_contact_limit`), as for launchCampaign. `invalid_confirmation`: the code can't be used; `details.reason` is `no_code`, `expired`, `wrong`, `too_many_attempts` or `changed` (the draft or an email changed since the summary). Ask for a new summary. [Error](#schema-error)
+- `429`: Rate limited (`rate_limited`), or, for an emailed code, too many wrong codes for the address (`too_many_wrong_codes`). [Error](#schema-error)
+- `503`: `service_unavailable`: a dependency the endpoint needs (the database, or Amazon SES for domains) isn't configured or reachable. Try again later. [Error](#schema-error)
+
+<a id="op-pauseautomation"></a>
+
+### Pause an automation
+
+`POST /v1/automations/{automation_id}/pause`
+
+- Operation: `pauseAutomation`
+- CLI: `mailgoose automation pause`
+
+Pauses an active automation: no new runs start (triggers while it's
+paused are dropped, not kept for later), runs in progress hold where
+they are, and copies already queued wait, then are skipped if still
+waiting 7 days after they were queued. Waits keep counting. A paused
+automation is answered as it is; a draft is a 409
+`automation_status`. Its draft can still be edited, and
+resumeAutomation turns it back on.
+
+| Parameter | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `automation_id` | path | string (uuid) | yes | The automation's `id`. |
+
+Responses:
+
+- `200`: The automation, paused. [Automation](#schema-automation)
+- `401`: `unauthenticated`: no API key or session cookie, or the session has ended. `invalid_api_key`: the key is wrong or revoked. [Error](#schema-error)
+- `403`: `cross_origin_request`: a browser sent this from another site. Only the web app's own origin may change things with a session cookie. [Error](#schema-error)
+- `404`: `not_found`: there's no such thing in this account. [Error](#schema-error)
+- `409`: `automation_status`: the automation's status doesn't allow it, such as pausing a draft; `details.status` is its status. [Error](#schema-error)
+- `429`: Rate limited (`rate_limited`), or, for an emailed code, too many wrong codes for the address (`too_many_wrong_codes`). [Error](#schema-error)
+- `503`: `service_unavailable`: a dependency the endpoint needs (the database, or Amazon SES for domains) isn't configured or reachable. Try again later. [Error](#schema-error)
+
+<a id="op-resumeautomation"></a>
+
+### Resume a paused automation
+
+`POST /v1/automations/{automation_id}/resume`
+
+- Operation: `resumeAutomation`
+- CLI: `mailgoose automation resume`
+- Needs a `full`-scope key
+
+Turns a paused automation back on. When it has changes waiting (its
+draft differs from the live version, or a send step's email changed
+since it was published), resuming publishes them, in the same two
+calls, with the same checks and code, as publishAutomation. Without
+changes it needs no code: the draft and the account are checked,
+and it's `active` at once. Steps that came due while it was paused
+run straight away. An automation paused by a suspension
+(`paused_reason` `suspended`) stays paused once the suspension is
+lifted, until it's resumed. An active automation is answered as it
+is (`published` false); a draft is a 409 `automation_status`. A
+draft-scope key gets a 403.
+
+| Parameter | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `automation_id` | path | string (uuid) | yes | The automation's `id`. |
+
+Request body (`application/json`, optional): [ConfirmAutomationRequest](#schema-confirmautomationrequest)
+
+Responses:
+
+- `200`: Resumed, now or before. [AutomationPublished](#schema-automationpublished)
+- `400`: The request is malformed. [Error](#schema-error)
+- `401`: `unauthenticated`: no API key or session cookie, or the session has ended. `invalid_api_key`: the key is wrong or revoked. [Error](#schema-error)
+- `403`: `insufficient_scope`: a draft-scope key can't do this; use a full-scope key or the web app. `cross_origin_request`: a browser sent this from another site. `admin_only`: only a signed-in mailgoose admin can do this. `account_suspended`: the account is suspended; see the API's description for what it can still do. [Error](#schema-error)
+- `404`: `not_found`: there's no such thing in this account. [Error](#schema-error)
+- `409`: `confirmation_required`: nothing changed. `details.summary` is what the person confirms: `automation_id`, `name`, `action` (`activate`, `publish` or `resume`), `trigger`, `steps` (how many), `emails` (each send step's `step_id`, `email_id`, `name`, `subject`, `email_version`, `from`, `reply_to`, `shared_domain`, `sender`, `tracking`, and `changed`: true when the step was published before with another email or version), `longest_path` (the way through that takes longest: its `steps`, `emails` and `wait_minutes`), `draft_version`, `live_version`, `removed_steps` and `runs_ending` (live steps the draft removes, and the runs on them that would end), `runs_active`, `test_mode` (only test addresses and the owner get the emails) and `warnings` (the email check's warnings, each with its `step_id`). `details.code` is the code that goes ahead once they say yes, and `details.expires_at` when it stops working. `automation_status`: the automation's status doesn't allow it; `details.status` is its status. `no_changes`: there's nothing to publish. [Error](#schema-error)
+- `422`: `not_ready`: the automation can't be turned on or published; `details.problems` lists each reason with its `code`, `message`, `hint` and, for one on the trigger or a step, `step_id` (null for the trigger). The codes are the draft's `problems` (as on the Automation), a send step's email's launch problems (`missing_from`, `unverified_from`, `unverified_reply_to`, `missing_postal_address`, `missing_subject`, `empty_email`, `invalid_html`, `merge_tag`, `check_failed`, and `unsafe_link`, which also pauses the account's sending), and the account's (`account_paused`, `account_suspended`, `account_in_review`, `signup_rejected`, `subscription_past_due`, `new_terms_not_accepted`, `over_contact_limit`), as for launchCampaign. `invalid_confirmation`: the code can't be used; `details.reason` is `no_code`, `expired`, `wrong`, `too_many_attempts` or `changed` (the draft or an email changed since the summary). Ask for a new summary. [Error](#schema-error)
+- `429`: Rate limited (`rate_limited`), or, for an emailed code, too many wrong codes for the address (`too_many_wrong_codes`). [Error](#schema-error)
+- `503`: `service_unavailable`: a dependency the endpoint needs (the database, or Amazon SES for domains) isn't configured or reachable. Try again later. [Error](#schema-error)
+
+<a id="op-discardautomationchanges"></a>
+
+### Discard an automation's unpublished changes
+
+`POST /v1/automations/{automation_id}/discard-changes`
+
+- Operation: `discardAutomationChanges`
+- CLI: `mailgoose automation discard-changes`
+
+Sets an active or paused automation's draft back to its live
+version, counting a new `draft_version`. A draft with no changes is
+left as it is. A draft automation, never turned on, has nothing to
+go back to: 409 `automation_status`. Emails edited since they were
+published aren't changed back; publishing sends them as they are
+now.
+
+| Parameter | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `automation_id` | path | string (uuid) | yes | The automation's `id`. |
+
+Responses:
+
+- `200`: The automation, its draft now the live version. [Automation](#schema-automation)
+- `401`: `unauthenticated`: no API key or session cookie, or the session has ended. `invalid_api_key`: the key is wrong or revoked. [Error](#schema-error)
+- `403`: `cross_origin_request`: a browser sent this from another site. Only the web app's own origin may change things with a session cookie. [Error](#schema-error)
+- `404`: `not_found`: there's no such thing in this account. [Error](#schema-error)
+- `409`: `automation_status`: the automation's status doesn't allow it, such as pausing a draft; `details.status` is its status. [Error](#schema-error)
 - `429`: Rate limited (`rate_limited`), or, for an emailed code, too many wrong codes for the address (`too_many_wrong_codes`). [Error](#schema-error)
 - `503`: `service_unavailable`: a dependency the endpoint needs (the database, or Amazon SES for domains) isn't configured or reachable. Try again later. [Error](#schema-error)
 
@@ -5266,11 +5468,13 @@ A gap in the draft to fill before it can be turned on.
 | `id` | string (uuid) | yes |  |
 | `name` | string | yes |  |
 | `status` | [AutomationStatus](#schema-automationstatus) | yes |  |
-| `paused_reason` | string or null | yes | Why a paused automation is paused; null otherwise. |
+| `paused_reason` | string or null | yes | Why a paused automation is paused: `suspended` when the account's suspension paused it (it stays paused once the suspension is lifted, until it's resumed); null when its owner paused it, and when it isn't paused. |
 | `draft` | [AutomationDefinition](#schema-automationdefinition) | yes |  |
 | `draft_version` | integer | yes | Counts the draft's changes; a rename doesn't count. |
 | `live` | [AutomationDefinition](#schema-automationdefinition) or null | yes | The published definition runs use; null until the automation is first turned on. |
 | `live_version` | integer or null | yes | The live version's number; null until the automation is first turned on. |
+| `has_unpublished_changes` | boolean | yes | The draft differs from the live version, so its changes reach runs only once published. False for a draft automation, which has no live version yet. |
+| `send_steps` | array of [AutomationSendStep](#schema-automationsendstep) | yes | The live version's send steps, in path order, each with the email it sends as published and whether that email changed since (`email_changed_since_publish`). Empty until the automation is first turned on. |
 | `problems` | array of [AutomationProblem](#schema-automationproblem) | yes | The draft's gaps, the trigger's first, then each step's in path order. Empty when it's complete. |
 | `activated_at` | string (date-time) or null | yes | When it was first turned on; null until then. |
 | `created_at` | string (date-time) | yes |  |
@@ -5306,6 +5510,39 @@ Give at least one field.
 | `name` | string |  |  |
 | `trigger` | [AutomationTrigger](#schema-automationtrigger) or null |  | The new trigger, or null to clear it. |
 | `reentry` | boolean |  |  |
+
+<a id="schema-automationsendstep"></a>
+
+### AutomationSendStep
+
+A send step of the live version and the email it sends, as published.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `step_id` | [AutomationStepId](#schema-automationstepid) | yes |  |
+| `campaign_id` | string (uuid) | yes | The step's backing campaign, whose report has its numbers. |
+| `email_id` | string (uuid) | yes |  |
+| `email_version` | integer | yes | The email's version as published. |
+| `email_changed_since_publish` | boolean | yes | The email was edited since it was published. What's sent is the email as published until the automation is published again. |
+
+<a id="schema-confirmautomationrequest"></a>
+
+### ConfirmAutomationRequest
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `confirm` | string |  | The code from the summary, given only after the person said yes to it. Any case; the dash is optional. |
+
+<a id="schema-automationpublished"></a>
+
+### AutomationPublished
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `automation` | [Automation](#schema-automation) | yes |  |
+| `published` | boolean | yes | Whether a version was published now. False for a resume with no changes, or one of an automation that was already active. |
+| `version` | integer or null | yes | The version published now; null when none was. |
+| `runs_ended` | integer | yes | Runs ended because their step isn't in the version published (`step_removed`). |
 
 <a id="schema-automationref"></a>
 

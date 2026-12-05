@@ -2856,8 +2856,13 @@ type Automation struct {
 	Draft AutomationDefinition `json:"draft"`
 
 	// DraftVersion Counts the draft's changes; a rename doesn't count.
-	DraftVersion int    `json:"draft_version"`
-	Id           string `json:"id"`
+	DraftVersion int `json:"draft_version"`
+
+	// HasUnpublishedChanges The draft differs from the live version, so its changes reach
+	// runs only once published. False for a draft automation, which
+	// has no live version yet.
+	HasUnpublishedChanges bool   `json:"has_unpublished_changes"`
+	Id                    string `json:"id"`
 
 	// Live The published definition runs use; null until the automation is first turned on.
 	Live *AutomationDefinition `json:"live"`
@@ -2868,11 +2873,20 @@ type Automation struct {
 	// Name Examples: Welcome series
 	Name string `json:"name"`
 
-	// PausedReason Why a paused automation is paused; null otherwise.
+	// PausedReason Why a paused automation is paused: `suspended` when the
+	// account's suspension paused it (it stays paused once the
+	// suspension is lifted, until it's resumed); null when its owner
+	// paused it, and when it isn't paused.
 	PausedReason *string `json:"paused_reason"`
 
 	// Problems The draft's gaps, the trigger's first, then each step's in path order. Empty when it's complete.
 	Problems []AutomationProblem `json:"problems"`
+
+	// SendSteps The live version's send steps, in path order, each with the
+	// email it sends as published and whether that email changed
+	// since (`email_changed_since_publish`). Empty until the
+	// automation is first turned on.
+	SendSteps []AutomationSendStep `json:"send_steps"`
 
 	// Status `draft`: edited freely, nothing runs. `active`: runs start when the
 	// trigger fires. `paused`: no new runs, and runs in progress hold
@@ -2960,10 +2974,44 @@ type AutomationProblem struct {
 // (as a segment shows a deleted tag); choose another.
 type AutomationProblemCode string
 
+// AutomationPublished defines model for AutomationPublished.
+type AutomationPublished struct {
+	Automation Automation `json:"automation"`
+
+	// Published Whether a version was published now. False for a resume with no
+	// changes, or one of an automation that was already active.
+	Published bool `json:"published"`
+
+	// RunsEnded Runs ended because their step isn't in the version published (`step_removed`).
+	RunsEnded int `json:"runs_ended"`
+
+	// Version The version published now; null when none was.
+	Version *int `json:"version"`
+}
+
 // AutomationRef An automation, by id and name.
 type AutomationRef struct {
 	Id   string `json:"id"`
 	Name string `json:"name"`
+}
+
+// AutomationSendStep A send step of the live version and the email it sends, as published.
+type AutomationSendStep struct {
+	// CampaignId The step's backing campaign, whose report has its numbers.
+	CampaignId string `json:"campaign_id"`
+
+	// EmailChangedSincePublish The email was edited since it was published. What's sent is the
+	// email as published until the automation is published again.
+	EmailChangedSincePublish bool   `json:"email_changed_since_publish"`
+	EmailId                  string `json:"email_id"`
+
+	// EmailVersion The email's version as published.
+	EmailVersion int `json:"email_version"`
+
+	// StepId A step's id, made by the server and never reused within the automation.
+	//
+	// Examples: st_8k2m4q
+	StepId AutomationStepId `json:"step_id"`
 }
 
 // AutomationStatus `draft`: edited freely, nothing runs. `active`: runs start when the
@@ -3406,6 +3454,13 @@ type ColumnsBlockLayout string
 
 // ColumnsBlockType defines model for ColumnsBlock.Type.
 type ColumnsBlockType string
+
+// ConfirmAutomationRequest defines model for ConfirmAutomationRequest.
+type ConfirmAutomationRequest struct {
+	// Confirm The code from the summary, given only after the person said yes
+	// to it. Any case; the dash is optional.
+	Confirm *string `json:"confirm,omitempty"`
+}
 
 // ConfirmMailchimpBundleRequest Examples: {"campaigns":10,"form_tags":["Interests: Baking"],"permission_confirmed":true}, {"field_columns":{"company":"Company"},"new_fields":[{"column":"Phone Number"},{"column":"Birthday","name":"Birthday (day/month)"}],"permission_confirmed":true}
 type ConfirmMailchimpBundleRequest struct {
@@ -6466,11 +6521,20 @@ type TestAddressId = string
 // AutomationActive defines model for AutomationActive.
 type AutomationActive = Error
 
+// AutomationConfirmation defines model for AutomationConfirmation.
+type AutomationConfirmation = Error
+
 // AutomationConflict defines model for AutomationConflict.
 type AutomationConflict = Error
 
+// AutomationNotReady defines model for AutomationNotReady.
+type AutomationNotReady = Error
+
 // AutomationRefused defines model for AutomationRefused.
 type AutomationRefused = Error
+
+// AutomationStatusConflict defines model for AutomationStatusConflict.
+type AutomationStatusConflict = Error
 
 // AutomationStepNotFound defines model for AutomationStepNotFound.
 type AutomationStepNotFound = Error
@@ -7125,8 +7189,17 @@ type CreateAutomationJSONRequestBody = CreateAutomationRequest
 // UpdateAutomationJSONRequestBody defines body for UpdateAutomation for application/json ContentType.
 type UpdateAutomationJSONRequestBody = UpdateAutomationRequest
 
+// ActivateAutomationJSONRequestBody defines body for ActivateAutomation for application/json ContentType.
+type ActivateAutomationJSONRequestBody = ConfirmAutomationRequest
+
 // ReplaceAutomationDefinitionJSONRequestBody defines body for ReplaceAutomationDefinition for application/json ContentType.
 type ReplaceAutomationDefinitionJSONRequestBody = ReplaceAutomationDefinitionRequest
+
+// PublishAutomationJSONRequestBody defines body for PublishAutomation for application/json ContentType.
+type PublishAutomationJSONRequestBody = ConfirmAutomationRequest
+
+// ResumeAutomationJSONRequestBody defines body for ResumeAutomation for application/json ContentType.
+type ResumeAutomationJSONRequestBody = ConfirmAutomationRequest
 
 // AddAutomationStepJSONRequestBody defines body for AddAutomationStep for application/json ContentType.
 type AddAutomationStepJSONRequestBody = AddAutomationStepRequest
@@ -8447,12 +8520,27 @@ type ServerInterface interface {
 	// UpdateAutomation Update an automation
 	// (PATCH /v1/automations/{automation_id})
 	UpdateAutomation(w http.ResponseWriter, r *http.Request, automationId AutomationId)
+	// ActivateAutomation Turn an automation on, after confirmation
+	// (POST /v1/automations/{automation_id}/activate)
+	ActivateAutomation(w http.ResponseWriter, r *http.Request, automationId AutomationId)
 	// GetAutomationDefinition Export an automation's draft
 	// (GET /v1/automations/{automation_id}/definition)
 	GetAutomationDefinition(w http.ResponseWriter, r *http.Request, automationId AutomationId)
 	// ReplaceAutomationDefinition Replace an automation's whole draft
 	// (PUT /v1/automations/{automation_id}/definition)
 	ReplaceAutomationDefinition(w http.ResponseWriter, r *http.Request, automationId AutomationId)
+	// DiscardAutomationChanges Discard an automation's unpublished changes
+	// (POST /v1/automations/{automation_id}/discard-changes)
+	DiscardAutomationChanges(w http.ResponseWriter, r *http.Request, automationId AutomationId)
+	// PauseAutomation Pause an automation
+	// (POST /v1/automations/{automation_id}/pause)
+	PauseAutomation(w http.ResponseWriter, r *http.Request, automationId AutomationId)
+	// PublishAutomation Publish an automation's changes, after confirmation
+	// (POST /v1/automations/{automation_id}/publish)
+	PublishAutomation(w http.ResponseWriter, r *http.Request, automationId AutomationId)
+	// ResumeAutomation Resume a paused automation
+	// (POST /v1/automations/{automation_id}/resume)
+	ResumeAutomation(w http.ResponseWriter, r *http.Request, automationId AutomationId)
 	// AddAutomationStep Add a step
 	// (POST /v1/automations/{automation_id}/steps)
 	AddAutomationStep(w http.ResponseWriter, r *http.Request, automationId AutomationId)
@@ -9753,6 +9841,32 @@ func (siw *ServerInterfaceWrapper) UpdateAutomation(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// ActivateAutomation operation middleware
+func (siw *ServerInterfaceWrapper) ActivateAutomation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "automation_id" -------------
+	var automationId AutomationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "automation_id", r.PathValue("automation_id"), &automationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "automation_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ActivateAutomation(w, r, automationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetAutomationDefinition operation middleware
 func (siw *ServerInterfaceWrapper) GetAutomationDefinition(w http.ResponseWriter, r *http.Request) {
 
@@ -9796,6 +9910,110 @@ func (siw *ServerInterfaceWrapper) ReplaceAutomationDefinition(w http.ResponseWr
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ReplaceAutomationDefinition(w, r, automationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DiscardAutomationChanges operation middleware
+func (siw *ServerInterfaceWrapper) DiscardAutomationChanges(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "automation_id" -------------
+	var automationId AutomationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "automation_id", r.PathValue("automation_id"), &automationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "automation_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DiscardAutomationChanges(w, r, automationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PauseAutomation operation middleware
+func (siw *ServerInterfaceWrapper) PauseAutomation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "automation_id" -------------
+	var automationId AutomationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "automation_id", r.PathValue("automation_id"), &automationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "automation_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PauseAutomation(w, r, automationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PublishAutomation operation middleware
+func (siw *ServerInterfaceWrapper) PublishAutomation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "automation_id" -------------
+	var automationId AutomationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "automation_id", r.PathValue("automation_id"), &automationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "automation_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PublishAutomation(w, r, automationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ResumeAutomation operation middleware
+func (siw *ServerInterfaceWrapper) ResumeAutomation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "automation_id" -------------
+	var automationId AutomationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "automation_id", r.PathValue("automation_id"), &automationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "automation_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ResumeAutomation(w, r, automationId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -13577,6 +13795,11 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/v1/automations/{automation_id}/steps/{step_id}", wrapper.RemoveAutomationStep)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/v1/automations/{automation_id}/steps/{step_id}", wrapper.UpdateAutomationStep)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/automations/{automation_id}/steps/{step_id}/move", wrapper.MoveAutomationStep)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/automations/{automation_id}/activate", wrapper.ActivateAutomation)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/automations/{automation_id}/publish", wrapper.PublishAutomation)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/automations/{automation_id}/pause", wrapper.PauseAutomation)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/automations/{automation_id}/resume", wrapper.ResumeAutomation)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/automations/{automation_id}/discard-changes", wrapper.DiscardAutomationChanges)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/emails", wrapper.ListEmails)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/emails", wrapper.CreateEmail)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/v1/emails/{email_id}", wrapper.DeleteEmail)

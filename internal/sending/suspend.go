@@ -19,9 +19,10 @@ import (
 //
 // Suspending an account revokes its API keys and CLI logins, ends its web
 // sessions, stops its scheduled, sending and paused campaigns (what they
-// hadn't sent is given back, as with any stop) and stops its forms taking
-// signups. Its owner can still sign in, to a read-only page that explains
-// the suspension and offers the data export for SuspensionExport. Credits
+// hadn't sent is given back, as with any stop), pauses its active
+// automations (MG-139) and stops its forms taking signups. Its owner can
+// still sign in, to a read-only page that explains the suspension and
+// offers the data export for SuspensionExport. Credits
 // are left as they are. An admin suspends with `mailgoose admin suspend`;
 // the system suspends on a second automatic sending pause in 30 days, and
 // other automatic triggers call Suspend from their own code.
@@ -76,6 +77,9 @@ type Suspension struct {
 	KeysRevoked      int64
 	SessionsEnded    int64
 	CampaignsStopped []string
+	// AutomationsPaused are the automations it paused (MG-139), with
+	// paused_reason suspended.
+	AutomationsPaused []string
 }
 
 // ExportUntil is when the owner's data export stops working.
@@ -91,6 +95,15 @@ func (s Suspension) ExportUntil() time.Time { return s.At.Add(SuspensionExport) 
 // them; the account's own row last.
 func Suspend(ctx context.Context, tx pgx.Tx, accountID string, by Suspender, reason string, details map[string]any, now time.Time) (*Suspension, error) {
 	s := &Suspension{AccountID: accountID, Reason: reason, By: by.Email, At: now}
+	// Active automations are paused rather than ended (MG-139), so the
+	// owner can resume them once the suspension is lifted: their backing
+	// campaigns are paused and hold their copies. They're locked first, in
+	// the order turning one on takes an automation and then its campaigns.
+	paused, err := pauseAutomationsForSuspension(ctx, tx, accountID, now)
+	if err != nil {
+		return nil, err
+	}
+	s.AutomationsPaused = paused
 	rows, err := tx.Query(ctx, `
 		SELECT id FROM campaigns WHERE account_id = $1 AND kind = 'campaign' AND status IN ('scheduled', 'sending', 'paused') ORDER BY id`, accountID)
 	if err != nil {
@@ -162,6 +175,10 @@ func Suspend(ctx context.Context, tx pgx.Tx, accountID string, by Suspender, rea
 	}
 	if s.CampaignsStopped == nil {
 		d["campaigns_stopped"] = []string{}
+	}
+	d["automations_paused"] = s.AutomationsPaused
+	if s.AutomationsPaused == nil {
+		d["automations_paused"] = []string{}
 	}
 	for k, v := range details {
 		d[k] = v
@@ -275,14 +292,14 @@ func (a *OpsAlert) Suspended(ctx context.Context, s Suspension) {
 
 %s
 
-Revoked %d API keys and CLI logins, ended %d web sessions, stopped %d campaigns.
+Revoked %d API keys and CLI logins, ended %d web sessions, stopped %d campaigns, paused %d automations.
 The owner was told how to appeal (by replying to %s).
 
 Look into it with:
   mailgoose admin account %s
 Lift it with:
   mailgoose admin unsuspend %s --reason "..."
-`, s.AccountName, s.AccountID, s.By, s.Reason, s.KeysRevoked, s.SessionsEnded, len(s.CampaignsStopped),
+`, s.AccountName, s.AccountID, s.By, s.Reason, s.KeysRevoked, s.SessionsEnded, len(s.CampaignsStopped), len(s.AutomationsPaused),
 		a.abuse(), s.AccountID, s.AccountID))
 }
 
@@ -302,7 +319,7 @@ func SuspensionNotice(s Suspension, appURL, abuse string) string {
 	fmt.Fprintf(&b, "Your mailgoose account %q was suspended on %s.\n\n", s.AccountName, s.At.UTC().Format("January 2, 2006 at 15:04 UTC"))
 	fmt.Fprintf(&b, "Why: %s\n\n", s.Reason)
 	b.WriteString("While it's suspended, nothing is sent from it. Its scheduled and sending campaigns were stopped, " +
-		"its signup forms don't take new signups, and its API keys and CLI logins no longer work. " +
+		"its automations were paused, its signup forms don't take new signups, and its API keys and CLI logins no longer work. " +
 		"Your credits are unchanged.\n\n")
 	where := "the mailgoose web app"
 	if appURL != "" {

@@ -55,8 +55,12 @@ type automation struct {
 	LiveVersion  *int                  `json:"live_version"`
 	Problems     []automationProblem   `json:"problems"`
 	ActivatedAt  *time.Time            `json:"activated_at"`
-	CreatedAt    time.Time             `json:"created_at"`
-	UpdatedAt    time.Time             `json:"updated_at"`
+	// HasUnpublishedChanges says the draft differs from the live version.
+	HasUnpublishedChanges bool `json:"has_unpublished_changes"`
+	// SendSteps are the live version's send steps and their emails.
+	SendSteps []automationSendStep `json:"send_steps"`
+	CreatedAt time.Time            `json:"created_at"`
+	UpdatedAt time.Time            `json:"updated_at"`
 }
 
 type automationPage struct {
@@ -173,6 +177,14 @@ func (a *App) printAutomation(au automation) {
 	printSteps(a.Stdout, "  ", au.Draft.Steps)
 	if au.LiveVersion != nil {
 		fmt.Fprintf(a.Stdout, "Live: version %d\n", *au.LiveVersion)
+		if au.HasUnpublishedChanges {
+			fmt.Fprintln(a.Stdout, "The draft has changes that aren't published.")
+		}
+		for _, st := range au.SendSteps {
+			if st.EmailChangedSincePublish {
+				fmt.Fprintf(a.Stdout, "Step %s's email changed since it was published.\n", st.StepID)
+			}
+		}
 	}
 	if len(au.Problems) > 0 {
 		fmt.Fprintln(a.Stdout, "To fix before it can be turned on:")
@@ -197,7 +209,10 @@ loses a tag), the contact goes through the steps: send an email, wait, add
 or remove a tag, or go down one of two paths depending on the contact.
 
 An automation is a draft until it's turned on, and a draft may be
-incomplete: "automation get" lists what's left to fill, step by step. An
+incomplete: "automation get" lists what's left to fill, step by step.
+"automation activate" turns it on, after a summary the person confirms with
+a code. Once it's on, edits change only its draft, and its emails are fixed
+as they were, until "automation publish" puts the changes live. An
 account has up to 20 automations, drafts included. An automation's name or
 id works wherever an automation is asked for.`,
 	}
@@ -423,6 +438,7 @@ An active automation can't be deleted: pause it first.`,
 	del.Flags().BoolVar(&yes, "yes", false, "confirm the delete")
 
 	cmd.AddCommand(list, get, create, rename, update, trigger, a.automationStepCmd(), a.automationExportCmd(), a.automationImportCmd(), del)
+	cmd.AddCommand(a.automationLifecycleCmds()...)
 	return cmd
 }
 
