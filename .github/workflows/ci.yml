@@ -97,6 +97,16 @@ jobs:
       - name: Stack log
         if: failure()
         run: tail -n 200 stack.log
+      # Screenshots, traces and error context from the web tests, on the
+      # run's page for a week (MG-145's flowchart shots among them).
+      - name: Upload the web test results
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: e2e-test-results
+          path: web/test-results/
+          retention-days: 7
+          if-no-files-found: ignore
 
   lint:
     name: Lint
