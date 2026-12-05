@@ -46,7 +46,14 @@ export function MenuButton({
     const r = button.current?.getBoundingClientRect();
     if (!r) return;
     const left = Math.max(8, Math.min(r.left + r.width / 2 - menuWidth / 2, window.innerWidth - menuWidth - 8));
-    setPos({ top: r.bottom + 4, left });
+    // Below the button when it fits, else above it, else as low as the
+    // window allows: a + near the bottom of the window never opens a menu
+    // that runs off the screen, where nothing could scroll it into view.
+    const height = menu.current?.offsetHeight ?? 0;
+    const room = window.innerHeight - 8;
+    let top = r.bottom + 4;
+    if (top + height > room) top = r.top - 4 - height >= 8 ? r.top - 4 - height : Math.max(8, room - height);
+    setPos({ top, left });
   }, []);
 
   const close = useCallback((refocus: boolean) => {
