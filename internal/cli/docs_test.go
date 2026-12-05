@@ -70,6 +70,9 @@ func TestDocsPrintsTheAgentGuide(t *testing.T) {
 		"signup form designs",
 		"Merge fields become contact fields", // MG-132
 		"--new-field MERGE",
+		"A worked example: a welcome series", // MG-148
+		`mailgoose automation activate "Welcome series" --confirm <code>`, // turning on takes the code
+		"Never turn an automation on, or publish changes to one, on your own.",
 	} {
 		if !strings.Contains(guide, want) {
 			t.Errorf("the guide lacks %q", want)
@@ -130,3 +133,77 @@ func TestGuideNamesRealCommands(t *testing.T) {
 }
 
 var codeSpan = regexp.MustCompile("`mailgoose ([^`]+)`")
+
+// TestGuideFlagsExist checks every flag the guide's code blocks pass to a
+// command is one that command takes (MG-148), so its worked examples run
+// as written.
+func TestGuideFlagsExist(t *testing.T) {
+	root := NewApp().rootCmd()
+	inBlock := false
+	checked := 0
+	for _, line := range strings.Split(AgentGuide, "\n") {
+		if strings.HasPrefix(line, "```") {
+			inBlock = !inBlock
+			continue
+		}
+		rest, ok := strings.CutPrefix(line, "mailgoose ")
+		if !inBlock || !ok {
+			continue
+		}
+		if i := strings.Index(rest, " #"); i >= 0 {
+			rest = rest[:i]
+		}
+		words := shellWords(rest)
+		cmd, _, err := root.Find(words)
+		if err != nil || cmd == root {
+			t.Errorf("no command for: mailgoose %s", rest)
+			continue
+		}
+		for _, w := range words {
+			name, ok := strings.CutPrefix(w, "--")
+			if !ok {
+				continue
+			}
+			name, _, _ = strings.Cut(name, "=")
+			checked++
+			if cmd.Flag(name) == nil {
+				t.Errorf("%q takes no --%s, in: mailgoose %s", cmd.CommandPath(), name, rest)
+			}
+		}
+	}
+	if checked < 50 {
+		t.Fatalf("only %d flags checked; is the parse broken?", checked)
+	}
+}
+
+// shellWords splits a command line into words as a shell would for the
+// guide's simple quoting: '...' and "..." group, and are removed.
+func shellWords(s string) []string {
+	var words []string
+	var cur strings.Builder
+	inWord := false
+	var quote rune
+	for _, r := range s {
+		switch {
+		case quote != 0 && r == quote:
+			quote = 0
+		case quote != 0:
+			cur.WriteRune(r)
+		case r == '\'' || r == '"':
+			quote, inWord = r, true
+		case r == ' ' || r == '\t':
+			if inWord {
+				words = append(words, cur.String())
+				cur.Reset()
+				inWord = false
+			}
+		default:
+			cur.WriteRune(r)
+			inWord = true
+		}
+	}
+	if inWord {
+		words = append(words, cur.String())
+	}
+	return words
+}
