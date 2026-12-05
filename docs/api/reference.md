@@ -5477,6 +5477,7 @@ A gap in the draft to fill before it can be turned on.
 | `send_steps` | array of [AutomationSendStep](#schema-automationsendstep) | yes | The live version's send steps, in path order, each with the email it sends as published and whether that email changed since (`email_changed_since_publish`). Empty until the automation is first turned on. |
 | `problems` | array of [AutomationProblem](#schema-automationproblem) | yes | The draft's gaps, the trigger's first, then each step's in path order. Empty when it's complete. |
 | `activated_at` | string (date-time) or null | yes | When it was first turned on; null until then. |
+| `loop_stopped_at` | string (date-time) or null | yes | When this automation was last part of a loop between automations that was stopped: one automation's add or remove tag step set off another's trigger more than 3 deep (counting from the person, form or API change that started it), so nothing more was started. Set on the automation whose trigger the event matched and on the one whose step made it. Null when no loop was stopped since the automation was last published. |
 | `created_at` | string (date-time) | yes |  |
 | `updated_at` | string (date-time) | yes |  |
 

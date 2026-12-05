@@ -4,6 +4,63 @@ Newest first. Each entry says who decided and whether it's confirmed. Anything
 marked **recommended** is a proposal the owner hasn't confirmed yet; treat it as
 the default until the owner does, but don't build anything hard to undo on it.
 
+## 2026-12-05: The automation runner, as built (MG-140; reversible defaults)
+
+MG-140 adds the runner: `automations.Service.Run`, a worker loop every 2
+seconds (`cmd/mailgoosed`, beside the import loop) that turns automation
+events into runs and moves runs through their steps, and the
+`automation_run_steps` table (primary key run, step) that keeps every step
+to at most once per run. Each pass takes up to 500 unprocessed events, then
+up to 500 due runs of active automations, with `FOR UPDATE SKIP LOCKED`,
+and logs its counts at INFO when any is non-zero. Send steps are a stub
+until MG-141. Where the ticket and `docs/automations.md` left a choice,
+this is what was built:
+
+- **Events share one transaction, each in a savepoint.** A failing event
+  is rolled back alone, logged and left for the next pass; the others go
+  ahead. A run starts at its version's first step, due at once, so the
+  same pass carries out its first steps.
+- **Each due run is its own transaction, and moves as far as it can**
+  (tags, if/else, send) until a wait or the end of its path. A run whose
+  step fails is rolled back whole, logged, and tried again a minute later
+  (`RunRetryAfter`), so it never holds up the others. A pass that took 500
+  events or runs runs again straight away.
+- **A run waits on its wait step.** The wait is recorded in
+  `automation_run_steps` (unfinished) when it starts and finished when its
+  time is up, so publishing keeps the wait's due time, as the spec says,
+  and a run waiting on a removed wait ends. The wait counts from when the
+  run reached the step.
+- **"Never ran there" counts any earlier run**, completed or exited, of
+  that contact in that automation; with reentry on, a contact starts again
+  only once its active run has ended.
+- **A contact moved back to unconfirmed ends its runs** with a new reason,
+  `contact_unconfirmed`. A deleted contact's runs end (`contact_deleted`)
+  when they next come due, not at the deletion. A run on a step its
+  version lacks ends `step_removed`.
+- **A completed run's `step_id` is null; an exited run keeps the step it
+  stopped at.**
+- **Loops: an event deeper than 3 starts nothing and sets
+  `automations.loop_stopped_at`** on the active automations its trigger
+  matched and on the automation whose step made it, which events now record
+  (`automation_events.automation_id`, from `contacts.Origin.AutomationID`).
+  Other option: every automation up the chain. `loop_stopped_at` is in the
+  API's Automation and `automation get` shows it; publishing (or resuming
+  with changes) clears it.
+- **If/else conditions:** `has_tag` reads the contact's tags now; a field
+  condition compares the value trimmed (`field_set` is a non-blank value,
+  `field_equals` ignores case); a deleted tag or field doesn't hold, except
+  that a deleted field counts as empty. `opened` and `clicked` look for a
+  tracked open or click on the run's own copy of that step's email (its
+  backing campaign's `campaign_recipients` row for the run); no copy is No.
+- **A tag step that changes nothing** (the contact already had the tag, or
+  didn't, or the tag was deleted) records `done` with a note, and fires no
+  event.
+- **Until MG-141, a send step records `skipped`** ("automations don't send
+  email yet") and the run moves on.
+- **A run already claimed when its automation is paused finishes that
+  move**; from then on its runs hold, and on resume those whose time has
+  come run in the next pass.
+
 ## 2026-12-04: Turning automations on, publishing, pausing, as built (MG-139; reversible defaults)
 
 MG-139 adds `POST /v1/automations/{id}/activate`, `/publish`, `/pause`,

@@ -3935,6 +3935,17 @@ export interface components {
              * @description When it was first turned on; null until then.
              */
             activated_at: string | null;
+            /**
+             * Format: date-time
+             * @description When this automation was last part of a loop between
+             *     automations that was stopped: one automation's add or remove
+             *     tag step set off another's trigger more than 3 deep (counting
+             *     from the person, form or API change that started it), so
+             *     nothing more was started. Set on the automation whose trigger
+             *     the event matched and on the one whose step made it. Null when
+             *     no loop was stopped since the automation was last published.
+             */
+            loop_stopped_at: string | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */

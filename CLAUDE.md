@@ -77,6 +77,13 @@ scope; they only show where an idea came from.
   on removed steps; suspension pauses automations (`paused_reason
   suspended`) and lifting it resumes none; `automation_runs` is in, for
   MG-140's runner.
+  MG-140 (Dec 5): `automations.Run` in the worker every 2 seconds takes
+  events (in savepoints) then due runs (one transaction each, a failed one
+  retried in a minute), 500 a pass; every step is recorded in
+  `automation_run_steps` before it acts, so it runs at most once per run;
+  a run waits on its wait step; events deeper than 3 set
+  `loop_stopped_at` (in the API; publishing clears it); a send step is a
+  stub (`skipped`) until MG-141.
 - Form builder (Dec 4, owner ask; spec proposed): signup forms become a
   list of blocks edited by drag and drop with the email designer's shared
   parts (`web/src/builder/`): email, names, contact fields (text or

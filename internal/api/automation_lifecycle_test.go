@@ -384,15 +384,26 @@ func TestResumeWithChanges(t *testing.T) {
 	}
 }
 
-// TestPublishWhilePaused: publishing a paused automation keeps it paused.
+// TestPublishWhilePaused: publishing a paused automation keeps it paused,
+// and clears a stopped loop the runner flagged (MG-140).
 func TestPublishWhilePaused(t *testing.T) {
 	srv := authServer(t)
 	h := srv.Handler()
 	fullKey(func(*testing.T) *Server { return srv })(t)
 	pausedChanged(t, h)
+	v, _ := testDBs.Load(t)
+	id, _ := addedAutomations.Load(t)
+	if _, err := v.(*pgxpool.Pool).Exec(t.Context(), `UPDATE automations SET loop_stopped_at = '2026-12-05T10:00:00Z' WHERE id = $1`,
+		id.(string)); err != nil {
+		t.Fatal(err)
+	}
+	if rec := do(t, h, bearer(automationPath(http.MethodGet, ""))(t)); !strings.Contains(rec.Body.String(), `"loop_stopped_at":"2026-12-05T10:00:00Z"`) {
+		t.Errorf("flagged: %d %s", rec.Code, rec.Body)
+	}
 	summarizedFor(t, h, "publish")
 	rec := do(t, h, bearer(confirmedAutomation("publish"))(t))
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"status":"paused"`) {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"status":"paused"`) ||
+		!strings.Contains(rec.Body.String(), `"loop_stopped_at":null`) {
 		t.Fatalf("publish: %d %s", rec.Code, rec.Body)
 	}
 }

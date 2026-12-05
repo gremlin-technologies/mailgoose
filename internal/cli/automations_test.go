@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -343,5 +345,22 @@ func TestAutomationLifecycleCommands(t *testing.T) {
 	must("automation", "pause", "Welcome", "--json")
 	if a := h.jsonOut(t); a["status"] != "paused" {
 		t.Errorf("pause --json: %v", a)
+	}
+}
+
+// TestPrintAutomationLoopStopped: get says when the runner stopped a loop
+// between automations on this one (MG-140).
+func TestPrintAutomationLoopStopped(t *testing.T) {
+	var out bytes.Buffer
+	a := &App{Stdout: &out}
+	at := time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)
+	a.printAutomation(automation{ID: "a1", Name: "Ping", Status: "active", LoopStoppedAt: &at})
+	if !strings.Contains(out.String(), "Stopped a loop between automations on 2026-12-05T10:00:00Z") {
+		t.Errorf("get: %s", out.String())
+	}
+	out.Reset()
+	a.printAutomation(automation{ID: "a1", Name: "Ping", Status: "active"})
+	if strings.Contains(out.String(), "loop") {
+		t.Errorf("no loop: %s", out.String())
 	}
 }
