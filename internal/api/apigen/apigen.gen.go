@@ -316,6 +316,45 @@ func (e ApiKeyScope) Valid() bool {
 	}
 }
 
+// Defines values for AutomationEndReason.
+const (
+	AutomationEndReasonAutomationDeleted   AutomationEndReason = "automation_deleted"
+	AutomationEndReasonContactBounced      AutomationEndReason = "contact_bounced"
+	AutomationEndReasonContactComplained   AutomationEndReason = "contact_complained"
+	AutomationEndReasonContactDeleted      AutomationEndReason = "contact_deleted"
+	AutomationEndReasonContactUnconfirmed  AutomationEndReason = "contact_unconfirmed"
+	AutomationEndReasonContactUnsubscribed AutomationEndReason = "contact_unsubscribed"
+	AutomationEndReasonRemoved             AutomationEndReason = "removed"
+	AutomationEndReasonStepRemoved         AutomationEndReason = "step_removed"
+	AutomationEndReasonWaitedTooLong       AutomationEndReason = "waited_too_long"
+)
+
+// Valid indicates whether the value is a known member of the AutomationEndReason enum.
+func (e AutomationEndReason) Valid() bool {
+	switch e {
+	case AutomationEndReasonAutomationDeleted:
+		return true
+	case AutomationEndReasonContactBounced:
+		return true
+	case AutomationEndReasonContactComplained:
+		return true
+	case AutomationEndReasonContactDeleted:
+		return true
+	case AutomationEndReasonContactUnconfirmed:
+		return true
+	case AutomationEndReasonContactUnsubscribed:
+		return true
+	case AutomationEndReasonRemoved:
+		return true
+	case AutomationEndReasonStepRemoved:
+		return true
+	case AutomationEndReasonWaitedTooLong:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AutomationProblemCode.
 const (
 	AutomationProblemCodeEmailDeleted     AutomationProblemCode = "email_deleted"
@@ -370,6 +409,27 @@ func (e AutomationProblemCode) Valid() bool {
 	}
 }
 
+// Defines values for AutomationRunStatus.
+const (
+	AutomationRunStatusActive    AutomationRunStatus = "active"
+	AutomationRunStatusCompleted AutomationRunStatus = "completed"
+	AutomationRunStatusExited    AutomationRunStatus = "exited"
+)
+
+// Valid indicates whether the value is a known member of the AutomationRunStatus enum.
+func (e AutomationRunStatus) Valid() bool {
+	switch e {
+	case AutomationRunStatusActive:
+		return true
+	case AutomationRunStatusCompleted:
+		return true
+	case AutomationRunStatusExited:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AutomationStatus.
 const (
 	AutomationStatusActive AutomationStatus = "active"
@@ -385,6 +445,33 @@ func (e AutomationStatus) Valid() bool {
 	case AutomationStatusDraft:
 		return true
 	case AutomationStatusPaused:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AutomationStepReportType.
+const (
+	AutomationStepReportTypeAddTag    AutomationStepReportType = "add_tag"
+	AutomationStepReportTypeBranch    AutomationStepReportType = "branch"
+	AutomationStepReportTypeRemoveTag AutomationStepReportType = "remove_tag"
+	AutomationStepReportTypeSendEmail AutomationStepReportType = "send_email"
+	AutomationStepReportTypeWait      AutomationStepReportType = "wait"
+)
+
+// Valid indicates whether the value is a known member of the AutomationStepReportType enum.
+func (e AutomationStepReportType) Valid() bool {
+	switch e {
+	case AutomationStepReportTypeAddTag:
+		return true
+	case AutomationStepReportTypeBranch:
+		return true
+	case AutomationStepReportTypeRemoveTag:
+		return true
+	case AutomationStepReportTypeSendEmail:
+		return true
+	case AutomationStepReportTypeWait:
 		return true
 	default:
 		return false
@@ -2938,6 +3025,13 @@ type AutomationDefinitionExport struct {
 	DraftVersion int `json:"draft_version"`
 }
 
+// AutomationEndReason Why a run ended early: its contact unsubscribed, bounced,
+// complained, was moved back to unconfirmed or was deleted; it was
+// taken out (`removed`, removeAutomationRun); the automation was
+// deleted; or a published version no longer had its step.
+// `waited_too_long` isn't used yet.
+type AutomationEndReason string
+
 // AutomationList defines model for AutomationList.
 type AutomationList struct {
 	Data       []Automation `json:"data"`
@@ -3004,6 +3098,88 @@ type AutomationRef struct {
 	Name string `json:"name"`
 }
 
+// AutomationReport defines model for AutomationReport.
+type AutomationReport struct {
+	// AllTime Runs counted by status; `active`, `completed` and `exited` add up to `started`.
+	AllTime      AutomationRunCounts `json:"all_time"`
+	AsOf         time.Time           `json:"as_of"`
+	AutomationId string              `json:"automation_id"`
+
+	// Last30Days Runs counted by status; `active`, `completed` and `exited` add up to `started`.
+	Last30Days AutomationRunCounts `json:"last_30_days"`
+
+	// LiveVersion The live version, whose steps `steps` are; null until the automation is first turned on.
+	LiveVersion *int `json:"live_version"`
+
+	// Status `draft`: edited freely, nothing runs. `active`: runs start when the
+	// trigger fires. `paused`: no new runs, and runs in progress hold
+	// where they are.
+	Status AutomationStatus `json:"status"`
+
+	// Steps The live version's steps, in path order (each if/else followed by its Yes path, then its No path).
+	Steps []AutomationStepReport `json:"steps"`
+}
+
+// AutomationRun One contact's way through an automation.
+type AutomationRun struct {
+	AutomationId string `json:"automation_id"`
+
+	// ContactId Null once the contact is deleted.
+	ContactId *string `json:"contact_id"`
+
+	// Email The contact's address; null once it's deleted.
+	Email *string `json:"email"`
+
+	// EndReason Why an exited run ended; null otherwise.
+	EndReason *AutomationEndReason `json:"end_reason"`
+	EndedAt   *time.Time           `json:"ended_at"`
+	Id        int64                `json:"id"`
+	StartedAt time.Time            `json:"started_at"`
+
+	// Status `active` is on its way through the steps; `completed` reached the
+	// end of a path; `exited` ended early, and its `end_reason` says why.
+	Status AutomationRunStatus `json:"status"`
+
+	// StepId The step an active run is on, or an exited one stopped at; null for a completed run.
+	StepId *AutomationStepId `json:"step_id"`
+}
+
+// AutomationRunCounts Runs counted by status; `active`, `completed` and `exited` add up to `started`.
+type AutomationRunCounts struct {
+	// Active Still on their way through the steps.
+	Active int `json:"active"`
+
+	// Completed Reached the end of a path.
+	Completed int `json:"completed"`
+
+	// Exited Ended early.
+	Exited int `json:"exited"`
+
+	// ExitedByReason The exited runs by `end_reason`, every reason present.
+	ExitedByReason struct {
+		AutomationDeleted   int `json:"automation_deleted"`
+		ContactBounced      int `json:"contact_bounced"`
+		ContactComplained   int `json:"contact_complained"`
+		ContactDeleted      int `json:"contact_deleted"`
+		ContactUnconfirmed  int `json:"contact_unconfirmed"`
+		ContactUnsubscribed int `json:"contact_unsubscribed"`
+		Removed             int `json:"removed"`
+		StepRemoved         int `json:"step_removed"`
+		WaitedTooLong       int `json:"waited_too_long"`
+	} `json:"exited_by_reason"`
+	Started int `json:"started"`
+}
+
+// AutomationRunList defines model for AutomationRunList.
+type AutomationRunList struct {
+	Data       []AutomationRun `json:"data"`
+	NextCursor *string         `json:"next_cursor"`
+}
+
+// AutomationRunStatus `active` is on its way through the steps; `completed` reached the
+// end of a path; `exited` ended early, and its `end_reason` says why.
+type AutomationRunStatus string
+
 // AutomationSendStep A send step of the live version and the email it sends, as published.
 type AutomationSendStep struct {
 	// CampaignId The step's backing campaign, whose report has its numbers.
@@ -3063,6 +3239,36 @@ type AutomationStepRemoval struct {
 	// RemovedStepIds The step removed, then the steps that were on its paths if it was an if/else.
 	RemovedStepIds []AutomationStepId `json:"removed_step_ids"`
 }
+
+// AutomationStepReport defines model for AutomationStepReport.
+type AutomationStepReport struct {
+	// CampaignId A send step's backing campaign; null for any other step.
+	CampaignId *string `json:"campaign_id"`
+
+	// HereNow Active runs on the step now (waiting, or about to carry it out).
+	HereNow int `json:"here_now"`
+
+	// No An if/else's runs that went down its No path; null for any other step.
+	No *int `json:"no"`
+
+	// Reached Runs that got to the step, over every version.
+	Reached int `json:"reached"`
+
+	// Report A send step's backing campaign's report; null for any other step.
+	Report *CampaignReport `json:"report"`
+
+	// StepId A step's id, made by the server and never reused within the automation.
+	//
+	// Examples: st_8k2m4q
+	StepId AutomationStepId         `json:"step_id"`
+	Type   AutomationStepReportType `json:"type"`
+
+	// Yes An if/else's runs that went down its Yes path; null for any other step.
+	Yes *int `json:"yes"`
+}
+
+// AutomationStepReportType defines model for AutomationStepReport.Type.
+type AutomationStepReportType string
 
 // AutomationTrigger What starts a run, by `type`.
 type AutomationTrigger struct {
@@ -3531,7 +3737,12 @@ type ConfirmedTestAddress struct {
 
 // Contact defines model for Contact.
 type Contact struct {
-	CreatedAt time.Time `json:"created_at"`
+	// Automations Only from getContact: the automations the contact is in, or
+	// was in during the last 30 days, each with its newest run there,
+	// by the automation's name. Automations deleted since are left
+	// out.
+	Automations *[]ContactAutomation `json:"automations,omitempty"`
+	CreatedAt   time.Time            `json:"created_at"`
 
 	// Email Stored in lower case.
 	//
@@ -3561,6 +3772,25 @@ type Contact struct {
 	// Tags The contact's tags, by name.
 	Tags      []TagRef  `json:"tags"`
 	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// ContactAutomation An automation the contact is in, or was in lately, with its newest run there.
+type ContactAutomation struct {
+	EndReason *AutomationEndReason `json:"end_reason"`
+	EndedAt   *time.Time           `json:"ended_at"`
+
+	// Id The automation's id.
+	Id        string    `json:"id"`
+	Name      string    `json:"name"`
+	RunId     int64     `json:"run_id"`
+	StartedAt time.Time `json:"started_at"`
+
+	// Status `active` is on its way through the steps; `completed` reached the
+	// end of a path; `exited` ended early, and its `end_reason` says why.
+	Status AutomationRunStatus `json:"status"`
+
+	// StepId The step the run is on, or stopped at; null once it completed.
+	StepId *AutomationStepId `json:"step_id"`
 }
 
 // ContactCount defines model for ContactCount.
@@ -6435,6 +6665,13 @@ type AccountId = string
 // AutomationId defines model for AutomationId.
 type AutomationId = string
 
+// AutomationRunId defines model for AutomationRunId.
+type AutomationRunId = int64
+
+// AutomationRunStatusFilter `active` is on its way through the steps; `completed` reached the
+// end of a path; `exited` ended early, and its `end_reason` says why.
+type AutomationRunStatusFilter = AutomationRunStatus
+
 // AutomationStepIdParam A step's id, made by the server and never reused within the automation.
 //
 // Examples: st_8k2m4q
@@ -6541,6 +6778,12 @@ type AutomationNotReady = Error
 
 // AutomationRefused defines model for AutomationRefused.
 type AutomationRefused = Error
+
+// AutomationRunEnded defines model for AutomationRunEnded.
+type AutomationRunEnded = Error
+
+// AutomationRunNotFound defines model for AutomationRunNotFound.
+type AutomationRunNotFound = Error
 
 // AutomationStatusConflict defines model for AutomationStatusConflict.
 type AutomationStatusConflict = Error
@@ -6812,6 +7055,18 @@ type ListAutomationsParams struct {
 
 	// Name Only the automation with this name, ignoring case.
 	Name *string `form:"name,omitempty" json:"name,omitempty"`
+}
+
+// ListAutomationRunsParams defines parameters for ListAutomationRuns.
+type ListAutomationRunsParams struct {
+	// Status Only runs with this status.
+	Status *AutomationRunStatusFilter `form:"status,omitempty" json:"status,omitempty"`
+
+	// Limit Items per page.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The `next_cursor` of the previous page. Leave it out for the first page.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
 // RemoveAutomationStepParams defines parameters for RemoveAutomationStep.
@@ -8547,9 +8802,18 @@ type ServerInterface interface {
 	// PublishAutomation Publish an automation's changes, after confirmation
 	// (POST /v1/automations/{automation_id}/publish)
 	PublishAutomation(w http.ResponseWriter, r *http.Request, automationId AutomationId)
+	// GetAutomationReport Get an automation's report
+	// (GET /v1/automations/{automation_id}/report)
+	GetAutomationReport(w http.ResponseWriter, r *http.Request, automationId AutomationId)
 	// ResumeAutomation Resume a paused automation
 	// (POST /v1/automations/{automation_id}/resume)
 	ResumeAutomation(w http.ResponseWriter, r *http.Request, automationId AutomationId)
+	// ListAutomationRuns List an automation's runs
+	// (GET /v1/automations/{automation_id}/runs)
+	ListAutomationRuns(w http.ResponseWriter, r *http.Request, automationId AutomationId, params ListAutomationRunsParams)
+	// RemoveAutomationRun Take a contact out of an automation
+	// (DELETE /v1/automations/{automation_id}/runs/{run_id})
+	RemoveAutomationRun(w http.ResponseWriter, r *http.Request, automationId AutomationId, runId AutomationRunId)
 	// AddAutomationStep Add a step
 	// (POST /v1/automations/{automation_id}/steps)
 	AddAutomationStep(w http.ResponseWriter, r *http.Request, automationId AutomationId)
@@ -10006,6 +10270,32 @@ func (siw *ServerInterfaceWrapper) PublishAutomation(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// GetAutomationReport operation middleware
+func (siw *ServerInterfaceWrapper) GetAutomationReport(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "automation_id" -------------
+	var automationId AutomationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "automation_id", r.PathValue("automation_id"), &automationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "automation_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAutomationReport(w, r, automationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ResumeAutomation operation middleware
 func (siw *ServerInterfaceWrapper) ResumeAutomation(w http.ResponseWriter, r *http.Request) {
 
@@ -10023,6 +10313,109 @@ func (siw *ServerInterfaceWrapper) ResumeAutomation(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ResumeAutomation(w, r, automationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListAutomationRuns operation middleware
+func (siw *ServerInterfaceWrapper) ListAutomationRuns(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "automation_id" -------------
+	var automationId AutomationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "automation_id", r.PathValue("automation_id"), &automationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "automation_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListAutomationRunsParams
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAutomationRuns(w, r, automationId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RemoveAutomationRun operation middleware
+func (siw *ServerInterfaceWrapper) RemoveAutomationRun(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "automation_id" -------------
+	var automationId AutomationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "automation_id", r.PathValue("automation_id"), &automationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "automation_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "run_id" -------------
+	var runId AutomationRunId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "run_id", r.PathValue("run_id"), &runId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "run_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RemoveAutomationRun(w, r, automationId, runId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -13809,6 +14202,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/automations/{automation_id}/pause", wrapper.PauseAutomation)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/automations/{automation_id}/resume", wrapper.ResumeAutomation)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/automations/{automation_id}/discard-changes", wrapper.DiscardAutomationChanges)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/automations/{automation_id}/report", wrapper.GetAutomationReport)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/automations/{automation_id}/runs", wrapper.ListAutomationRuns)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/v1/automations/{automation_id}/runs/{run_id}", wrapper.RemoveAutomationRun)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/emails", wrapper.ListEmails)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/emails", wrapper.CreateEmail)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/v1/emails/{email_id}", wrapper.DeleteEmail)

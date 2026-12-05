@@ -26,6 +26,21 @@ type contact struct {
 	CreatedAt       time.Time         `json:"created_at"`
 	UpdatedAt       time.Time         `json:"updated_at"`
 	StatusChangedAt time.Time         `json:"status_changed_at"`
+	// Automations are the automations it's in, or was in lately; only
+	// "contacts get" has them (MG-142).
+	Automations []contactAutomation `json:"automations,omitempty"`
+}
+
+// contactAutomation is the API's ContactAutomation.
+type contactAutomation struct {
+	ID        string     `json:"id"`
+	Name      string     `json:"name"`
+	RunID     int64      `json:"run_id"`
+	Status    string     `json:"status"`
+	StepID    *string    `json:"step_id"`
+	StartedAt time.Time  `json:"started_at"`
+	EndedAt   *time.Time `json:"ended_at"`
+	EndReason *string    `json:"end_reason"`
 }
 
 type tagRef struct {
@@ -98,6 +113,20 @@ func (a *App) printContact(c contact) {
 		c.CreatedAt.Local().Format("2006-01-02 15:04"))
 	for _, k := range sortedFieldKeys(c.Fields) {
 		fmt.Fprintf(tw, "%s\t%s\n", k, c.Fields[k])
+	}
+	for i, au := range c.Automations {
+		label := ""
+		if i == 0 {
+			label = "Automations"
+		}
+		state := au.Status
+		switch {
+		case au.Status == "active" && au.StepID != nil:
+			state += ", on step " + *au.StepID
+		case au.EndReason != nil:
+			state += ", " + *au.EndReason
+		}
+		fmt.Fprintf(tw, "%s\t%s (%s; run %d)\n", label, au.Name, state, au.RunID)
 	}
 	_ = tw.Flush()
 }

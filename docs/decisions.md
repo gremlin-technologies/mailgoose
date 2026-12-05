@@ -4,6 +4,72 @@ Newest first. Each entry says who decided and whether it's confirmed. Anything
 marked **recommended** is a proposal the owner hasn't confirmed yet; treat it as
 the default until the owner does, but don't build anything hard to undo on it.
 
+## 2026-12-05: Automation reports and runs, as built (MG-142; reversible defaults)
+
+MG-142 adds `GET /v1/automations/{id}/report`, `GET
+/v1/automations/{id}/runs` and `DELETE /v1/automations/{id}/runs/{run}`,
+with `mailgoose automation report`, `automation runs [--status]` and
+`automation runs remove`, and lists a contact's automations on its `GET`
+(`automations`, shown by `contacts get`). Migration 00065 adds indexes on
+`automation_runs` (automation_id, id) and (automation_id, status, id); the
+step counts read `automation_run_steps` by its primary key from the
+automation's runs. Where the ticket and `docs/automations.md` left a
+choice, this is what was built:
+
+- **"Last 30 days" counts the runs that started in them** (a cohort):
+  `started`, and of those, how many are `active`, `completed` and
+  `exited`, so the numbers add up as all time's do. Other option: runs
+  that ended in the window for completed and exited.
+- **`exited_by_reason` lists every reason, zeros included**, so its shape
+  never changes; `waited_too_long` stays unused (MG-141).
+- **Steps are the live version's**, in path order, counted over every run
+  whichever version it was on (step ids are never reused). A step a
+  published version removed isn't listed; a draft never turned on has no
+  steps.
+- **`reached`** counts the runs with a row for the step in
+  `automation_run_steps` (carried out, or waiting on it) plus the active
+  runs on it not yet started on it, so `here_now` never exceeds it.
+  `yes` and `no` are if/else outcomes, null for other steps.
+- **A send step's numbers are its backing campaign's whole report**
+  (`report`, the CampaignReport getCampaignReport answers, links and
+  credits included) beside its `campaign_id`; null for a send step with no
+  backing campaign.
+- **Runs are listed newest first by id**, the cursor being the last id;
+  `status` filters (anything else is 400 `invalid_parameter`). A deleted
+  contact's run shows `contact_id` and `email` null.
+- **Taking a contact out** ends the run at once (`removed`). A copy it waits
+  for that's still queued is skipped (error "skipped: the contact was
+  taken out of the automation") with its credit back, as publishing
+  skips a removed step's copies, and the send step is recorded `skipped`
+  (`cancelled`); a copy already being sent goes, and its outcome is
+  recorded only if it's done; an unfinished wait stays unfinished. Doing
+  it again answers the run as it is (200); a run that completed or exited
+  otherwise is 409 `run_ended` with `details.status` and
+  `details.end_reason`; an unknown run is 404 `run_not_found`. The CLI
+  asks for `--yes`, as deletes do.
+- **Key scope:** a draft-scope key reads the report and runs; removing a
+  run changes what a live automation does, so it needs a full key, as
+  turning one on does.
+- **"Recent" on a contact's page is 30 days** (`automations.RecentRuns`):
+  for each automation, its newest run, when active or ended in the last 30
+  days, in the automations' name order. Runs of deleted automations are
+  left out (they have no name).
+- **The timing test** seeds 10,000 runs (30,000 run steps, beside another
+  automation's 2,000 runs) and takes the best of 3 reports: under 300ms,
+  or 3 seconds under the race detector (a build tag), so it doesn't flake
+  on CI; the counts are checked either way. Locally it took about 15ms.
+- **Backing campaigns' events (open since MG-138):** left as they are. The
+  pruner keeps every event of a backing campaign while it's `sending` or
+  `paused`, so a send step's all-time numbers stay whole and the if/else
+  opened and clicked conditions keep working; once one ends (its step
+  removed, or the automation deleted) it's archived 12 months after its
+  launch like any campaign. Revisit if a long-lived automation's events
+  grow too large.
+- **`run_id` is the API's first integer path parameter**, matching
+  `automation_runs.id`. A value that isn't a number is 400
+  `invalid_parameter` before the key's scope is checked, so
+  `TestDraftScope` now puts a number there instead of a uuid.
+
 ## 2026-12-05: Send steps in automation runs, as built (MG-141; reversible defaults)
 
 MG-141 connects runs to the backing campaigns: a send step queues the

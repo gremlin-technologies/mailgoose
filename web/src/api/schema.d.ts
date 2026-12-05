@@ -2514,6 +2514,89 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/automations/{automation_id}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an automation's report
+         * @description What an automation did (MG-142). `all_time` counts every run (one
+         *     contact's way through it) and `last_30_days` the runs that started
+         *     in the last 30 days: how many started, how many are `active` now,
+         *     `completed` (reached the end of a path) and `exited` (ended early),
+         *     with `exited_by_reason`. `steps` are the live version's steps in
+         *     path order, each with how many runs `reached` it (whichever version
+         *     they were on, since a step's id is never reused) and how many are
+         *     on it now (`here_now`); an if/else adds how many went down its
+         *     `yes` and `no` paths, and a send step its backing campaign's report
+         *     (`report`, the getCampaignReport numbers: copies sent, delivered,
+         *     bounced, complaints, unsubscribes, opens and clicks). A draft that
+         *     was never turned on has no steps yet. Counted when asked, from the
+         *     stored runs and events.
+         */
+        get: operations["getAutomationReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/automations/{automation_id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List an automation's runs
+         * @description The automation's runs, newest first: each contact's way through it,
+         *     with the step it's on (or stopped at), when it started and ended,
+         *     and why it ended early. `status` narrows the list to `active`,
+         *     `completed` or `exited` runs. A run whose contact was deleted since
+         *     keeps its place with `contact_id` and `email` null.
+         */
+        get: operations["listAutomationRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/automations/{automation_id}/runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Take a contact out of an automation
+         * @description Ends an active run at once, `exited` with `end_reason` `removed`:
+         *     the contact takes no more steps. If it was waiting for its copy of
+         *     an email that's still queued, the copy is skipped and its credit
+         *     given back; a copy already being sent still goes. The contact can
+         *     go through the automation again only if it allows reentry and its
+         *     trigger happens again. A run taken out before is answered as it is;
+         *     one that ended otherwise is a 409 `run_ended`. A draft-scope key
+         *     gets a 403.
+         */
+        delete: operations["removeAutomationRun"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/emails": {
         parameters: {
             query?: never;
@@ -3407,6 +3490,13 @@ export interface components {
             updated_at: string;
             /** Format: date-time */
             status_changed_at: string;
+            /**
+             * @description Only from getContact: the automations the contact is in, or
+             *     was in during the last 30 days, each with its newest run there,
+             *     by the automation's name. Automations deleted since are left
+             *     out.
+             */
+            automations?: components["schemas"]["ContactAutomation"][];
         };
         ContactCount: {
             /** @description How many contacts match. */
@@ -4016,6 +4106,122 @@ export interface components {
             version: number | null;
             /** @description Runs ended because their step isn't in the version published (`step_removed`). */
             runs_ended: number;
+        };
+        /**
+         * @description `active` is on its way through the steps; `completed` reached the
+         *     end of a path; `exited` ended early, and its `end_reason` says why.
+         * @enum {string}
+         */
+        AutomationRunStatus: "active" | "completed" | "exited";
+        /**
+         * @description Why a run ended early: its contact unsubscribed, bounced,
+         *     complained, was moved back to unconfirmed or was deleted; it was
+         *     taken out (`removed`, removeAutomationRun); the automation was
+         *     deleted; or a published version no longer had its step.
+         *     `waited_too_long` isn't used yet.
+         * @enum {string}
+         */
+        AutomationEndReason: "contact_unsubscribed" | "contact_bounced" | "contact_complained" | "contact_unconfirmed" | "contact_deleted" | "removed" | "automation_deleted" | "step_removed" | "waited_too_long";
+        /** @description Runs counted by status; `active`, `completed` and `exited` add up to `started`. */
+        AutomationRunCounts: {
+            started: number;
+            /** @description Still on their way through the steps. */
+            active: number;
+            /** @description Reached the end of a path. */
+            completed: number;
+            /** @description Ended early. */
+            exited: number;
+            /** @description The exited runs by `end_reason`, every reason present. */
+            exited_by_reason: {
+                contact_unsubscribed: number;
+                contact_bounced: number;
+                contact_complained: number;
+                contact_unconfirmed: number;
+                contact_deleted: number;
+                removed: number;
+                automation_deleted: number;
+                step_removed: number;
+                waited_too_long: number;
+            };
+        };
+        AutomationStepReport: {
+            step_id: components["schemas"]["AutomationStepId"];
+            /** @enum {string} */
+            type: "send_email" | "wait" | "add_tag" | "remove_tag" | "branch";
+            /** @description Runs that got to the step, over every version. */
+            reached: number;
+            /** @description Active runs on the step now (waiting, or about to carry it out). */
+            here_now: number;
+            /** @description An if/else's runs that went down its Yes path; null for any other step. */
+            yes: number | null;
+            /** @description An if/else's runs that went down its No path; null for any other step. */
+            no: number | null;
+            /**
+             * Format: uuid
+             * @description A send step's backing campaign; null for any other step.
+             */
+            campaign_id: string | null;
+            /** @description A send step's backing campaign's report; null for any other step. */
+            report: components["schemas"]["CampaignReport"] | null;
+        };
+        AutomationReport: {
+            /** Format: uuid */
+            automation_id: string;
+            status: components["schemas"]["AutomationStatus"];
+            /** @description The live version, whose steps `steps` are; null until the automation is first turned on. */
+            live_version: number | null;
+            all_time: components["schemas"]["AutomationRunCounts"];
+            last_30_days: components["schemas"]["AutomationRunCounts"];
+            /** @description The live version's steps, in path order (each if/else followed by its Yes path, then its No path). */
+            steps: components["schemas"]["AutomationStepReport"][];
+            /** Format: date-time */
+            as_of: string;
+        };
+        /** @description One contact's way through an automation. */
+        AutomationRun: {
+            /** Format: int64 */
+            id: number;
+            /** Format: uuid */
+            automation_id: string;
+            /**
+             * Format: uuid
+             * @description Null once the contact is deleted.
+             */
+            contact_id: string | null;
+            /** @description The contact's address; null once it's deleted. */
+            email: string | null;
+            status: components["schemas"]["AutomationRunStatus"];
+            /** @description The step an active run is on, or an exited one stopped at; null for a completed run. */
+            step_id: components["schemas"]["AutomationStepId"] | null;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            ended_at: string | null;
+            /** @description Why an exited run ended; null otherwise. */
+            end_reason: components["schemas"]["AutomationEndReason"] | null;
+        };
+        AutomationRunList: {
+            data: components["schemas"]["AutomationRun"][];
+            next_cursor: string | null;
+        };
+        /** @description An automation the contact is in, or was in lately, with its newest run there. */
+        ContactAutomation: {
+            /**
+             * Format: uuid
+             * @description The automation's id.
+             */
+            id: string;
+            name: string;
+            /** Format: int64 */
+            run_id: number;
+            status: components["schemas"]["AutomationRunStatus"];
+            /** @description The step the run is on, or stopped at; null once it completed. */
+            step_id: components["schemas"]["AutomationStepId"] | null;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            ended_at: string | null;
+            end_reason: components["schemas"]["AutomationEndReason"] | null;
         };
         /** @description An automation, by id and name. */
         AutomationRef: {
@@ -7456,6 +7662,32 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
+        /**
+         * @description `not_found`: no automation with that id in this account;
+         *     `run_not_found`: the automation has no run with that id.
+         */
+        AutomationRunNotFound: {
+            headers: {
+                "X-Request-Id": components["headers"]["X-Request-Id"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /**
+         * @description `run_ended`: the run already ended (completed, or exited for
+         *     another reason); `details.status` and `details.end_reason` say how.
+         */
+        AutomationRunEnded: {
+            headers: {
+                "X-Request-Id": components["headers"]["X-Request-Id"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
         /** @description `automation_active`: the automation is on; pause it before deleting it. */
         AutomationActive: {
             headers: {
@@ -8349,6 +8581,10 @@ export interface components {
         AutomationId: string;
         /** @description The step's `id`. */
         AutomationStepIdParam: components["schemas"]["AutomationStepId"];
+        /** @description The run's `id`. */
+        AutomationRunId: number;
+        /** @description Only runs with this status. */
+        AutomationRunStatusFilter: components["schemas"]["AutomationRunStatus"];
         /** @description The account's `id`. */
         AccountId: string;
         /** @description The test address's `id`. */
@@ -12247,6 +12483,103 @@ export interface operations {
             403: components["responses"]["CrossOrigin"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["AutomationStatusConflict"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getAutomationReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The automation's `id`. */
+                automation_id: components["parameters"]["AutomationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The report. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationReport"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listAutomationRuns: {
+        parameters: {
+            query?: {
+                /** @description Only runs with this status. */
+                status?: components["parameters"]["AutomationRunStatusFilter"];
+                /** @description Items per page. */
+                limit?: components["parameters"]["Limit"];
+                /** @description The `next_cursor` of the previous page. Leave it out for the first page. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path: {
+                /** @description The automation's `id`. */
+                automation_id: components["parameters"]["AutomationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of runs. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationRunList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    removeAutomationRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The automation's `id`. */
+                automation_id: components["parameters"]["AutomationId"];
+                /** @description The run's `id`. */
+                run_id: components["parameters"]["AutomationRunId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run, ended. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationRun"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["AutomationRunNotFound"];
+            409: components["responses"]["AutomationRunEnded"];
             429: components["responses"]["TooManyRequests"];
             503: components["responses"]["ServiceUnavailable"];
         };

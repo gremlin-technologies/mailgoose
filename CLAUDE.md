@@ -92,6 +92,12 @@ scope; they only show where an idea came from.
   hourly, the owner hears once a day per automation, and after 7 days the
   step is skipped (`no_credits`); a held copy skipped after 7 days moves
   the run on (`waited_too_long`).
+  MG-142 (Dec 5): `GET …/report` counts runs (all time, and those
+  started in the last 30 days) and each live step (reached, here now,
+  Yes/No, a send step's campaign report); `GET …/runs` lists runs newest
+  first; `DELETE …/runs/{run}` (full key) ends one `removed`, skipping its
+  queued copy with the credit back; a contact's `GET` lists its
+  `automations` (active, or ended in 30 days); indexes in 00065.
 - Form builder (Dec 4, owner ask; spec proposed): signup forms become a
   list of blocks edited by drag and drop with the email designer's shared
   parts (`web/src/builder/`): email, names, contact fields (text or

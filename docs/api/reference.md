@@ -3096,7 +3096,7 @@ Responses:
 `GET /v1/automations`
 
 - Operation: `listAutomations`
-- CLI: `mailgoose automation activate`, `mailgoose automation delete`, `mailgoose automation discard-changes`, `mailgoose automation export`, `mailgoose automation get`, `mailgoose automation import`, `mailgoose automation list`, `mailgoose automation pause`, `mailgoose automation publish`, `mailgoose automation rename`, `mailgoose automation resume`, `mailgoose automation step add`, `mailgoose automation step move`, `mailgoose automation step remove`, `mailgoose automation step update`, `mailgoose automation trigger`, `mailgoose automation update`
+- CLI: `mailgoose automation activate`, `mailgoose automation delete`, `mailgoose automation discard-changes`, `mailgoose automation export`, `mailgoose automation get`, `mailgoose automation import`, `mailgoose automation list`, `mailgoose automation pause`, `mailgoose automation publish`, `mailgoose automation rename`, `mailgoose automation report`, `mailgoose automation resume`, `mailgoose automation runs`, `mailgoose automation runs remove`, `mailgoose automation step add`, `mailgoose automation step move`, `mailgoose automation step remove`, `mailgoose automation step update`, `mailgoose automation trigger`, `mailgoose automation update`
 
 The account's automations by name, each with its draft, its live
 version (null until it's first turned on) and the draft's
@@ -3155,7 +3155,7 @@ Responses:
 `GET /v1/automations/{automation_id}`
 
 - Operation: `getAutomation`
-- CLI: `mailgoose automation get`, `mailgoose automation import`, `mailgoose automation step add`, `mailgoose automation step move`, `mailgoose automation step remove`, `mailgoose automation step update`
+- CLI: `mailgoose automation get`, `mailgoose automation import`, `mailgoose automation report`, `mailgoose automation step add`, `mailgoose automation step move`, `mailgoose automation step remove`, `mailgoose automation step update`
 
 The automation's draft, its live version (null until it's first
 turned on) and the draft's `problems`: each gap to fill before it
@@ -3638,6 +3638,107 @@ Responses:
 - `403`: `cross_origin_request`: a browser sent this from another site. Only the web app's own origin may change things with a session cookie. [Error](#schema-error)
 - `404`: `not_found`: there's no such thing in this account. [Error](#schema-error)
 - `409`: `automation_status`: the automation's status doesn't allow it, such as pausing a draft; `details.status` is its status. [Error](#schema-error)
+- `429`: Rate limited (`rate_limited`), or, for an emailed code, too many wrong codes for the address (`too_many_wrong_codes`). [Error](#schema-error)
+- `503`: `service_unavailable`: a dependency the endpoint needs (the database, or Amazon SES for domains) isn't configured or reachable. Try again later. [Error](#schema-error)
+
+<a id="op-getautomationreport"></a>
+
+### Get an automation's report
+
+`GET /v1/automations/{automation_id}/report`
+
+- Operation: `getAutomationReport`
+- CLI: `mailgoose automation report`
+
+What an automation did (MG-142). `all_time` counts every run (one
+contact's way through it) and `last_30_days` the runs that started
+in the last 30 days: how many started, how many are `active` now,
+`completed` (reached the end of a path) and `exited` (ended early),
+with `exited_by_reason`. `steps` are the live version's steps in
+path order, each with how many runs `reached` it (whichever version
+they were on, since a step's id is never reused) and how many are
+on it now (`here_now`); an if/else adds how many went down its
+`yes` and `no` paths, and a send step its backing campaign's report
+(`report`, the getCampaignReport numbers: copies sent, delivered,
+bounced, complaints, unsubscribes, opens and clicks). A draft that
+was never turned on has no steps yet. Counted when asked, from the
+stored runs and events.
+
+| Parameter | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `automation_id` | path | string (uuid) | yes | The automation's `id`. |
+
+Responses:
+
+- `200`: The report. [AutomationReport](#schema-automationreport)
+- `401`: `unauthenticated`: no API key or session cookie, or the session has ended. `invalid_api_key`: the key is wrong or revoked. [Error](#schema-error)
+- `404`: `not_found`: there's no such thing in this account. [Error](#schema-error)
+- `429`: Rate limited (`rate_limited`), or, for an emailed code, too many wrong codes for the address (`too_many_wrong_codes`). [Error](#schema-error)
+- `503`: `service_unavailable`: a dependency the endpoint needs (the database, or Amazon SES for domains) isn't configured or reachable. Try again later. [Error](#schema-error)
+
+<a id="op-listautomationruns"></a>
+
+### List an automation's runs
+
+`GET /v1/automations/{automation_id}/runs`
+
+- Operation: `listAutomationRuns`
+- CLI: `mailgoose automation runs`
+
+The automation's runs, newest first: each contact's way through it,
+with the step it's on (or stopped at), when it started and ended,
+and why it ended early. `status` narrows the list to `active`,
+`completed` or `exited` runs. A run whose contact was deleted since
+keeps its place with `contact_id` and `email` null.
+
+| Parameter | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `automation_id` | path | string (uuid) | yes | The automation's `id`. |
+| `status` | query | [AutomationRunStatus](#schema-automationrunstatus) |  | Only runs with this status. |
+| `limit` | query | integer |  | Items per page. |
+| `cursor` | query | string |  | The `next_cursor` of the previous page. Leave it out for the first page. |
+
+Responses:
+
+- `200`: A page of runs. [AutomationRunList](#schema-automationrunlist)
+- `400`: The request is malformed. [Error](#schema-error)
+- `401`: `unauthenticated`: no API key or session cookie, or the session has ended. `invalid_api_key`: the key is wrong or revoked. [Error](#schema-error)
+- `404`: `not_found`: there's no such thing in this account. [Error](#schema-error)
+- `429`: Rate limited (`rate_limited`), or, for an emailed code, too many wrong codes for the address (`too_many_wrong_codes`). [Error](#schema-error)
+- `503`: `service_unavailable`: a dependency the endpoint needs (the database, or Amazon SES for domains) isn't configured or reachable. Try again later. [Error](#schema-error)
+
+<a id="op-removeautomationrun"></a>
+
+### Take a contact out of an automation
+
+`DELETE /v1/automations/{automation_id}/runs/{run_id}`
+
+- Operation: `removeAutomationRun`
+- CLI: `mailgoose automation runs remove`
+- Needs a `full`-scope key
+
+Ends an active run at once, `exited` with `end_reason` `removed`:
+the contact takes no more steps. If it was waiting for its copy of
+an email that's still queued, the copy is skipped and its credit
+given back; a copy already being sent still goes. The contact can
+go through the automation again only if it allows reentry and its
+trigger happens again. A run taken out before is answered as it is;
+one that ended otherwise is a 409 `run_ended`. A draft-scope key
+gets a 403.
+
+| Parameter | In | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| `automation_id` | path | string (uuid) | yes | The automation's `id`. |
+| `run_id` | path | integer | yes | The run's `id`. |
+
+Responses:
+
+- `200`: The run, ended. [AutomationRun](#schema-automationrun)
+- `400`: The request is malformed. [Error](#schema-error)
+- `401`: `unauthenticated`: no API key or session cookie, or the session has ended. `invalid_api_key`: the key is wrong or revoked. [Error](#schema-error)
+- `403`: `insufficient_scope`: a draft-scope key can't do this; use a full-scope key or the web app. `cross_origin_request`: a browser sent this from another site. `admin_only`: only a signed-in mailgoose admin can do this. `account_suspended`: the account is suspended; see the API's description for what it can still do. [Error](#schema-error)
+- `404`: `not_found`: no automation with that id in this account; `run_not_found`: the automation has no run with that id. [Error](#schema-error)
+- `409`: `run_ended`: the run already ended (completed, or exited for another reason); `details.status` and `details.end_reason` say how. [Error](#schema-error)
 - `429`: Rate limited (`rate_limited`), or, for an emailed code, too many wrong codes for the address (`too_many_wrong_codes`). [Error](#schema-error)
 - `503`: `service_unavailable`: a dependency the endpoint needs (the database, or Amazon SES for domains) isn't configured or reachable. Try again later. [Error](#schema-error)
 
@@ -4983,6 +5084,7 @@ Type: string: one of `form`, `import`, `api`, `manual`
 | `created_at` | string (date-time) | yes |  |
 | `updated_at` | string (date-time) | yes |  |
 | `status_changed_at` | string (date-time) | yes |  |
+| `automations` | array of [ContactAutomation](#schema-contactautomation) |  | Only from getContact: the automations the contact is in, or was in during the last 30 days, each with its newest run there, by the automation's name. Automations deleted since are left out. |
 
 <a id="schema-contactcount"></a>
 
@@ -5544,6 +5646,114 @@ A send step of the live version and the email it sends, as published.
 | `published` | boolean | yes | Whether a version was published now. False for a resume with no changes, or one of an automation that was already active. |
 | `version` | integer or null | yes | The version published now; null when none was. |
 | `runs_ended` | integer | yes | Runs ended because their step isn't in the version published (`step_removed`). |
+
+<a id="schema-automationrunstatus"></a>
+
+### AutomationRunStatus
+
+`active` is on its way through the steps; `completed` reached the
+end of a path; `exited` ended early, and its `end_reason` says why.
+
+Type: string: one of `active`, `completed`, `exited`
+
+<a id="schema-automationendreason"></a>
+
+### AutomationEndReason
+
+Why a run ended early: its contact unsubscribed, bounced,
+complained, was moved back to unconfirmed or was deleted; it was
+taken out (`removed`, removeAutomationRun); the automation was
+deleted; or a published version no longer had its step.
+`waited_too_long` isn't used yet.
+
+Type: string: one of `contact_unsubscribed`, `contact_bounced`, `contact_complained`, `contact_unconfirmed`, `contact_deleted`, `removed`, `automation_deleted`, `step_removed`, `waited_too_long`
+
+<a id="schema-automationruncounts"></a>
+
+### AutomationRunCounts
+
+Runs counted by status; `active`, `completed` and `exited` add up to `started`.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `started` | integer | yes |  |
+| `active` | integer | yes | Still on their way through the steps. |
+| `completed` | integer | yes | Reached the end of a path. |
+| `exited` | integer | yes | Ended early. |
+| `exited_by_reason` | object | yes | The exited runs by `end_reason`, every reason present. |
+
+<a id="schema-automationstepreport"></a>
+
+### AutomationStepReport
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `step_id` | [AutomationStepId](#schema-automationstepid) | yes |  |
+| `type` | string: one of `send_email`, `wait`, `add_tag`, `remove_tag`, `branch` | yes |  |
+| `reached` | integer | yes | Runs that got to the step, over every version. |
+| `here_now` | integer | yes | Active runs on the step now (waiting, or about to carry it out). |
+| `yes` | integer or null | yes | An if/else's runs that went down its Yes path; null for any other step. |
+| `no` | integer or null | yes | An if/else's runs that went down its No path; null for any other step. |
+| `campaign_id` | string (uuid) or null | yes | A send step's backing campaign; null for any other step. |
+| `report` | [CampaignReport](#schema-campaignreport) or null | yes | A send step's backing campaign's report; null for any other step. |
+
+<a id="schema-automationreport"></a>
+
+### AutomationReport
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `automation_id` | string (uuid) | yes |  |
+| `status` | [AutomationStatus](#schema-automationstatus) | yes |  |
+| `live_version` | integer or null | yes | The live version, whose steps `steps` are; null until the automation is first turned on. |
+| `all_time` | [AutomationRunCounts](#schema-automationruncounts) | yes |  |
+| `last_30_days` | [AutomationRunCounts](#schema-automationruncounts) | yes |  |
+| `steps` | array of [AutomationStepReport](#schema-automationstepreport) | yes | The live version's steps, in path order (each if/else followed by its Yes path, then its No path). |
+| `as_of` | string (date-time) | yes |  |
+
+<a id="schema-automationrun"></a>
+
+### AutomationRun
+
+One contact's way through an automation.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | integer | yes |  |
+| `automation_id` | string (uuid) | yes |  |
+| `contact_id` | string (uuid) or null | yes | Null once the contact is deleted. |
+| `email` | string or null | yes | The contact's address; null once it's deleted. |
+| `status` | [AutomationRunStatus](#schema-automationrunstatus) | yes |  |
+| `step_id` | [AutomationStepId](#schema-automationstepid) or null | yes | The step an active run is on, or an exited one stopped at; null for a completed run. |
+| `started_at` | string (date-time) | yes |  |
+| `ended_at` | string (date-time) or null | yes |  |
+| `end_reason` | [AutomationEndReason](#schema-automationendreason) or null | yes | Why an exited run ended; null otherwise. |
+
+<a id="schema-automationrunlist"></a>
+
+### AutomationRunList
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `data` | array of [AutomationRun](#schema-automationrun) | yes |  |
+| `next_cursor` | string or null | yes |  |
+
+<a id="schema-contactautomation"></a>
+
+### ContactAutomation
+
+An automation the contact is in, or was in lately, with its newest run there.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | string (uuid) | yes | The automation's id. |
+| `name` | string | yes |  |
+| `run_id` | integer | yes |  |
+| `status` | [AutomationRunStatus](#schema-automationrunstatus) | yes |  |
+| `step_id` | [AutomationStepId](#schema-automationstepid) or null | yes | The step the run is on, or stopped at; null once it completed. |
+| `started_at` | string (date-time) | yes |  |
+| `ended_at` | string (date-time) or null | yes |  |
+| `end_reason` | [AutomationEndReason](#schema-automationendreason) or null | yes |  |
 
 <a id="schema-automationref"></a>
 
