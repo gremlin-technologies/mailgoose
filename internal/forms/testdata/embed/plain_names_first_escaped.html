@@ -1,0 +1,55 @@
+<form class="mg-form" data-mg-form="3f1c9a2e-6b7d-4c1e-9f0a-1b2c3d4e5f60" action="https://app.mailgoose.example/f/3f1c9a2e-6b7d-4c1e-9f0a-1b2c3d4e5f60" method="post" accept-charset="utf-8">
+  <label class="mg-field">Name &#34;please&#34; &lt;b&gt;
+    <input type="text" name="first_name" autocomplete="given-name">
+  </label>
+  <label class="mg-field">Surname &amp; family
+    <input type="text" name="last_name" autocomplete="family-name" required>
+  </label>
+  <label class="mg-field">Your email
+    <input type="email" name="email" autocomplete="email" required>
+  </label>
+  <div class="mg-hp" aria-hidden="true"><label>Leave this empty<input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
+  <input type="hidden" name="_mg_ts" value="1800000000.PIIBerX-YCs8wS7qLdY_kGvWKcb0HwSHYeopNXm4JgU">
+  <button type="submit" class="mg-button">Join &amp; save</button>
+  <p class="mg-note" role="status" hidden></p>
+</form>
+<style>
+.mg-form{display:grid;gap:12px;max-width:420px;font:inherit;color:inherit}
+.mg-form .mg-field{display:grid;gap:4px}
+.mg-form input{font:inherit;padding:10px 12px;border:1px solid #c8c8d0;border-radius:6px}
+.mg-form .mg-button{font:inherit;font-weight:600;padding:10px 16px;border:0;border-radius:6px;background:#5562a3;color:#fff;cursor:pointer}
+.mg-form .mg-button[disabled]{opacity:.6;cursor:default}
+.mg-form .mg-hp{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
+</style>
+<!-- script -->
+<script>
+(function () {
+  var form = document.querySelector('form[data-mg-form="3f1c9a2e-6b7d-4c1e-9f0a-1b2c3d4e5f60"]');
+  if (!form || !window.fetch || !window.URLSearchParams || !window.FormData) return;
+  var opened = Date.now();
+  form.addEventListener('submit', function (event) {
+    event.preventDefault();
+    var data = new URLSearchParams(new FormData(form));
+    data.set('_mg_ms', String(Date.now() - opened));
+    var button = form.querySelector('.mg-button');
+    var note = form.querySelector('.mg-note');
+    button.disabled = true;
+    fetch(form.action, { method: 'POST', body: data, headers: { Accept: 'application/json' } })
+      .then(function (res) {
+        return res.json().then(function (body) { return { ok: res.ok, body: body }; });
+      })
+      .then(function (res) {
+        if (res.ok && res.body.redirect_url) {
+          window.location.href = res.body.redirect_url;
+          return;
+        }
+        note.textContent = res.ok ? res.body.message
+          : (res.body.error && res.body.error.message) || 'Something went wrong. Please try again.';
+        note.hidden = false;
+        button.disabled = false;
+        if (res.ok) form.reset();
+      })
+      .catch(function () { form.submit(); });
+  });
+})();
+</script>

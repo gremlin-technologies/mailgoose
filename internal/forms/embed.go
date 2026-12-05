@@ -1,7 +1,6 @@
 package forms
 
 import (
-	"html"
 	"strings"
 	"time"
 )
@@ -35,10 +34,12 @@ type Embed struct {
 }
 
 // MakeEmbed builds the embed code for a form that posts to baseURL (the
-// app's public URL, without a trailing slash), stamped with now.
+// app's public URL, without a trailing slash), stamped with now. It draws
+// the form's blocks in order (MG-150, docs/form-builder.md "Embed code");
+// a form of email, names and a button alone, with the default width and
+// button, renders exactly as forms did before blocks.
 func MakeEmbed(f *Form, baseURL string, now time.Time) Embed {
 	action := baseURL + ActionPath(f.ID)
-	esc := html.EscapeString
 	var b strings.Builder
 	w := func(parts ...string) {
 		for _, p := range parts {
@@ -46,21 +47,16 @@ func MakeEmbed(f *Form, baseURL string, now time.Time) Embed {
 		}
 	}
 	w(`<form class="mg-form" data-mg-form="`, esc(f.ID), `" action="`, esc(action), `" method="post" accept-charset="utf-8">`, "\n")
-	for _, fl := range f.Fields {
-		typ, auto := "text", "given-name"
-		switch fl.Name {
-		case FieldEmail:
-			typ, auto = "email", "email"
-		case FieldLastName:
-			auto = "family-name"
+	marks := marksRequired(f.Blocks)
+	used := map[string]bool{}
+	var button *Block
+	for i := range f.Blocks {
+		bl := &f.Blocks[i]
+		if bl.Type == BlockButton {
+			button = bl
+			continue
 		}
-		req := ""
-		if fl.Required {
-			req = " required"
-		}
-		w(`  <label class="mg-field">`, esc(fl.Label), "\n",
-			`    <input type="`, typ, `" name="`, fl.Name, `" autocomplete="`, auto, `"`, req, ">\n",
-			"  </label>\n")
+		writeBlock(w, bl, marks, used)
 	}
 	// The honeypot: off screen, skipped by the keyboard and by screen
 	// readers, so only a bot fills it in.
@@ -71,15 +67,13 @@ func MakeEmbed(f *Form, baseURL string, now time.Time) Embed {
 	w(`  <p class="mg-note" role="status" hidden></p>`, "\n")
 	w("</form>\n")
 	// Basic styling that takes the site's own fonts and colors.
-	w(`<style>
-.mg-form{display:grid;gap:12px;max-width:420px;font:inherit;color:inherit}
-.mg-form .mg-field{display:grid;gap:4px}
-.mg-form input{font:inherit;padding:10px 12px;border:1px solid #c8c8d0;border-radius:6px}
-.mg-form .mg-button{font:inherit;font-weight:600;padding:10px 16px;border:0;border-radius:6px;background:#5562a3;color:#fff;cursor:pointer}
-.mg-form .mg-button[disabled]{opacity:.6;cursor:default}
-.mg-form .mg-hp{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
-</style>
-`)
+	w(baseStyle)
+	for _, r := range extraStyles {
+		if used[r.element] {
+			w(r.css, "\n")
+		}
+	}
+	w(formStyle(f, button), "</style>\n")
 	script := `<script>
 (function () {
   var form = document.querySelector('form[data-mg-form="` + f.ID + `"]');

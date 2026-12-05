@@ -535,12 +535,115 @@ func TestSignupPagesWithoutADatabase(t *testing.T) {
 }
 
 func TestFormPostJSONFields(t *testing.T) {
-	var b formPost
-	if err := json.Unmarshal([]byte(`{"_mg_ms":1500}`), &b); err != nil {
+	for body, want := range map[string]formPost{
+		`{"_mg_ms":1500, "email": "ann@example.com", "tags": ["a", "b"], "consent": true, "field_company": "Acme", "field_size": 3}`: {
+			Email: "ann@example.com", Tags: []string{"a", "b"}, Consent: forms.ConsentValue,
+			Fields: map[string]string{"company": "Acme", "size": ""}},
+		`{"_mg_ms":"1500", "tags": "a", "consent": "yes", "field_": "x"}`: {Tags: []string{"a"}, Consent: "yes"},
+		`{"_mg_ms":1500, "tags": 5, "consent": false}`:                    {},
+	} {
+		r := httptest.NewRequest(http.MethodPost, "/f/x", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		b, err := readFormPost(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if e := b.elapsed(); e == nil || *e != 1500*time.Millisecond {
+			t.Errorf("%s: elapsed %v", body, e)
+		}
+		b.ElapsedMS = nil
+		got, _ := json.Marshal(b)
+		wantJSON, _ := json.Marshal(want)
+		if string(got) != string(wantJSON) {
+			t.Errorf("%s:\n got %s\nwant %s", body, got, wantJSON)
+		}
+	}
+}
+
+// TestFormSignupBlocks: the embed code of a form with every field block
+// posts names the endpoint takes, as a plain form and as JSON (MG-150).
+func TestFormSignupBlocks(t *testing.T) {
+	f := newSignupFixture(t, `{"name": "Footer", "double_opt_in": false}`)
+	ctx := t.Context()
+	for _, k := range []string{"company", "size", "origin"} {
+		if _, err := f.db.Exec(ctx, `INSERT INTO contact_fields (account_id, key, name, created_at, updated_at) VALUES ($1, $2, $2, now(), now())`, f.acc, k); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var news, deals string
+	if err := f.db.QueryRow(ctx, `INSERT INTO tags (account_id, name) VALUES ($1, 'news') RETURNING id`, f.acc).Scan(&news); err != nil {
 		t.Fatal(err)
 	}
-	if e := b.elapsed(); e == nil || *e != 1500*time.Millisecond {
-		t.Fatalf("elapsed %v", e)
+	if err := f.db.QueryRow(ctx, `INSERT INTO tags (account_id, name) VALUES ($1, 'deals') RETURNING id`, f.acc).Scan(&deals); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	f.h.ServeHTTP(rec, bearer(jsonRequest(http.MethodPatch, "/v1/forms/"+f.form, `{"blocks": [
+		{"type": "email"},
+		{"type": "field", "key": "company", "label": "Company"},
+		{"type": "field", "key": "size", "input": "dropdown", "label": "Team size", "required": true, "options": ["Small", "Large"]},
+		{"type": "tag_choices", "required": true, "choices": [{"tag_id": "`+news+`"}, {"tag_id": "`+deals+`"}]},
+		{"type": "consent", "text": "I agree."},
+		{"type": "hidden", "key": "origin", "value": "footer"},
+		{"type": "button", "text": "Join"}]}`))(t))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("patch: %d %s", rec.Code, rec.Body)
+	}
+
+	// The embed code names each input as the endpoint reads it, and has no
+	// input for the hidden value.
+	rec = httptest.NewRecorder()
+	f.h.ServeHTTP(rec, bearer(func(*testing.T) *http.Request {
+		return httptest.NewRequest(http.MethodGet, "/v1/forms/"+f.form+"/embed", nil)
+	})(t))
+	embed := decode[map[string]any](t, rec)["html"].(string)
+	for _, want := range []string{`name="field_company"`, `<select name="field_size" required>`, `name="tags" value="` + news + `"`,
+		`name="consent" value="yes" required`, "<legend>I&#39;m interested in (required)</legend>", "Team size (required)"} {
+		if !strings.Contains(embed, want) {
+			t.Errorf("embed lacks %s:\n%s", want, embed)
+		}
+	}
+	if strings.Contains(embed, "origin") || strings.Contains(embed, "footer") {
+		t.Errorf("embed shows the hidden value:\n%s", embed)
+	}
+
+	// A plain form post, with tags repeated and a try at the hidden value.
+	vals := f.values("ann@example.com")
+	vals["field_company"] = []string{"Acme"}
+	vals["field_size"] = []string{"Large"}
+	vals["field_origin"] = []string{"forged"}
+	vals["tags"] = []string{news, deals}
+	vals["consent"] = []string{"yes"}
+	if rec := f.post(vals, "192.0.2.1"); rec.Code != http.StatusOK {
+		t.Fatalf("post: %d %s", rec.Code, rec.Body)
+	}
+	var fields map[string]string
+	var tags int
+	if err := f.db.QueryRow(ctx, `SELECT fields, (SELECT count(*) FROM contact_tags ct WHERE ct.contact_id = c.id) FROM contacts c WHERE account_id = $1 AND email = 'ann@example.com'`,
+		f.acc).Scan(&fields, &tags); err != nil {
+		t.Fatal(err)
+	}
+	if fields["company"] != "Acme" || fields["size"] != "Large" || fields["origin"] != "footer" || len(fields) != 3 || tags != 2 {
+		t.Errorf("ann: fields %v, %d tags", fields, tags)
+	}
+
+	// JSON, missing the consent: refused, naming the field.
+	body := `{"email": "bo@example.com", "field_size": "Small", "tags": ["` + news + `"], "_mg_ts": "` + forms.Stamp(f.key, f.form, time.Now().Add(-time.Hour)) + `", "_mg_ms": 4000}`
+	r := httptest.NewRequest(http.MethodPost, forms.ActionPath(f.form), strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	r.RemoteAddr = "192.0.2.2:40000"
+	rec = httptest.NewRecorder()
+	f.h.ServeHTTP(rec, r)
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `"field":"consent"`) {
+		t.Errorf("no consent: %d %s", rec.Code, rec.Body)
+	}
+	r = httptest.NewRequest(http.MethodPost, forms.ActionPath(f.form), strings.NewReader(strings.Replace(body, `"email"`, `"consent": true, "email"`, 1)))
+	r.Header.Set("Content-Type", "application/json")
+	r.RemoteAddr = "192.0.2.2:40000"
+	rec = httptest.NewRecorder()
+	f.h.ServeHTTP(rec, r)
+	if rec.Code != http.StatusOK || f.status(t, "bo@example.com") != contacts.StatusSubscribed {
+		t.Errorf("JSON post: %d %s", rec.Code, rec.Body)
 	}
 }
 

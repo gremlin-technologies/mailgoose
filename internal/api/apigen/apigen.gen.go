@@ -4147,7 +4147,7 @@ type ContactData struct {
 		Ip     *string                   `json:"ip"`
 		Source ContactDataConsentsSource `json:"source"`
 
-		// Wording For a form, what it showed: `form_name`, `fields` (their labels), `button_text`, `double_opt_in`, and with double opt-in `confirm_subject` and `confirm_text`. For an import, `list_source`, `list_source_detail` and `file_name`.
+		// Wording For a form, what it showed: `form_name`, `fields` (the labels of its email, name and contact fields, in order), `tag_choices` (each block's `question`, its `choices`' labels and `required`) and `consent` (its text) when it had them, `button_text`, `double_opt_in`, and with double opt-in `confirm_subject` and `confirm_text`. For an import, `list_source`, `list_source_detail` and `file_name`.
 		Wording map[string]interface{} `json:"wording"`
 	} `json:"consents"`
 	Contact Contact `json:"contact"`

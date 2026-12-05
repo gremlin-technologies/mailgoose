@@ -3,6 +3,9 @@ package contacts
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -14,7 +17,11 @@ type SignUpInput struct {
 	Email     string
 	FirstName *string
 	LastName  *string
-	// TagIDs are the form's tags.
+	// Fields are contact field values by key, already checked: what the
+	// form's fields posted and its hidden values (MG-150). A key that's no
+	// longer one of the account's fields is left out.
+	Fields map[string]string
+	// TagIDs are the form's tags and the tag choices ticked.
 	TagIDs []string
 	// DoubleOptIn makes a new contact unconfirmed until it confirms.
 	DoubleOptIn bool
@@ -60,6 +67,10 @@ func SignUp(ctx context.Context, tx pgx.Tx, accountID string, in SignUpInput) (*
 	if err := ensureFormRoom(ctx, tx, accountID, 1); err != nil {
 		return nil, err
 	}
+	fields, err := signupFields(ctx, tx, accountID, in.Fields)
+	if err != nil {
+		return nil, err
+	}
 	res := &SignUpResult{}
 	// Two signups for the same new address can race: both miss the lock
 	// below, and the second insert finds the first's row. It then takes
@@ -70,7 +81,7 @@ func SignUp(ctx context.Context, tx pgx.Tx, accountID string, in SignUpInput) (*
 		if !errors.Is(err, pgx.ErrNoRows) {
 			break
 		}
-		created, err := insertSignup(ctx, tx, accountID, in, first, last, res)
+		created, err := insertSignup(ctx, tx, accountID, in, first, last, fields, res)
 		if err != nil {
 			return nil, err
 		}
@@ -84,12 +95,16 @@ func SignUp(ctx context.Context, tx pgx.Tx, accountID string, in SignUpInput) (*
 	case err != nil:
 		return nil, err
 	default:
-		// Names fill gaps only: anyone can type an address into a form.
+		// Names and field values fill gaps only: anyone can type an
+		// address into a form. In jsonb's ||, the right side's keys win,
+		// so the values the contact has stay.
 		if _, err := tx.Exec(ctx, `
 			UPDATE contacts SET first_name = COALESCE(first_name, $2), last_name = COALESCE(last_name, $3),
+				fields = $5::jsonb || fields,
 				updated_at = CASE WHEN (first_name IS NULL AND $2::text IS NOT NULL) OR (last_name IS NULL AND $3::text IS NOT NULL)
+					OR ($5::jsonb || fields) <> fields
 					THEN $4 ELSE updated_at END
-			WHERE id = $1`, res.ContactID, first, last, in.Now); err != nil {
+			WHERE id = $1`, res.ContactID, first, last, in.Now, fields); err != nil {
 			return nil, err
 		}
 	}
@@ -117,7 +132,7 @@ func SignUp(ctx context.Context, tx pgx.Tx, accountID string, in SignUpInput) (*
 // insertSignup adds the new contact for a signup and reports whether it
 // did. false means another signup added the address first; res is left
 // for the caller to read the existing contact into.
-func insertSignup(ctx context.Context, tx pgx.Tx, accountID string, in SignUpInput, first, last *string, res *SignUpResult) (bool, error) {
+func insertSignup(ctx context.Context, tx pgx.Tx, accountID string, in SignUpInput, first, last *string, fields map[string]string, res *SignUpResult) (bool, error) {
 	reason, err := takeSuppression(ctx, tx, accountID, in.Email)
 	if err != nil {
 		return false, err
@@ -131,10 +146,10 @@ func insertSignup(ctx context.Context, tx pgx.Tx, accountID string, in SignUpInp
 		status = StatusUnconfirmed
 	}
 	err = tx.QueryRow(ctx, `
-		INSERT INTO contacts (account_id, email, first_name, last_name, status, source, created_at, updated_at, status_changed_at)
-		VALUES ($1, $2, $3, $4, $5, 'form', $6, $6, $6)
+		INSERT INTO contacts (account_id, email, first_name, last_name, status, source, fields, created_at, updated_at, status_changed_at)
+		VALUES ($1, $2, $3, $4, $5, 'form', $7, $6, $6, $6)
 		ON CONFLICT (account_id, email) DO NOTHING RETURNING id`,
-		accountID, in.Email, first, last, status, in.Now).Scan(&res.ContactID)
+		accountID, in.Email, first, last, status, in.Now, fields).Scan(&res.ContactID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -185,4 +200,30 @@ func Confirm(ctx context.Context, tx pgx.Tx, accountID, contactID, formID string
 		return "", err
 	}
 	return StatusSubscribed, nil
+}
+
+// signupFields is a signup's field values with only the keys that are
+// still the account's fields, which it locks until tx ends so none is
+// deleted before the values are written. Never nil.
+func signupFields(ctx context.Context, tx pgx.Tx, accountID string, values map[string]string) (map[string]string, error) {
+	out := map[string]string{}
+	if len(values) == 0 {
+		return out, nil
+	}
+	keys := slices.Sorted(maps.Keys(values))
+	rows, err := tx.Query(ctx, `SELECT key FROM contact_fields WHERE account_id = $1 AND key = ANY($2) ORDER BY key FOR SHARE`, accountID, keys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var k string
+		if err := rows.Scan(&k); err != nil {
+			return nil, err
+		}
+		if v := strings.TrimSpace(values[k]); v != "" {
+			out[k] = v
+		}
+	}
+	return out, rows.Err()
 }

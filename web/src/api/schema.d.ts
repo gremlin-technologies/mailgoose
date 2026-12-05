@@ -1916,6 +1916,14 @@ export interface paths {
          *     after the form, it posts in the page and shows the success message
          *     there instead of leaving the page. Labels and the button take the
          *     site's own fonts.
+         *
+         *     The form's blocks are drawn in order. Inputs post as `email`,
+         *     `first_name`, `last_name` and `field_<key>` for a contact field (a
+         *     dropdown is a `select` whose first option is empty); tag choices are
+         *     tick boxes named `tags`, one for each tag id; consent is a tick box
+         *     posting `consent=yes`. A hidden value has no input: the server
+         *     applies it to every signup. A post may also be JSON with the same
+         *     names, `tags` a list and `consent` `"yes"` or `true`.
          */
         get: operations["getFormEmbed"];
         put?: never;
@@ -3670,7 +3678,7 @@ export interface components {
                  * @description The import, for an import's record.
                  */
                 import_id: string | null;
-                /** @description For a form, what it showed: `form_name`, `fields` (their labels), `button_text`, `double_opt_in`, and with double opt-in `confirm_subject` and `confirm_text`. For an import, `list_source`, `list_source_detail` and `file_name`. */
+                /** @description For a form, what it showed: `form_name`, `fields` (the labels of its email, name and contact fields, in order), `tag_choices` (each block's `question`, its `choices`' labels and `required`) and `consent` (its text) when it had them, `button_text`, `double_opt_in`, and with double opt-in `confirm_subject` and `confirm_text`. For an import, `list_source`, `list_source_detail` and `file_name`. */
                 wording: {
                     [key: string]: unknown;
                 };

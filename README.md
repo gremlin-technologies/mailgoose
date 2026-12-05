@@ -1216,6 +1216,14 @@ the form's own key (`forms.Stamp`), which submissions are checked against.
 `form get --json` output can be edited and passed back with `form update
 --file`.
 
+The embed code draws the form's blocks in order (MG-150): labelled inputs
+(`field_<key>` for a contact field, a `select` for a dropdown), tag choices
+as a fieldset of tick boxes named `tags`, consent as a tick box posting
+`consent=yes`, and headings, text, images, dividers and spacers as plain
+HTML. Hidden values have no input. A form of email, names and a button with
+the default look renders byte for byte as before blocks (the golden files in
+`internal/forms/testdata/embed`).
+
 ### Submissions and double opt-in
 
 `internal/signups` takes posts to `/f/{form_id}` (a public page outside the
@@ -1245,13 +1253,21 @@ redirects to the form's redirect URL or shows a success page.
   confirms, so mail scanners opening it change nothing. A double opt-in form
   with no verified From refuses signups (503 `form_not_ready`) and `form
   get` says what to fix.
+- **Blocks (MG-150):** required fields, the consent box and required tag
+  choices must be filled in; a dropdown's value must be one of its options,
+  a tag one of the choices, a text value one line of up to 500 characters
+  (422 `invalid_signup`, `details.field` naming the input). Names the form
+  doesn't have are ignored. A new contact gets the posted and hidden values
+  and the ticked tags; an existing one gets values only in blank fields.
+  Ticked tags go through `contacts.writeTags` with source `form`.
 - **Existing contacts:** a subscriber just gets the form's tags. An
   unsubscribed address comes back only by confirming, even through a form
   without double opt-in. Bounced and complained addresses get no email.
   The answer is the same whatever happened, so a form doesn't show who's on
   a list.
 - **Consent records:** each signup stores the time, IP, form and the form's
-  wording, and the confirmation time. `contacts export-data` lists them;
+  wording (its fields' labels, tag choices and consent text included), and
+  the confirmation time. `contacts export-data` lists them;
   the CSV export carries the latest in its `signup_` columns. `form get`
   shows the form's signup and confirmation counts.
 

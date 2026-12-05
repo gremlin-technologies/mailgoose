@@ -25,8 +25,9 @@ const (
 	// signupsPerFormPerMinute is how many posts one form takes from
 	// everyone, so a form can't be used to flood the account's list.
 	signupsPerFormPerMinute = 600
-	// maxSignupBytes caps a form post's body.
-	maxSignupBytes = 8 << 10
+	// maxSignupBytes caps a form post's body: room for a form's contact
+	// fields at their longest (MG-150).
+	maxSignupBytes = 64 << 10
 )
 
 // signupPathPrefix is where forms post (forms.ActionPath).
@@ -97,36 +98,93 @@ func wantsJSON(r *http.Request) bool {
 
 // formPost is a form post's fields, from a form or from JSON.
 type formPost struct {
-	Email     string `json:"email"`
-	FirstName string `json:"first_name"`
-	LastName  string `json:"last_name"`
-	Honeypot  string `json:"website"`
-	Stamp     string `json:"_mg_ts"`
-	ElapsedMS any    `json:"_mg_ms"`
+	Email     string
+	FirstName string
+	LastName  string
+	// Fields are field_<key> values by key (MG-150).
+	Fields    map[string]string
+	Tags      []string
+	Consent   string
+	Honeypot  string
+	Stamp     string
+	ElapsedMS any
 }
 
 func readFormPost(r *http.Request) (*formPost, error) {
 	ct, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	var b formPost
 	if ct == "application/json" {
-		if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
-			return nil, err
-		}
-		return &b, nil
+		return readJSONPost(r)
 	}
 	if err := r.ParseForm(); err != nil {
 		return nil, err
 	}
 	v := r.PostForm
-	b = formPost{
+	b := formPost{
 		Email:     v.Get(forms.FieldEmail),
 		FirstName: v.Get(forms.FieldFirstName),
 		LastName:  v.Get(forms.FieldLastName),
+		Tags:      v[forms.TagsField],
+		Consent:   v.Get(forms.ConsentField),
 		Honeypot:  v.Get(forms.HoneypotField),
 		Stamp:     v.Get(forms.StampField),
 	}
+	for name := range v {
+		if key, ok := strings.CutPrefix(name, forms.FieldPrefix); ok && key != "" {
+			if b.Fields == nil {
+				b.Fields = map[string]string{}
+			}
+			b.Fields[key] = v.Get(name)
+		}
+	}
 	if ms := v.Get(forms.ElapsedField); ms != "" {
 		b.ElapsedMS = ms
+	}
+	return &b, nil
+}
+
+// readJSONPost reads a post sent as a JSON object with the same names as
+// the form's fields. tags is a list of tag ids (or one), consent "yes" or
+// true; a value of another kind is read as empty.
+func readJSONPost(r *http.Request) (*formPost, error) {
+	var raw map[string]json.RawMessage
+	if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
+		return nil, err
+	}
+	str := func(name string) string {
+		var s string
+		if json.Unmarshal(raw[name], &s) != nil {
+			return ""
+		}
+		return s
+	}
+	b := formPost{
+		Email:     str(forms.FieldEmail),
+		FirstName: str(forms.FieldFirstName),
+		LastName:  str(forms.FieldLastName),
+		Consent:   str(forms.ConsentField),
+		Honeypot:  str(forms.HoneypotField),
+		Stamp:     str(forms.StampField),
+	}
+	var yes bool
+	if json.Unmarshal(raw[forms.ConsentField], &yes) == nil && yes {
+		b.Consent = forms.ConsentValue
+	}
+	if json.Unmarshal(raw[forms.TagsField], &b.Tags) != nil {
+		b.Tags = nil
+		if t := str(forms.TagsField); t != "" {
+			b.Tags = []string{t}
+		}
+	}
+	for name := range raw {
+		if key, ok := strings.CutPrefix(name, forms.FieldPrefix); ok && key != "" {
+			if b.Fields == nil {
+				b.Fields = map[string]string{}
+			}
+			b.Fields[key] = str(name)
+		}
+	}
+	if ms, ok := raw[forms.ElapsedField]; ok {
+		_ = json.Unmarshal(ms, &b.ElapsedMS)
 	}
 	return &b, nil
 }
@@ -182,6 +240,7 @@ func (s *Server) signupPost(w http.ResponseWriter, r *http.Request, limits *sign
 	}
 	res, err := s.Signups.Submit(r.Context(), formID, signups.Submission{
 		Email: b.Email, FirstName: b.FirstName, LastName: b.LastName,
+		Fields: b.Fields, Tags: b.Tags, Consent: b.Consent,
 		Honeypot: b.Honeypot, Stamp: b.Stamp, Elapsed: b.elapsed(), IP: ClientIP(r),
 	}, s.webURL(r))
 	if err != nil {
