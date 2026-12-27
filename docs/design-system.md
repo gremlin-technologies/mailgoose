@@ -93,10 +93,11 @@ the app; the mascot keeps them.
   forms) and **Account** (Domains,
   API keys, Credits and billing, Settings). The selected page is a white pill
   with a hairline and a small shadow, and its icon turns blue. Below it, a
-  divider, the signed-in email and Sign out.
+  divider, the signed-in email, Help (the help center at mailgoose.app/docs/,
+  in a new tab; MG-161) and Sign out.
 - **Icons.** Lucide, 18px, 1.75 stroke, outline only, decorative
-  (`aria-hidden`; the label carries the meaning). Used in the menu and on
-  Sign out. Not on every button.
+  (`aria-hidden`; the label carries the meaning). Used in the menu, on Help
+  and on Sign out. Not on every button.
 - **Buttons.** Default is white with an edge ring; primary is the blue, used
   once per view for the main action; danger only for destructive ones.
 - **Cards and tables.** A hairline plus `--shadow-card`. Table headers are 12px

@@ -1,4 +1,4 @@
-import { LogOut } from "lucide-react";
+import { LifeBuoy, LogOut } from "lucide-react";
 import { useState } from "react";
 import { NavLink, Outlet } from "react-router";
 
@@ -7,7 +7,7 @@ import { PausedBanner } from "../billing/PausedBanner";
 import { UpgradeProvider } from "../billing/upgrade";
 import { FailureNotice, Wordmark } from "../components";
 import { useSession } from "../session";
-import { navGroups } from "./nav";
+import { helpCenterUrl, navGroups } from "./nav";
 import { ReviewBanner } from "./ReviewBanner";
 import { TermsGate } from "./TermsGate";
 import { TesterBanner } from "./TesterBanner";
@@ -56,6 +56,11 @@ export function AppLayout() {
           </nav>
           <div className="sidebar-foot">
             {session && <p className="muted small email">{session.user.email}</p>}
+            <a className="link" href={helpCenterUrl} target="_blank" rel="noopener">
+              <LifeBuoy size={16} strokeWidth={1.75} aria-hidden="true" />
+              Help{" "}
+              <span className="visually-hidden">(opens in a new tab)</span>
+            </a>
             <button type="button" className="link" onClick={onSignOut}>
               <LogOut size={16} strokeWidth={1.75} aria-hidden="true" />
               Sign out
