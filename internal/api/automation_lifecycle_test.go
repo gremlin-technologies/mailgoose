@@ -1,7 +1,9 @@
 package api
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -69,8 +71,40 @@ func liveAutomation(t *testing.T, h http.Handler) {
 	t.Helper()
 	summarizedAutomation(t, h)
 	if rec := do(t, h, bearer(confirmedAutomation("activate"))(t)); rec.Code != http.StatusOK {
-		t.Fatalf("turn on: %d %s", rec.Code, rec.Body)
+		t.Fatalf("turn on: %d %s\n%s", rec.Code, rec.Body, storedCode(t))
 	}
+}
+
+// storedCode describes, for a failed confirm, the code row the server
+// holds for the test's automation against the code the test kept, so a
+// rare wrong-code refusal on CI shows its cause (MG-162): a second
+// summary (a newer created_at, or another action), or a code the test
+// never stored.
+func storedCode(t *testing.T) string {
+	t.Helper()
+	id, _ := addedAutomations.Load(t)
+	kept, _ := launchCodes.Load(t)
+	v, _ := testDBs.Load(t)
+	db, _ := v.(*pgxpool.Pool)
+	idStr, _ := id.(string)
+	keptStr, _ := kept.(string)
+	if db == nil {
+		return "stored code: no test database"
+	}
+	var action, created string
+	var hash []byte
+	var draftVersion, attempts int
+	err := db.QueryRow(t.Context(), `
+		SELECT action, code_hash, draft_version, attempts, created_at::text
+		FROM automation_confirm_codes WHERE automation_id = $1`, idStr).
+		Scan(&action, &hash, &draftVersion, &attempts, &created)
+	if err != nil {
+		return "stored code: " + err.Error()
+	}
+	norm := strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(keptStr))
+	sum := sha256.Sum256([]byte("mailgoose-launch\x00" + idStr + "\x00" + norm))
+	return fmt.Sprintf("stored code for automation %s: action %s, draft_version %d, attempts %d, created %s; kept code %q matches it: %t",
+		idStr, action, draftVersion, attempts, created, keptStr, string(sum[:]) == string(hash))
 }
 
 // changedAutomation is liveAutomation with st_send02 removed from its
@@ -402,6 +436,9 @@ func TestPublishWhilePaused(t *testing.T) {
 	}
 	summarizedFor(t, h, "publish")
 	rec := do(t, h, bearer(confirmedAutomation("publish"))(t))
+	if rec.Code != http.StatusOK {
+		t.Log(storedCode(t))
+	}
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"status":"paused"`) ||
 		!strings.Contains(rec.Body.String(), `"loop_stopped_at":null`) {
 		t.Fatalf("publish: %d %s", rec.Code, rec.Body)
