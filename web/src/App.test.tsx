@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import { startedAgo } from "./pages/Device";
-import { navPages } from "./pages/nav";
+import { helpCenterUrl, navPages } from "./pages/nav";
 import { apiError, fakeApi, renderApp, session, signedIn, signedOut } from "./test/render";
 
 const location = () => screen.getByTestId("location").textContent;
@@ -183,6 +183,19 @@ describe("signed-in layout", () => {
       expect(screen.getByRole("heading", { level: 1, name: page.label })).toBeTruthy();
     }
     expect(screen.getByText("Pat's Bakery")).toBeTruthy();
+  });
+
+  it("links to the help center in a new tab from every signed-in page (MG-161)", async () => {
+    for (const path of ["/", "/campaigns", "/settings"]) {
+      const { unmount } = renderApp(path, fakeApi(signedIn).fetch);
+      const help = await screen.findByRole("link", { name: "Help (opens in a new tab)" });
+      expect(help.getAttribute("href")).toBe(helpCenterUrl);
+      expect(help.getAttribute("target")).toBe("_blank");
+      expect(help.getAttribute("rel")).toBe("noopener");
+      // It sits by the account and sign out, not among the pages.
+      expect(within(screen.getByRole("navigation", { name: "Main" })).queryByRole("link", { name: /Help/ })).toBeNull();
+      unmount();
+    }
   });
 
   it("shows a not-found page for unknown paths", async () => {

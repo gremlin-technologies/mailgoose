@@ -22,6 +22,12 @@ import {
  */
 export type NavPage = { path: string; label: string; about: string; icon: LucideIcon; group?: string };
 
+/**
+ * The help center on the public site (MG-160), which the side menu's Help
+ * link opens in a new tab (MG-161). Change it here and nowhere else.
+ */
+export const helpCenterUrl = "https://mailgoose.app/docs/";
+
 export const navPages: NavPage[] = [
   { path: "/", label: "Dashboard", about: "Your getting-started checklist and recent campaigns.", icon: LayoutDashboard },
   { path: "/emails", label: "Emails", about: "Design emails with blocks, or bring your own HTML.", icon: Mail, group: "Marketing" },
